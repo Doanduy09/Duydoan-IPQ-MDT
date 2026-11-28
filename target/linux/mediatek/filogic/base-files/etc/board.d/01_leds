@@ -8,7 +8,7 @@ board_config_update
 case $board in
 sdmc,mt3053|\
 viettel,nr3053)
-	ucidef_set_led_netdev "status" "STATUS" "green:status" "wan" "link tx rx"
+	ucidef_set_led_default "status" "STATUS" "green:status" "1"
 	;;
 clx,s20l|\
 clx,s20p)

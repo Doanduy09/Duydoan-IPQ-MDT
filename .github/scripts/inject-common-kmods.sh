@@ -216,7 +216,6 @@ CONFIG_PACKAGE_luci-proto-ncm=y
 CONFIG_PACKAGE_luci-proto-wireguard=y
 CONFIG_PACKAGE_wireguard-tools=y
 CONFIG_PACKAGE_iw=y
-CONFIG_PACKAGE_iwinfo=y
 CONFIG_PACKAGE_wireless-regdb=y
 CONFIG_PACKAGE_coreutils-timeout=y
 CONFIG_PACKAGE_coreutils-base64=y
@@ -240,6 +239,10 @@ CONFIG_PACKAGE_luci-app-ttyd=y
 CONFIG_PACKAGE_luci-compat=y
 CONFIG_PACKAGE_luci-lua-runtime=y
 CONFIG_PACKAGE_ucode-mod-lua=y
+# CONFIG_LUCI_LANG_zh_Hans is not set
+# CONFIG_PACKAGE_default-settings-chn is not set
+CONFIG_PACKAGE_default-settings=y
+CONFIG_LUCI_LANG_vi=y
 CONFIG_PACKAGE_luci-i18n-base-vi=y
 CONFIG_PACKAGE_luci-i18n-firewall-vi=y
 CONFIG_PACKAGE_luci-i18n-package-manager-vi=y
@@ -248,7 +251,6 @@ CONFIG_PACKAGE_luci-i18n-ttyd-vi=y
 CONFIG_PACKAGE_htop=y
 CONFIG_PACKAGE_iperf3=y
 CONFIG_PACKAGE_ethtool=y
-CONFIG_PACKAGE_tcpdump=y
 CONFIG_PACKAGE_nano=y
 CONFIG_VERSIONOPT=y
 CONFIG_VERSION_DIST="Doanduy"
@@ -273,6 +275,7 @@ fi
 # ==============================================================================
 if grep -q '^CONFIG_TARGET_qualcommax=y$' "$CFG"; then
   cat << 'EOF' >> "$CFG"
+CONFIG_PACKAGE_iwinfo=y
 CONFIG_PACKAGE_kmod-qca-nss-dp=y
 CONFIG_PACKAGE_kmod-qca-ssdk=y
 CONFIG_PACKAGE_kmod-dsa=y
@@ -348,16 +351,22 @@ CONFIG_PACKAGE_kmod-leds-ws2812b=y
 EOF
 
   if grep -q '^CONFIG_PACKAGE_kmod-mt_wifi=y$' "$CFG"; then
-    # Proprietary mt_wifi + HNAT/WARP (filogic-wed-25.12)
+    # Proprietary mt_wifi + HNAT/WARP (filogic-wed-25.12): mtwifi-cfg-ucode requires !PACKAGE_iwinfo
+    sed -i '/^CONFIG_PACKAGE_iwinfo=/d' "$CFG"
     cat << 'EOF' >> "$CFG"
 CONFIG_PACKAGE_kmod-conninfra=y
 CONFIG_PACKAGE_kmod-mt_wifi=y
 CONFIG_PACKAGE_kmod-warp=y
 CONFIG_PACKAGE_kmod-mediatek_hnat=y
+# CONFIG_PACKAGE_iwinfo is not set
+CONFIG_PACKAGE_iwinfo-ucode=y
+CONFIG_PACKAGE_mtwifi-cfg-ucode=y
+CONFIG_PACKAGE_luci-app-mtwifi-cfg=y
 EOF
   else
     # Mainline mt76 + PPE/WED + Bridger (master & master-passwall)
     cat << 'EOF' >> "$CFG"
+CONFIG_PACKAGE_iwinfo=y
 CONFIG_PACKAGE_bridger=y
 CONFIG_PACKAGE_kmod-phy-mediatek-2p5g=y
 CONFIG_PACKAGE_kmod-phy-mtk-tphy=y
