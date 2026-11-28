@@ -4810,8 +4810,9 @@ define Device/sdmc_mt3053
 	fit lzma $$(KDIR)/image-$$(firstword $$(DEVICE_DTS)).dtb with-initrd | pad-to 64k
   IMAGE/sysupgrade.bin := sysupgrade-tar | append-metadata
 ifneq ($(CONFIG_TARGET_ROOTFS_INITRAMFS),)
-  ARTIFACTS := factory.ubi
+  ARTIFACTS := factory.ubi initramfs-kernel.itb
   ARTIFACT/factory.ubi := append-image-stage initramfs-kernel.bin | ubinize-kernel
+  ARTIFACT/initramfs-kernel.itb := append-image-stage initramfs-kernel.bin
 endif
   DEVICE_PACKAGES := kmod-mt7915e kmod-mt7981-firmware mt7981-wo-firmware kmod-usb3
 endef

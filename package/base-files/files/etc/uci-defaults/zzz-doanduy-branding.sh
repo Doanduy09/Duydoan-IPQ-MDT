@@ -18,6 +18,7 @@ fi
 
 # 2. LuCI Language (Vietnamese) & Argon Theme
 uci -q set luci.main.lang='vi'
+uci -q set luci.languages.vi='Tiếng Việt (Vietnamese)'
 uci -q set luci.main.mediaurlbase='/luci-static/argon'
 uci -q set luci.themes.Argon='/luci-static/argon'
 uci -q commit luci
