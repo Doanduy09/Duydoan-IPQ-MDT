@@ -17,8 +17,12 @@ if [ -f /etc/apk/repositories.d/distfeeds.list.bak ]; then
 fi
 
 # 2. LuCI Language (Vietnamese) & Argon Theme
+uci -q delete luci.languages.zh_cn
+uci -q delete luci.languages.zh_tw
+uci -q delete luci.languages.zh_hant
 uci -q set luci.main.lang='vi'
 uci -q set luci.languages.vi='Tiếng Việt (Vietnamese)'
+uci -q set luci.languages.en='English'
 uci -q set luci.main.mediaurlbase='/luci-static/argon'
 uci -q set luci.themes.Argon='/luci-static/argon'
 uci -q commit luci
