@@ -44,11 +44,11 @@ let all_devnames = l1.list();
 // helper to set default settings by band
 function get_band_defaults(band) {
     if (band == "2g") {
-        return { htmode: "HE40", htbsscoex: 1, ssid: "ImmortalWrt-2.4G" };
+        return { htmode: "HE40", htbsscoex: 1, ssid: "DOANDUY_2.4G" };
     } else if (band == "5g") {
-        return { htmode: "HE160", htbsscoex: 0, ssid: "ImmortalWrt-5G" };
+        return { htmode: "HE160", htbsscoex: 0, ssid: "DOANDUY_5G" };
     } else {
-        return { htmode: "HE160", htbsscoex: 0, ssid: "ImmortalWrt-6G" };
+        return { htmode: "HE160", htbsscoex: 0, ssid: "DOANDUY_6G" };
     }
 }
 
@@ -94,9 +94,10 @@ for (let devname in all_devnames) {
         "channel": "auto",
         "txpower": 100,
         "htmode": defs.htmode,
-        "country": "CN",
+        "country": "US",
         "mu_beamformer": 1,
-        "noscan": defs.htbsscoex,
+        "noscan": 1,
+        "whnat": 1,
         "serialize": 1
     });
 

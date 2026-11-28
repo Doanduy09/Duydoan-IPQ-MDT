@@ -1,0 +1,47 @@
+msgid ""
+msgstr "Content-Type: text/plain; charset=UTF-8\nLanguage: vi\n"
+
+msgid "TurboACC settings"
+msgstr "Tăng tốc phần cứng (TurboACC)"
+
+msgid "Open source flow offloading engine (fast path or hardware NAT)."
+msgstr "Trình tăng tốc phần cứng gói tin (MediaTek HNAT / WED / Flow Offload)."
+
+msgid "Acceleration Status"
+msgstr "Trạng thái tăng tốc"
+
+msgid "FastPath Engine"
+msgstr "Bộ tăng tốc FastPath"
+
+msgid "Full Cone NAT"
+msgstr "Full Cone NAT"
+
+msgid "TCP CCA"
+msgstr "Thuật toán TCP CCA"
+
+msgid "PPE0 Bind Entries"
+msgstr "Kết nối phần cứng PPE0"
+
+msgid "PPE1 Bind Entries"
+msgstr "Kết nối phần cứng PPE1"
+
+msgid "Fastpath engine"
+msgstr "Chế độ tăng tốc"
+
+msgid "The offloading engine for routing/NAT."
+msgstr "Cơ chế tăng tốc phần cứng cho định tuyến và NAT."
+
+msgid "HNAT bind rate threshold (pps)"
+msgstr "Ngưỡng kích hoạt HNAT (pps)"
+
+msgid "The smaller the threshold, the easier it is for the connection to be accelerated."
+msgstr "Giá trị càng nhỏ thì luồng mạng càng được đưa vào tăng tốc phần cứng nhanh hơn (khuyên dùng: 5)."
+
+msgid "Enable HNAT counter update"
+msgstr "Cập nhật bộ đếm HNAT về nf_conntrack"
+
+msgid "Update HNAT counter to nf_conntrack. May impact performance."
+msgstr "Đồng bộ đếm gói tin về conntrack (tắt để đạt hiệu năng phần cứng tối đa)."
+
+msgid "TCP congestion control algorithm."
+msgstr "Thuật toán kiểm soát nghẽn TCP (khuyên dùng: BBR)."

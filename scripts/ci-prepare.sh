@@ -295,6 +295,15 @@ if [ -f config/Config-build.in ] && awk '/config USE_APK/,/comment /' config/Con
   done
 fi
 
+# Optimize mtwifi.uc wireless defaults (US, noscan=1, whnat=1)
+MTWIFI_UC="package/mtk/applications/mtwifi-cfg-ucode/files/lib/wifi/mtwifi.uc"
+if [ -f "$MTWIFI_UC" ]; then
+  sed -i 's/"country": "CN",/"country": "US",/g' "$MTWIFI_UC"
+  if ! grep -q '"whnat": 1' "$MTWIFI_UC"; then
+    sed -i 's/"noscan": defs\.htbsscoex,/"noscan": 1,\n        "whnat": 1,/g' "$MTWIFI_UC"
+  fi
+fi
+
 # Hide cellular modem interfaces (duydoan5g) in LuCI Network->Interfaces unless UP with an active IP
 LUCI_IFACES_JS="feeds/luci/modules/luci-mod-network/htdocs/luci-static/resources/view/network/interfaces.js"
 if [ -f "$LUCI_IFACES_JS" ]; then

@@ -35,27 +35,26 @@ fi
 # [/VERIFIED-GOLDEN]
 
 # 4. Wi-Fi Max Safe Power (unset fixed txpower on mac80211 for per-channel max; 100% on mt_wifi), Beamforming & Silence log flood
-for rad in radio0 radio1 radio2; do
-    if uci -q get wireless.${rad} >/dev/null 2>&1; then
-        uci -q set wireless.${rad}.disabled='0'
-        uci -q set wireless.${rad}.country='US'
-        _wtype="$(uci -q get wireless.${rad}.type 2>/dev/null)"
-        if [ "$_wtype" = "mtwifi" ]; then
-            uci -q set wireless.${rad}.txpower='100'
-        else
-            uci -q delete wireless.${rad}.txpower
-        fi
-        uci -q set wireless.${rad}.he_su_beamformer='1'
-        uci -q set wireless.${rad}.he_su_beamformee='1'
-        uci -q set wireless.${rad}.he_mu_beamformer='1'
-        uci -q set wireless.${rad}.log_level='3'
-        uci -q set wireless.${rad}.log_80211='0'
+for rad in $(uci -q show wireless | sed -n 's/^wireless\.\([^.=]*\)=wifi-device$/\1/p'); do
+    uci -q set "wireless.${rad}.disabled=0"
+    uci -q set "wireless.${rad}.country=US"
+    _wtype="$(uci -q get "wireless.${rad}.type" 2>/dev/null)"
+    if [ "$_wtype" = "mtwifi" ]; then
+        uci -q set "wireless.${rad}.txpower=100"
+        uci -q set "wireless.${rad}.whnat=1"
+        uci -q set "wireless.${rad}.noscan=1"
+    else
+        uci -q delete "wireless.${rad}.txpower"
     fi
+    uci -q set "wireless.${rad}.he_su_beamformer=1"
+    uci -q set "wireless.${rad}.he_su_beamformee=1"
+    uci -q set "wireless.${rad}.he_mu_beamformer=1"
+    uci -q set "wireless.${rad}.mu_beamformer=1"
+    uci -q set "wireless.${rad}.log_level=3"
+    uci -q set "wireless.${rad}.log_80211=0"
 done
-for ifc in default_radio0 default_radio1 default_radio2; do
-    if uci -q get wireless.${ifc} >/dev/null 2>&1; then
-        uci -q set wireless.${ifc}.disabled='0'
-    fi
+for ifc in $(uci -q show wireless | sed -n 's/^wireless\.\([^.=]*\)=wifi-iface$/\1/p'); do
+    uci -q set "wireless.${ifc}.disabled=0"
 done
 uci commit wireless 2>/dev/null
 
@@ -67,11 +66,26 @@ fi
 
 # 6. Set default LuCI Theme to Argon & default language to Vietnamese for ALL routers
 uci -q batch <<-EOF
+	delete luci.languages.zh_cn
+	delete luci.languages.zh_tw
+	delete luci.languages.zh_hant
 	set luci.main.mediaurlbase=/luci-static/argon
 	set luci.themes.Argon=/luci-static/argon
 	set luci.main.lang=vi
+	set luci.languages.vi='Tiếng Việt (Vietnamese)'
+	set luci.languages.en='English'
 	commit luci
 EOF
+if uci -q get turboacc.config >/dev/null 2>&1 || [ -e "/lib/modules/$(uname -r)/mtkhnat.ko" ]; then
+	uci -q batch <<-EOF
+		set turboacc.config=turboacc
+		set turboacc.config.fastpath=mediatek_hnat
+		set turboacc.config.fastpath_mh_bind_rate=5
+		set turboacc.config.fastpath_mh_update_nfct=0
+		set turboacc.config.tcpcca=bbr
+		commit turboacc
+	EOF
+fi
 
 # 6b. Configure status LED for JDC AX6600 (RE-CS-02) if blue:status exists and no LED rule is set
 if [ -d /sys/class/leds/blue:status ] && ! uci -q get system.led_blue >/dev/null 2>&1; then
