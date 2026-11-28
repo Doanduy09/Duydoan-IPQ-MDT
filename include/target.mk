@@ -62,7 +62,7 @@ DEFAULT_PACKAGES.router:=\
 DEFAULT_PACKAGES.tweak:=\
 	autocore \
 	block-mount \
-	default-settings-chn \
+	default-settings \
 	kmod-nf-nathelper \
 	luci \
 	luci-app-cpufreq
