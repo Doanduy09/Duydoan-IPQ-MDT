@@ -268,6 +268,10 @@ jobs:
           echo "CONFIG_PACKAGE_umbim=y" >> .config
           echo "CONFIG_PACKAGE_uqmi=y" >> .config
           echo "CONFIG_PACKAGE_sms-tool=y" >> .config
+          echo "# CONFIG_LUCI_LANG_zh_Hans is not set" >> .config
+          echo "# CONFIG_PACKAGE_default-settings-chn is not set" >> .config
+          echo "CONFIG_PACKAGE_default-settings=y" >> .config
+          echo "CONFIG_LUCI_LANG_vi=y" >> .config
           echo "CONFIG_PACKAGE_luci-i18n-base-vi=y" >> .config
           echo "CONFIG_PACKAGE_luci-i18n-firewall-vi=y" >> .config
           echo "CONFIG_PACKAGE_luci-i18n-package-manager-vi=y" >> .config

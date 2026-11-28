@@ -295,6 +295,44 @@ if [ -f config/Config-build.in ] && awk '/config USE_APK/,/comment /' config/Con
   done
 fi
 
+# Hide cellular modem interfaces (duydoan5g) in LuCI Network->Interfaces unless UP with an active IP
+LUCI_IFACES_JS="feeds/luci/modules/luci-mod-network/htdocs/luci-static/resources/view/network/interfaces.js"
+if [ -f "$LUCI_IFACES_JS" ]; then
+  python3 - "$LUCI_IFACES_JS" << 'IFACE_EOF'
+import sys, re
+p = sys.argv[1]
+with open(p, "r", encoding="utf-8") as f:
+    s = f.read()
+marker = "/* duydoan5g-active-only */"
+if marker not in s:
+    pat = re.compile(
+        r"(s\.cfgsections\s*=\s*function\(\)\s*\{\s*
+\s*return\s+this\.networks\.map\(function\(n\)\s*\{\s*return\s+n\.getName\(\)\s*\}\)\s*
+\s*\.filter\(function\(n\)\s*\{\s*return\s+n\s*!=\s*'loopback'\s*\}\);\s*
+\s*\};)"
+    )
+    repl = """s.cfgsections = function() { /* duydoan5g-active-only */
+			return this.networks.filter(function(n) {
+				var name = n.getName();
+				if (name == 'loopback')
+					return false;
+				var proto = n.getProtocol();
+				if (proto == 'duydoan5g' || ((name == 'duydoan_5g' || name == 'modem') && (proto == 'mbim' || proto == 'qmi' || proto == 'ncm' || proto == 'modemmanager'))) {
+					var addrs = n.getIPAddrs();
+					var addrs6 = n.getIP6Addrs();
+					return n.isUp() && ((Array.isArray(addrs) && addrs.length > 0) || (Array.isArray(addrs6) && addrs6.length > 0));
+				}
+				return true;
+			}).map(function(n) { return n.getName(); });
+		};"""
+    ns, cnt = pat.subn(repl, s, count=1)
+    assert cnt == 1, f"Failed to patch cfgsections in {p}"
+    with open(p, "w", encoding="utf-8", newline="\n") as f:
+        f.write(ns)
+    print(f"  [PASS] Patched {p} (duydoan5g hidden unless SIM + network UP with IP)")
+IFACE_EOF
+fi
+
 # Prioritize luci-app-doanduy-modem ownership of modem_ctrl & 11_modem.js
 rm -f \
   feeds/qmodem/application/qmodem/files/usr/libexec/rpcd/modem_ctrl \
