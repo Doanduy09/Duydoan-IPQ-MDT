@@ -240,6 +240,7 @@ CONFIG_PACKAGE_luci-compat=y
 CONFIG_PACKAGE_luci-lua-runtime=y
 CONFIG_PACKAGE_ucode-mod-lua=y
 # CONFIG_LUCI_LANG_zh_Hans is not set
+# CONFIG_LUCI_LANG_zh_Hant is not set
 # CONFIG_PACKAGE_default-settings-chn is not set
 CONFIG_PACKAGE_default-settings=y
 CONFIG_LUCI_LANG_vi=y
@@ -362,6 +363,7 @@ CONFIG_PACKAGE_kmod-mediatek_hnat=y
 CONFIG_PACKAGE_iwinfo-ucode=y
 CONFIG_PACKAGE_mtwifi-cfg-ucode=y
 CONFIG_PACKAGE_luci-app-mtwifi-cfg=y
+CONFIG_PACKAGE_luci-i18n-turboacc-mtk-vi=y
 EOF
   else
     # Mainline mt76 + PPE/WED + Bridger (master & master-passwall)
