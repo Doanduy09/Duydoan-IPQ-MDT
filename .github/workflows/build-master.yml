@@ -117,6 +117,10 @@ jobs:
       fail-fast: false
       matrix: ${{ fromJson(needs.plan.outputs.matrix) }}
 
+    env:
+      EXPECTED_BUILD_TARGET: ${{ matrix.target_dir }}
+      REQUIRED_DEVICE_PROFILE: asus_tuf-ax6000
+
     steps:
       - name: Checkout Branch (master)
         uses: actions/checkout@v5

@@ -105,12 +105,26 @@ def verify_rom_release_gate(assets: list[str], has_pw: bool) -> dict[str, str]:
     profiles = metadata.get("profiles")
     if not profiles:
         raise RuntimeError("[ROM GATE] No device profiles")
-    target = metadata["target"].replace("/", "-")
+    target_name = metadata["target"]
+    expected_target = os.environ.get("EXPECTED_BUILD_TARGET", "").removeprefix("bin/targets/")
+    if expected_target and target_name != expected_target:
+        raise RuntimeError(f"[ROM GATE] Expected target {expected_target}, got {target_name}")
+    required_profile = os.environ.get("REQUIRED_DEVICE_PROFILE", "")
+    if required_profile:
+        profile = profiles.get(required_profile) or {}
+        if not any("sysupgrade" in image["type"] for image in profile.get("images", [])):
+            raise RuntimeError(f"[ROM GATE] {required_profile}: no sysupgrade image in profiles.json")
+    expected_modem = os.environ.get("EXPECTED_MODEM_VERSION", "")
+    target = target_name.replace("/", "-")
     manifests = {}
     for name, path in files.items():
         if name.endswith(".manifest"):
             with open(path, encoding="utf-8") as manifest:
-                manifests[name] = {line.split(" - ", 1)[0].strip() for line in manifest if line.strip()}
+                versions = dict(line.strip().split(" - ", 1) for line in manifest if " - " in line)
+            actual_modem = versions.get("luci-app-doanduy-modem")
+            if expected_modem and actual_modem != expected_modem:
+                raise RuntimeError(f"[ROM GATE] {name}: expected modem {expected_modem}, got {actual_modem or 'missing'}")
+            manifests[name] = set(versions)
     if not manifests:
         raise RuntimeError("[ROM GATE] No package manifest")
 
@@ -361,6 +375,15 @@ def main() -> int:
     has_pw = passwall == "true"
     if prepare_only or legacy_workflow:
         normalize_firmware_filenames(fw_dir, tag, has_pw)
+        modem_sha = os.environ.get("EMBEDDED_MODEM_SHA", "")
+        modem_version = os.environ.get("EXPECTED_MODEM_VERSION", "")
+        if modem_sha or modem_version:
+            if not SOURCE_SHA_RE.fullmatch(modem_sha) or not re.fullmatch(r"[0-9]+(?:\.[0-9]+)+-r[0-9]+", modem_version):
+                raise RuntimeError("[ROM GATE] Incomplete modem provenance")
+            with open(os.path.join(fw_dir, "modem-source.json"), "w", encoding="utf-8", newline="\n") as record:
+                json.dump({"firmware_commit": source_sha, "modem_commit": modem_sha,
+                           "modem_version": modem_version}, record, indent=2)
+                record.write("\n")
     # The publishing job also verifies the asset set immediately before touching GitHub.
     assets = collect_assets(fw_dir)
     expected_checksums = verify_rom_release_gate(assets, has_pw)

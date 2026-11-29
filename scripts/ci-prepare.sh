@@ -18,6 +18,19 @@ git -C /tmp/doanduy-modem fetch -q --depth 1 https://github.com/Doanduy09/luci-a
 git -C /tmp/doanduy-modem checkout -q --detach FETCH_HEAD
 echo ">> DoanDuy modem source: $modem_sha"
 cp -r /tmp/doanduy-modem/luci-app-doanduy-modem package/
+modem_makefile=package/luci-app-doanduy-modem/Makefile
+modem_version=$(sed -n 's/^PKG_VERSION[[:space:]]*:=[[:space:]]*//p' "$modem_makefile")
+modem_release=$(sed -n 's/^PKG_RELEASE[[:space:]]*:=[[:space:]]*//p' "$modem_makefile")
+if [[ ! "$modem_version" =~ ^[0-9]+(\.[0-9]+)+$ || ! "$modem_release" =~ ^[0-9]+$ ]]; then
+    echo "::error::Could not read version and release for the embedded modem package" >&2
+    exit 1
+fi
+if [[ -n "${GITHUB_ENV:-}" ]]; then
+    {
+        printf 'EMBEDDED_MODEM_SHA=%s\n' "$modem_sha"
+        printf 'EXPECTED_MODEM_VERSION=%s-r%s\n' "$modem_version" "$modem_release"
+    } >> "$GITHUB_ENV"
+fi
 rm -rf /tmp/doanduy-modem
 
 # 2. Ensure atinout exists in package/utils/atinout across all branches (master & 25.12)
