@@ -2,6 +2,13 @@
 
 Hệ thống biên dịch tự động Multi-Target cho router **Qualcomm IPQ60xx / IPQ807x** và **MediaTek Filogic (MT7981 / MT7986 / MT7987 / MT7988)**, tích hợp sẵn trình quay số 5G & Nhà Thông Minh `luci-app-doanduy-modem` v2.5.0+, LuCI Argon Tiếng Việt, nhận diện đồng nhất `DOANDUY` (`DOANDUY_2.4G` / `DOANDUY_5G` / `DOANDUY_6G`).
 
+## Build thử trình quay số DoanDuy
+
+Các build tự động dùng commit modem đã ghim trong `scripts/ci-prepare.sh`.
+Để kiểm tra phiên bản modem mới trên một đích ROM, chạy workflow thủ công với
+`modem_revision` là SHA đầy đủ từ kho modem và `release=false`. Kết quả xuất
+trong GitHub Actions để thử trên thiết bị trước khi đổi commit mặc định.
+
 ---
 
 ## 🗂️ Bảng Ánh Xạ Chuẩn 1-1: 4 Nhánh Chiến Lược ↔ 6 Kịch Bản GitHub Actions

@@ -14,6 +14,10 @@ on:
         options:
           - all
           - mediatek-filogic
+      modem_revision:
+        description: 'Commit modem để build thử (40 ký tự, yêu cầu release=false)'
+        required: false
+        type: string
       release:
         description: 'Xuất bản lên GitHub Releases'
         required: false
@@ -37,6 +41,16 @@ jobs:
       matrix: ${{ steps.set-matrix.outputs.matrix }}
       source_sha: ${{ steps.source.outputs.sha }}
     steps:
+      - name: Validate trial modem revision
+        if: github.event_name == 'workflow_dispatch' && inputs.modem_revision != ''
+        env:
+          DOANDUY_MODEM_REVISION: ${{ inputs.modem_revision }}
+          RELEASE: ${{ inputs.release }}
+        run: |
+          if [[ ! "$DOANDUY_MODEM_REVISION" =~ ^[0-9a-f]{40}$ || "$RELEASE" != false ]]; then
+            echo "::error::A trial modem revision requires a full lowercase Git SHA and release=false"
+            exit 1
+          fi
       - name: Resolve firmware source commit
         id: source
         env:
@@ -193,6 +207,8 @@ jobs:
           echo "1" > tmp/.build
 
       - name: Prepare Feeds & Driver Compatibility Patches
+        env:
+          DOANDUY_MODEM_REVISION: ${{ inputs.modem_revision }}
         run: |
           chmod +x scripts/ci-prepare.sh .github/scripts/*.sh
           ./scripts/ci-prepare.sh
@@ -334,7 +350,7 @@ jobs:
           echo "status=success" >> "$GITHUB_OUTPUT"
 
       - name: Save Build Cache (master-passwall / ${{ matrix.id }})
-        if: success() && steps.cache-restore.outputs.cache-hit != 'true'
+        if: success() && inputs.modem_revision == '' && steps.cache-restore.outputs.cache-hit != 'true'
         uses: actions/cache/save@v5
         with:
           key: wrt-master-passwall-${{ matrix.id }}-${{ hashFiles('tools/**', 'toolchain/**', 'feeds.conf.default', matrix.config) }}
