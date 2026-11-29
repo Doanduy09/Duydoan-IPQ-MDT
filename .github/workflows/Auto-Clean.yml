@@ -3,7 +3,7 @@
 # Smart Maintenance Workflow: Purge old releases & obsolete runs safely (NEVER TOUCH IN-PROGRESS RUNS)
 
 name: Auto-Clean & Release Purge
-run-name: "[Hệ Thống] Auto-Clean & Release Purge (Giữ 1 Release & Cache Mới Nhất)"
+run-name: "[Hệ Thống] Auto-Clean & Release Purge (Giữ 2 Release mỗi nhóm & Cache Mới Nhất)"
 
 on:
   schedule:
@@ -11,11 +11,6 @@ on:
     - cron: '30 17 * * *'
   workflow_dispatch:
     inputs:
-      delete_all_old_releases:
-        description: 'Xóa toàn bộ các bản phát hành cũ trên GitHub Releases (true/false)'
-        required: false
-        default: false
-        type: boolean
       keep_success_runs:
         description: 'Số run thành công giữ lại (Mặc định 1. Run đang build được BẢO TỒN NGUYÊN VẸN)'
         required: false
@@ -115,38 +110,24 @@ jobs:
           print(f"Hoàn tất dọn dẹp workflow runs! Đã xóa: {deleted_count} runs.")
           PYEOF
 
-      - name: Purge Old Releases (Xóa Releases cũ theo yêu cầu)
+      - name: Keep the two latest published firmware releases per variant
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           REPO: ${{ github.repository }}
-          PURGE_ALL: ${{ inputs.delete_all_old_releases || 'false' }}
         run: |
           python3 - << 'PYEOF'
-          import json, os, subprocess
+          import json
+          import os
+          import re
+          import subprocess
+          from collections import defaultdict
 
-          repo = os.environ.get("REPO", "")
-          purge_all = os.environ.get("PURGE_ALL", "false").lower() == "true"
-
-          from datetime import datetime, timezone
-          now_utc = datetime.now(timezone.utc)
-
-          try:
-              out = subprocess.check_output(
-                  ["gh", "release", "list", "--repo", repo, "--limit", "100", "--json", "tagName,createdAt,isLatest,isDraft"],
-                  text=True,
-              )
-              releases = json.loads(out)
-          except Exception as e:
-              print(f"Error listing releases: {e}")
-              exit(0)
-
-          if not releases:
-              print("Không có release nào trên kho lưu trữ.")
-              exit(0)
-
-          print(f"Tìm thấy {len(releases)} bản phát hành.")
-
-          # Nếu chọn xóa sạch (purge_all=True) hoặc giữ lại tối đa 1 bản mới nhất cho mỗi nền tảng
+          repo = os.environ["REPO"]
+          releases = json.loads(subprocess.check_output(
+              ["gh", "release", "list", "--repo", repo, "--limit", "200",
+               "--json", "tagName,publishedAt,isLatest,isDraft,isImmutable,isPrerelease"],
+              text=True,
+          ))
           prefixes = [
               "Duydoan-Master-MediaTek-Filogic-All-",
               "Duydoan-Master-Qualcomm-IPQ60xx-All-",
@@ -169,50 +150,29 @@ jobs:
               "Duydoan-6.12-Filogic-MT7986-HNAT-WED-",
               "Duydoan-6.12-Filogic-MT7986-HNAT-WED-Passwall-",
           ]
-          sorted_prefixes = sorted(prefixes, key=len, reverse=True)
+          generated_tag = re.compile(r"(.+-)\d{4}\.\d{2}\.\d{2}-\d{4}(?:-r\d+-a\d+)?")
+          groups = defaultdict(list)
+          for release in releases:
+              match = generated_tag.fullmatch(release["tagName"])
+              if match and match[1] in prefixes and not release["isDraft"] and release["publishedAt"]:
+                  groups[match[1]].append(release)
 
-          to_delete = []
-          kept = set()
-
-          for r in releases:
-              tag = r.get("tagName", "")
-              is_draft = bool(r.get("isDraft", False))
-              age_hours = 999.0
-              created_at = r.get("createdAt", "")
-              if created_at:
-                  try:
-                      dt = datetime.fromisoformat(created_at.replace("Z", "+00:00"))
-                      age_hours = (now_utc - dt).total_seconds() / 3600.0
-                  except Exception:
-                      pass
-
-              # Bảo vệ bản Draft mới (< 3h) đang trong quá trình upload batch; xóa Draft gãy cũ (>= 3h)
-              if is_draft:
-                  if age_hours < 3.0 and not purge_all:
-                      print(f"🛡️ [GIỮ DRAFT ĐANG UPLOAD] {tag} ({age_hours:.1f}h < 3h)")
-                  else:
-                      to_delete.append(tag)
-                  continue
-
-              if purge_all:
-                  to_delete.append(tag)
-              else:
-                  matched = next((p for p in sorted_prefixes if tag.startswith(p)), None)
-                  if matched:
-                      if matched not in kept:
-                          kept.add(matched)
-                          print(f"🛡️ [GIỮ LATEST PER PLATFORM] {tag}")
-                      else:
-                          to_delete.append(tag)
-                  else:
-                      # Release cũ đơn lẻ
-                      to_delete.append(tag)
-
-          for tag in to_delete:
-              print(f"🗑️ [XÓA RELEASE CŨ] {tag}")
-              subprocess.run(["gh", "release", "delete", tag, "--repo", repo, "-y", "--cleanup-tag"], check=False)
-
-          print(f"Hoàn tất dọn dẹp Releases! Đã xóa: {len(to_delete)} bản.")
+          failed = []
+          for group in groups.values():
+              ordered = sorted(group, key=lambda release: release["publishedAt"], reverse=True)
+              # Count only full releases toward the two rollback candidates.
+              stable = [release["tagName"] for release in ordered if not release["isPrerelease"]]
+              keep = set(stable[:2])
+              for release in ordered:
+                  tag = release["tagName"]
+                  if tag in keep or release["isLatest"] or release["isImmutable"] or release["isPrerelease"]:
+                      continue
+                  print(f"Deleting superseded release {tag}", flush=True)
+                  result = subprocess.run(["gh", "release", "delete", tag, "--repo", repo, "--yes"])
+                  if result.returncode:
+                      failed.append(tag)
+          if failed:
+              raise SystemExit(f"Could not delete releases: {', '.join(failed)}")
           PYEOF
 
       - name: Purge Legacy ccache-25-* & Rollover Active Cache Prefixes
