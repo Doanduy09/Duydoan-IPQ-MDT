@@ -292,6 +292,7 @@ jobs:
             echo 'CONFIG_PACKAGE_input-support=y' >> .config
           fi
           make defconfig
+          bash .github/scripts/inject-common-kmods.sh .config --check
           if ! grep -q '^CONFIG_PACKAGE_luci-app-doanduy-modem=y$' .config; then
             echo "::error::CRITICAL — luci-app-doanduy-modem=y dropped by make defconfig!" >&2
             exit 1
@@ -431,7 +432,7 @@ jobs:
                   ef.write(f"FINAL_RELEASE_TITLE={final_rel_title}\n")
 
           k_label = f"Kernel {kernel_ver}" if kernel_ver else "SNAPSHOT Kernel 6.18"
-          modem_line = "✅ `luci-app-doanduy-modem` v2.6.4+ & `quectel-cm` + `atinout` + Auto-Mesh Đa Chip (tích hợp sẵn trong ROM)" if has_modem else "⚠️ Chưa phát hiện trong manifest"
+          modem_line = "✅ `luci-app-doanduy-modem` + `uqmi` + `umbim` + `atinout` + Auto-Mesh Đa Chip (tích hợp sẵn trong ROM)" if has_modem else "⚠️ Chưa phát hiện trong manifest"
           clean_title = re.sub(r"\s*\[(Có PassWall|Không PassWall|Passwall)\]", "", title).strip()
           lines = [
               f"### 🚀 [master-passwall] {clean_title} {actual_badge} — Duydoan-SNAPSHOT-K6.18-Passwall ({build_date})",
