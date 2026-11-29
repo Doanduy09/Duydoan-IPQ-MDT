@@ -341,6 +341,7 @@ jobs:
           bash .github/scripts/prepare-build-host.sh
           bash .github/scripts/inject-common-kmods.sh
           make defconfig
+          bash .github/scripts/inject-common-kmods.sh .config --check
           if grep -q '^CONFIG_USE_LLVM_BUILD=y$' .config; then
             echo "ERROR: CONFIG_USE_LLVM_BUILD=y still active!" >&2
             exit 1
@@ -473,7 +474,7 @@ jobs:
               f"* **Source Commit**: `{os.environ['RELEASE_SOURCE_SHA']}`",
               f"* **Base Version**: ImmortalWrt 25.12 Next-Gen (Kernel {kernel_ver})",
               f"* **PassWall**: {pw_line}",
-              f"* **Modem 5G & SmartHome Suite**: {'✅ `luci-app-doanduy-modem` v2.6.4+ & `quectel-cm` + `atinout` + Auto-Mesh Đa Chip (tích hợp sẵn)' if has_modem else '⚠️ Không thấy trong manifest'}",
+              f"* **Modem 5G & SmartHome Suite**: {'✅ `luci-app-doanduy-modem` + `uqmi` + `umbim` + `atinout` + Auto-Mesh Đa Chip (tích hợp sẵn)' if has_modem else '⚠️ Không thấy trong manifest'}",
               f"* **Hardware Acceleration**: {accel_line}",
               f"* **Compilation Mode**: Unified Multi-Device Build (**{len(profiles)} thiết bị**)",
               "",
