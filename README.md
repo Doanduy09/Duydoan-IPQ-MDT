@@ -1,6 +1,6 @@
 # Duydoan ImmortalWrt Firmware Suite (`25.12` Kernel 6.12 Full-NSS / HNAT-WED • `SNAPSHOT` Kernel 6.18)
 
-Hệ thống biên dịch tự động Multi-Target cho router **Qualcomm IPQ60xx / IPQ807x** và **MediaTek Filogic (MT7981 / MT7986 / MT7987 / MT7988)**, tích hợp sẵn trình quay số 5G & Nhà Thông Minh `luci-app-doanduy-modem` v2.5.0+, LuCI Argon Tiếng Việt, nhận diện đồng nhất `DOANDUY` (`DOANDUY_2.4G` / `DOANDUY_5G` / `DOANDUY_6G`).
+Hệ thống biên dịch tự động Multi-Target cho router **Qualcomm IPQ60xx / IPQ807x** và **MediaTek Filogic (MT7981 / MT7986 / MT7987 / MT7988)**, tích hợp sẵn trình quay số 5G & Nhà Thông Minh `luci-app-doanduy-modem`, LuCI Argon Tiếng Việt, nhận diện đồng nhất `DOANDUY` (`DOANDUY_2.4G` / `DOANDUY_5G` / `DOANDUY_6G`).
 
 ## Build thử trình quay số DoanDuy
 
@@ -8,6 +8,11 @@ Các build tự động dùng commit modem đã ghim trong `scripts/ci-prepare.s
 Để kiểm tra phiên bản modem mới trên một đích ROM, chạy workflow thủ công với
 `modem_revision` là SHA đầy đủ từ kho modem và `release=false`. Kết quả xuất
 trong GitHub Actions để thử trên thiết bị trước khi đổi commit mặc định.
+
+Mỗi bộ ROM được kiểm tra theo target và phiên bản modem trong manifest. Bản
+dành cho MT7986 trở lên theo ma trận có ASUS TUF-AX6000 phải chứa ảnh sysupgrade
+của model này. Tệp `modem-source.json` ghi commit ROM, commit modem và phiên bản
+gói đã dùng để build.
 
 ---
 
@@ -17,8 +22,8 @@ trong GitHub Actions để thử trên thiết bị trước khi đổi commit m
 | :-: | :--- | :--- | :--- | :--- | :--- | :--- |
 | **1** | **`qualcomm-nss-25.12`** | **ImmortalWrt `25.12`** (`Kernel 6.12`, `apk`) | **Full-NSS 12.5** (`NSS-LibWrt` + `sqm-scripts-nss`) | **Chỉ Qualcomm IPQ:** `IPQ60xx` + `IPQ807x` (`ALL_PROFILES`) | ⚙️ Chọn `false` / `true` / `both` | `[qualcomm-nss-25.12] Build Qualcomm IPQ60xx + IPQ807x (Kernel 6.12 \| Full-NSS 12.5)` |
 | **2** | **`filogic-wed-25.12`** | **ImmortalWrt `25.12`** (`Kernel 6.12`, `apk`) | **`mt_wifi` + HNAT/WED** (`kmod-mediatek_hnat` + `warp`) | **Chỉ MediaTek Filogic:** `MT7981 AX3000` (97 máy) + `MT7986 AX6000` (25 máy) | ⚙️ Chọn `false` / `true` / `both` | `[filogic-wed-25.12] Build MediaTek MT7981 + MT7986 (Kernel 6.12 \| mt_wifi + HNAT/WED)` |
-| **3** | **`master`** *(default)* | **ImmortalWrt `SNAPSHOT`** (`Kernel 6.18`, `apk`) | **IPQ:** Không NSS (`nft-offload`) • **Filogic:** `mt76` + **PPE HNAT/WED** | `IPQ60xx` + `IPQ807x` + `Filogic (MT7981/7986/7987/7988)` | ❌ `[Không PassWall]` | `[master] Build IPQ (Không NSS) + Filogic (PPE HNAT/WED) (K6.18) [Không PassWall]` |
-| **4** | **`master-passwall`** | **ImmortalWrt `SNAPSHOT`** (`Kernel 6.18`, `apk`) | **IPQ:** Không NSS (`nft-offload`) • **Filogic:** `mt76` + **PPE HNAT/WED** | `IPQ60xx` + `IPQ807x` + `Filogic (MT7981/7986/7987/7988)` | ✅ `[Có PassWall 2]` (`sing-box`, `nftables`, `chinadns-ng`, `geoview`, `Tiếng Việt`) | `[master-passwall] Build IPQ (Không NSS) + Filogic (PPE HNAT/WED) (K6.18) [Có PassWall]` |
+| **3** | **`master`** *(default)* | **ImmortalWrt `SNAPSHOT`** (`Kernel 6.18`, `apk`) | `mt76` + **PPE HNAT/WED** | `Filogic (MT7981/7986/7987/7988)` | ❌ `[Không PassWall]` | `[master] Build IPQ (Không NSS) + Filogic (PPE HNAT/WED) (K6.18) [Không PassWall]` |
+| **4** | **`master-passwall`** | **ImmortalWrt `SNAPSHOT`** (`Kernel 6.18`, `apk`) | `mt76` + **PPE HNAT/WED** | `Filogic (MT7981/7986/7987/7988)` | ✅ `[Có PassWall 2]` (`sing-box`, `nftables`, `chinadns-ng`, `geoview`, `Tiếng Việt`) | `[master-passwall] Build IPQ (Không NSS) + Filogic (PPE HNAT/WED) (K6.18) [Có PassWall]` |
 | **5** | *(Hệ thống)* | Dọn rác tự động `00:30` hằng ngày | Giữ 1 Release & 1 Cache mới nhất/dòng chip; bảo vệ run đang chạy | — | — | `Auto-Clean & Release Purge` |
 | **6** | *(Hệ thống)* | Đồng bộ tự động `01:00` & `13:00` hằng ngày | `master` & `master-passwall` ← `immortalwrt:master` | — | — | `Sync Upstream ImmortalWrt (master->SNAPSHOT)` |
 

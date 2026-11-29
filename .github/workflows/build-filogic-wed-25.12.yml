@@ -192,6 +192,10 @@ jobs:
       fail-fast: false
       matrix: ${{ fromJson(needs.plan.outputs.matrix) }}
 
+    env:
+      EXPECTED_BUILD_TARGET: ${{ matrix.target_dir }}
+      REQUIRED_DEVICE_PROFILE: ${{ matrix.id == 'mediatek-filogic-mt7986' && 'asus_tuf-ax6000' || '' }}
+
     steps:
       - name: Checkout Branch (filogic-wed-25.12)
         uses: actions/checkout@v5
