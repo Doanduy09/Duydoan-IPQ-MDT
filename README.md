@@ -12,8 +12,10 @@ Hệ thống biên dịch tự động Multi-Target cho router **Qualcomm IPQ60x
 | **2** | **`filogic-wed-25.12`** | **ImmortalWrt `25.12`** (`Kernel 6.12`, `apk`) | **`mt_wifi` + HNAT/WED** (`kmod-mediatek_hnat` + `warp`) | **Chỉ MediaTek Filogic:** `MT7981 AX3000` (97 máy) + `MT7986 AX6000` (25 máy) | ⚙️ Chọn `false` / `true` / `both` | `[filogic-wed-25.12] Build MediaTek MT7981 + MT7986 (Kernel 6.12 \| mt_wifi + HNAT/WED)` |
 | **3** | **`master`** *(default)* | **ImmortalWrt `SNAPSHOT`** (`Kernel 6.18`, `apk`) | **IPQ:** Không NSS (`nft-offload`) • **Filogic:** `mt76` + **PPE HNAT/WED** | `IPQ60xx` + `IPQ807x` + `Filogic (MT7981/7986/7987/7988)` | ❌ `[Không PassWall]` | `[master] Build IPQ (Không NSS) + Filogic (PPE HNAT/WED) (K6.18) [Không PassWall]` |
 | **4** | **`master-passwall`** | **ImmortalWrt `SNAPSHOT`** (`Kernel 6.18`, `apk`) | **IPQ:** Không NSS (`nft-offload`) • **Filogic:** `mt76` + **PPE HNAT/WED** | `IPQ60xx` + `IPQ807x` + `Filogic (MT7981/7986/7987/7988)` | ✅ `[Có PassWall 2]` (`sing-box`, `nftables`, `chinadns-ng`, `geoview`, `Tiếng Việt`) | `[master-passwall] Build IPQ (Không NSS) + Filogic (PPE HNAT/WED) (K6.18) [Có PassWall]` |
-| **5** | *(Hệ thống)* | Dọn rác tự động `00:30` hằng ngày | Giữ 1 Release & 1 Cache mới nhất/dòng chip; bảo vệ run đang chạy | — | — | `Auto-Clean & Release Purge` |
+| **5** | *(Hệ thống)* | Dọn rác tự động `00:30` hằng ngày | Giữ 2 release đã phát hành mỗi nhóm chip và biến thể; giữ 1 cache mới nhất; bảo vệ run đang chạy | — | — | `Auto-Clean & Release Purge` |
 | **6** | *(Hệ thống)* | Đồng bộ tự động `01:00` & `13:00` hằng ngày | `master` & `master-passwall` ← `immortalwrt:master` | — | — | `Sync Upstream ImmortalWrt (master->SNAPSHOT)` |
+
+Khi chạy thủ công workflow Snapshot trên chính nhánh `master` hoặc `master-passwall`, ma trận hiện build MediaTek Filogic. Để build thủ công Qualcomm IPQ60xx/IPQ807x, dùng workflow trên `qualcomm-nss-25.12`.
 
 > **Lưu ý kỹ thuật:** Bộ driver Qualcomm NSS 12.5 hiện mới nhất trên thế giới là **Kernel 6.12 (`qualcomm-nss-25.12`)**, chưa có bản port cho Kernel 6.18. Trong khi đó MediaTek Filogic có đầy đủ **HNAT + WED** trên cả `filogic-wed-25.12` (`mt_wifi` đóng) lẫn `master` Kernel 6.18 (`mt76` + PPE HNAT mở, sẵn sàng cho Wi-Fi 7).
 

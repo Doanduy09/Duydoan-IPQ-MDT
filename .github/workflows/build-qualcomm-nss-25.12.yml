@@ -59,7 +59,24 @@ jobs:
     timeout-minutes: 15
     outputs:
       matrix: ${{ steps.set-matrix.outputs.matrix }}
+      source_sha: ${{ steps.source.outputs.sha }}
     steps:
+      - name: Resolve firmware source commit
+        id: source
+        env:
+          SOURCE_BRANCH: qualcomm-nss-25.12
+          EVENT_REF: ${{ github.ref }}
+          EVENT_SHA: ${{ github.sha }}
+        run: |
+          if [[ "$EVENT_REF" == "refs/heads/$SOURCE_BRANCH" ]]; then
+            sha="$EVENT_SHA"
+          else
+            repo_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git"
+            result=$(git ls-remote --exit-code "$repo_url" "refs/heads/$SOURCE_BRANCH")
+            sha=${result%%$'\t'*}
+          fi
+          [[ "$sha" =~ ^[0-9a-f]{40}$ ]]
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
       - name: Generate Kernel 6.12 Build Matrix for qualcomm-nss-25.12
         id: set-matrix
         env:
@@ -136,7 +153,18 @@ jobs:
       - name: Checkout Branch (qualcomm-nss-25.12)
         uses: actions/checkout@v5
         with:
-          ref: qualcomm-nss-25.12
+          ref: ${{ needs.plan.outputs.source_sha }}
+          persist-credentials: false
+
+      - name: Record checked-out source commit
+        env:
+          SOURCE_BRANCH: qualcomm-nss-25.12
+        run: |
+          sha=$(git rev-parse HEAD)
+          # OpenWrt getver.sh uses the local tracking branch. Keep it pinned to this SHA.
+          git update-ref "refs/remotes/origin/$SOURCE_BRANCH" "$sha"
+          git switch -C "$SOURCE_BRANCH" --track "origin/$SOURCE_BRANCH"
+          echo "RELEASE_SOURCE_SHA=$sha" >> "$GITHUB_ENV"
 
       - name: Free Disk, Mount /mnt SSD & Install Build Dependencies
         env:
@@ -347,6 +375,14 @@ jobs:
           echo "BUILD_DATE=$(date +'%Y.%m.%d-%H%M')" >> "$GITHUB_ENV"
           echo "status=success" >> "$GITHUB_OUTPUT"
 
+      - name: Validate and prepare firmware assets
+        id: prepare
+        if: steps.organize.outputs.status == 'success'
+        env:
+          RELEASE_TAG: ${{ matrix.tag_prefix }}-${{ env.BUILD_DATE }}-r${{ github.run_id }}-a${{ github.run_attempt }}
+          RELEASE_PASSWALL: ${{ matrix.passwall }}
+        run: python3 "$GITHUB_WORKSPACE/.github/scripts/publish-release.py" --prepare
+
       - name: Generate Dynamic Release Notes (Verified from profiles.json & manifest)
         if: steps.organize.outputs.status == 'success' && (github.event_name != 'workflow_dispatch' || inputs.release != false)
         env:
@@ -400,6 +436,7 @@ jobs:
               f"### 🚀 [qualcomm-nss-25.12] {rel_title} ({build_date})",
               "",
               f"* **Source Branch**: `qualcomm-nss-25.12`",
+              f"* **Source Commit**: `{os.environ['RELEASE_SOURCE_SHA']}`",
               f"* **Base Version**: ImmortalWrt 25.12 Next-Gen (Kernel {kernel_ver})",
               f"* **PassWall**: {pw_line}",
               f"* **Modem 5G & SmartHome Suite**: {'✅ `luci-app-doanduy-modem` v2.6.4+ & `quectel-cm` + `atinout` + Auto-Mesh Đa Chip (tích hợp sẵn)' if has_modem else '⚠️ Không thấy trong manifest'}",
@@ -426,7 +463,8 @@ jobs:
         if: steps.organize.outputs.status == 'success' && github.event_name == 'workflow_dispatch' && inputs.release == false
         with:
           name: ${{ matrix.tag_prefix }}_${{ env.BUILD_DATE }}
-          path: ${{ env.FIRMWARE }}/*
+          path: ${{ steps.prepare.outputs.asset_paths }}
+          if-no-files-found: error
           retention-days: 3
 
       - name: Create GitHub Release (Batched & Rate-Limit Resilient)
@@ -434,7 +472,8 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GH_REPO: ${{ github.repository }}
-          RELEASE_TAG: ${{ matrix.tag_prefix }}-${{ env.BUILD_DATE }}
+          RELEASE_TAG: ${{ matrix.tag_prefix }}-${{ env.BUILD_DATE }}-r${{ github.run_id }}-a${{ github.run_attempt }}
+          RELEASE_PASSWALL: ${{ matrix.passwall }}
           RELEASE_TITLE: "[qualcomm-nss-25.12] ${{ matrix.release_title }} (${{ env.BUILD_DATE }})"
           RELEASE_NOTES_FILE: release_notes.md
           FIRMWARE_DIR: ${{ env.FIRMWARE }}
