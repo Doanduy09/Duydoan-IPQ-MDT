@@ -1,14 +1,18 @@
 #!/usr/bin/env bash
 # [VERIFIED-GOLDEN: ci-prepare-v4-passwall2-lean-vi-and-mt3053-guard | 2026-11-27 | DO NOT MODIFY UNLESS TARGETED]
-# Unified Pre-Build Preparation, 5G Binary Embedding & NAND Partition Gate (Duydoan-IPQ-MTK)
+# Unified Pre-Build Preparation, 5G Package Embedding & NAND Partition Gate (Duydoan-IPQ-MTK)
 set -euo pipefail
 
 echo "=========================================================="
-echo ">> [1/4] Embedding DoanDuy Modem Suite, atinout & quectel-cm-5g..."
+echo ">> [1/4] Embedding DoanDuy Modem Suite & atinout..."
 echo "=========================================================="
-# 1. Embed DoanDuy Modem, Auto-Mesh & SmartHome Suite (v2.6.4+) directly into package/
+# 1. Embed DoanDuy Modem, Auto-Mesh & SmartHome Suite directly into package/
 rm -rf package/luci-app-doanduy-modem /tmp/doanduy-modem
-git clone --depth 1 https://github.com/Doanduy09/luci-app-doanduy-modem.git /tmp/doanduy-modem
+modem_sha=b8b04ca387ba3f9ead987fca84bb675ee759f036
+git init -q /tmp/doanduy-modem
+git -C /tmp/doanduy-modem fetch -q --depth 1 https://github.com/Doanduy09/luci-app-doanduy-modem.git "$modem_sha"
+git -C /tmp/doanduy-modem checkout -q --detach FETCH_HEAD
+echo ">> DoanDuy modem source: $modem_sha"
 cp -r /tmp/doanduy-modem/luci-app-doanduy-modem package/
 rm -rf /tmp/doanduy-modem
 
@@ -61,62 +65,10 @@ $(eval $(call BuildPackage,$(PKG_NAME)))
 AT_EOF
 fi
 
-# 3. Embed standalone quectel-cm-5g (from FUjr/QModem) so /usr/bin/quectel-cm & /usr/bin/quectel-CM-M are built into every ROM
-rm -rf package/utils/quectel-cm-5g /tmp/qmodem-cm
-git clone --depth 1 https://github.com/FUjr/QModem.git /tmp/qmodem-cm
-if [ -d /tmp/qmodem-cm/application/quectel_CM_5G_M/src ]; then
-  mkdir -p package/utils/quectel-cm-5g
-  cp -r /tmp/qmodem-cm/application/quectel_CM_5G_M/src package/utils/quectel-cm-5g/
-  [ -d /tmp/qmodem-cm/application/quectel_CM_5G_M/files ] && cp -r /tmp/qmodem-cm/application/quectel_CM_5G_M/files package/utils/quectel-cm-5g/
-  # Strip -Werror for GCC 13/14 Kernel 6.18 compatibility
-  sed -i 's/-Werror //g; s/-Werror$//g' package/utils/quectel-cm-5g/src/Makefile
-  cat << 'QCM_EOF' > package/utils/quectel-cm-5g/Makefile
-include $(TOPDIR)/rules.mk
-
-PKG_NAME:=quectel-cm-5g
-PKG_VERSION:=1.6.8
-PKG_RELEASE:=1
-PKG_LICENSE:=GPL-2.0
-
-include $(INCLUDE_DIR)/package.mk
-
-define Package/quectel-cm-5g
-  SECTION:=net
-  CATEGORY:=Network
-  SUBMENU:=WWAN
-  TITLE:=High-speed QMI/MBIM 5G Connection Manager (quectel-cm & quectel-CM-M)
-  DEPENDS:=+libjson-c +libpthread
-endef
-
-define Build/Prepare
-	mkdir -p $(PKG_BUILD_DIR)
-	$(CP) ./src/* $(PKG_BUILD_DIR)/
-endef
-
-define Build/Compile
-	$(MAKE) -C $(PKG_BUILD_DIR) \
-		$(TARGET_CONFIGURE_OPTS) \
-		CC="$(TARGET_CC)" \
-		CFLAGS="$(TARGET_CFLAGS) -Wno-error"
-endef
-
-define Package/quectel-cm-5g/install
-	$(INSTALL_DIR) $(1)/usr/bin $(1)/usr/share/qmodem
-	$(INSTALL_BIN) $(PKG_BUILD_DIR)/quectel-CM $(1)/usr/bin/quectel-cm
-	ln -sf quectel-cm $(1)/usr/bin/quectel-CM-M
-	[ -f $(PKG_BUILD_DIR)/quectel-qmi-proxy ] && $(INSTALL_BIN) $(PKG_BUILD_DIR)/quectel-qmi-proxy $(1)/usr/bin/quectel-qmi-proxy || true
-	[ -f $(PKG_BUILD_DIR)/quectel-mbim-proxy ] && $(INSTALL_BIN) $(PKG_BUILD_DIR)/quectel-mbim-proxy $(1)/usr/bin/quectel-mbim-proxy || true
-	[ -f ./files/apns.json ] && $(INSTALL_DATA) ./files/apns.json $(1)/usr/share/qmodem/apns.json || true
-endef
-
-$(eval $(call BuildPackage,quectel-cm-5g))
-QCM_EOF
-fi
-rm -rf /tmp/qmodem-cm
-
 # Purge any legacy /etc/init.d/all or all.enc (replaced 100% by duydoan5g dialer + auto_mesh)
 rm -f package/base-files/files/etc/init.d/all package/base-files/files/etc/init.d/all.enc \
-      files/etc/init.d/all files/etc/init.d/all.enc 2>/dev/null || true
+      files/etc/init.d/all files/etc/init.d/all.enc \
+      package/base-files/files/etc/uci-defaults/99-qmodem-pcie files/etc/uci-defaults/99-qmodem-pcie 2>/dev/null || true
 
 echo "=========================================================="
 echo ">> [2/4] Enforcing MediaTek sdmc_mt3053 NAND Partition, factory.ubi & FIT Image Guard..."
@@ -282,6 +234,12 @@ PYEOF
 echo "=========================================================="
 echo ">> [3/4] Updating & Installing OpenWrt Feeds..."
 echo "=========================================================="
+# Upstream syncs can restore the legacy modem feed. Keep it out before indexing.
+for feeds_file in feeds.conf feeds.conf.default; do
+  if [ -f "$feeds_file" ]; then
+    sed -i -E '/^[[:space:]]*src-[^[:space:]]+[[:space:]]+(qmodem[[:space:]]|[^[:space:]]+[[:space:]]+[^[:space:]]*\/QModem([.;/[:space:]]|$))/Id' "$feeds_file"
+  fi
+done
 ./scripts/feeds update -a || ./scripts/feeds update -f -a || true
 if [ ! -s feeds/packages.index ] || [ ! -s feeds/luci.index ]; then
   echo "[FATAL] Core OpenWrt feeds (packages/luci) failed to update!" >&2
@@ -341,14 +299,6 @@ if marker not in s:
     print(f"  [PASS] Patched {p} (duydoan5g hidden unless SIM + network UP with IP)")
 IFACE_EOF
 fi
-
-# Prioritize luci-app-doanduy-modem ownership of modem_ctrl & 11_modem.js
-rm -f \
-  feeds/qmodem/application/qmodem/files/usr/libexec/rpcd/modem_ctrl \
-  feeds/qmodem/luci/luci-app-qmodem/htdocs/luci-static/resources/view/status/include/11_modem.js \
-  feeds/qmodem/luci/luci-app-qmodem-next/htdocs/luci-static/resources/view/status/include/11_modem.js \
-  feeds/all/qmodem/files/usr/libexec/rpcd/modem_ctrl \
-  feeds/all/luci-app-qmodem/htdocs/luci-static/resources/view/status/include/11_modem.js 2>/dev/null || true
 
 if [ -f feeds/packages/net/haproxy/Makefile ]; then
   sed -i '/USE_QUIC=1/d; /USE_QUIC_OPENSSL_COMPAT=1/d' feeds/packages/net/haproxy/Makefile
@@ -437,8 +387,7 @@ PYEOF
 ./scripts/feeds install -a
 
 for f in \
-  feeds/all/fibocom_QMI_WWAN/src/qmi_wwan_f.c \
-  feeds/qmodem/driver/fibocom_QMI_WWAN/src/qmi_wwan_f.c; do
+  feeds/all/fibocom_QMI_WWAN/src/qmi_wwan_f.c; do
   if [ -f "$f" ]; then
     sed -i 's/^int qma_setting_store/static int qma_setting_store/g' "$f"
     sed -i 's/int qma_setting_store/static int qma_setting_store/g' "$f"
@@ -447,8 +396,7 @@ for f in \
 done
 
 for f in \
-  feeds/all/simcom_QMI_WWAN/src/qmi_wwan_s.c \
-  feeds/qmodem/driver/simcom_QMI_WWAN/src/qmi_wwan_s.c; do
+  feeds/all/simcom_QMI_WWAN/src/qmi_wwan_s.c; do
   if [ -f "$f" ]; then
     sed -i 's/^struct sk_buff \*qmi_wwan_tx_fixup/static struct sk_buff \*qmi_wwan_tx_fixup/g' "$f"
     sed -i 's/struct sk_buff \*qmi_wwan_tx_fixup/static struct sk_buff \*qmi_wwan_tx_fixup/g' "$f"

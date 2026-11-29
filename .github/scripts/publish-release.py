@@ -116,7 +116,6 @@ def verify_rom_release_gate(assets: list[str], has_pw: bool) -> dict[str, str]:
 
     required_pkgs = (
         "luci-app-doanduy-modem",
-        "quectel-cm-5g",
         "atinout",
         "usbutils",
         "usb-modeswitch",
@@ -135,7 +134,11 @@ def verify_rom_release_gate(assets: list[str], has_pw: bool) -> dict[str, str]:
         "kmod-usb-net-cdc-mbim",
         "kmod-usb-serial-option",
     )
+    legacy_package = re.compile(r"(?:qmodem(?:[-_][a-z0-9_.+-]*)?|luci-(?:app|i18n)-qmodem(?:[-_][a-z0-9_.+-]*)?|quectel[-_]cm(?:[-_][a-z0-9_.+-]*)?|modem[-_]scand|ubus[-_]at[-_]daemon|tom[-_]modem)", re.IGNORECASE)
     for name, packages in manifests.items():
+        legacy = {package for package in packages if legacy_package.fullmatch(package)}
+        if legacy:
+            raise RuntimeError(f"[ROM GATE] {name} has legacy modem packages: {', '.join(sorted(legacy))}")
         missing = set(required_pkgs) - packages
         if missing:
             raise RuntimeError(f"[ROM GATE] {name} missing: {', '.join(sorted(missing))}")
