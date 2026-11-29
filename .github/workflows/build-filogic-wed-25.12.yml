@@ -121,6 +121,37 @@ jobs:
           echo "matrix=$MATRIX" >> "$GITHUB_OUTPUT"
           echo "Matrix (filogic-wed-25.12): $MATRIX"
 
+      - name: Purge Cancelled & Old Runs of This Workflow
+        if: always()
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          CUR_ID: ${{ github.run_id }}
+          WF_NAME: ${{ github.workflow }}
+        run: |
+          python3 - << 'PYEOF'
+          import json, os, subprocess
+          repo = os.environ["REPO"]
+          cur_id = int(os.environ["CUR_ID"])
+          wf = os.environ["WF_NAME"]
+          runs = json.loads(subprocess.check_output(
+              ["gh", "run", "list", "--repo", repo, "--workflow", wf, "--limit", "50", "--json", "databaseId,status,conclusion"],
+              text=True,
+          ))
+          kept_success = 0
+          for r in runs:
+              rid = int(r["databaseId"])
+              st = r.get("status", "")
+              con = r.get("conclusion", "")
+              if rid == cur_id or st in ("in_progress", "queued", "pending", "waiting"):
+                  continue
+              if con == "success" and kept_success < 1:
+                  kept_success += 1
+                  continue
+              subprocess.run(["gh", "run", "delete", str(rid), "--repo", repo], check=False)
+          PYEOF
+
   build:
     name: "Build ${{ matrix.job_title }}"
     needs: plan
