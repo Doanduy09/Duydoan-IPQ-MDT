@@ -54,7 +54,7 @@ jobs:
 
           try:
               out = subprocess.check_output(
-                  ["gh", "run", "list", "--repo", repo, "--limit", "100", "--json", "databaseId,status,conclusion,name,headBranch,createdAt"],
+                  ["gh", "run", "list", "--repo", repo, "--limit", "100", "--json", "databaseId,status,conclusion,name,workflowName,headBranch,createdAt"],
                   text=True,
               )
               runs = json.loads(out)
@@ -71,7 +71,7 @@ jobs:
               status = r.get("status")
               conclusion = r.get("conclusion")
               branch = r.get("headBranch", "")
-              name = r.get("name", "")
+              name = r.get("workflowName") or r.get("name", "")
               created_at = r.get("createdAt", "")
 
               # BẢO TỒN TUYỆT ĐỐI TIẾN TRÌNH ĐANG CHẠY / HÀNG ĐỢI
