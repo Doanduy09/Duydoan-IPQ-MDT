@@ -39,7 +39,6 @@
 			label = "mesh";
 			gpios = <&pio 10 GPIO_ACTIVE_LOW>;
 			linux,code = <BTN_9>;
-			linux,input-type = <EV_SW>;
 		};
 	};
 };
