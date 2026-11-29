@@ -194,6 +194,9 @@ jobs:
       fail-fast: false
       matrix: ${{ fromJson(needs.plan.outputs.matrix) }}
 
+    env:
+      EXPECTED_BUILD_TARGET: ${{ matrix.target_dir }}
+
     steps:
       - name: Checkout Branch (qualcomm-nss-25.12)
         uses: actions/checkout@v5
