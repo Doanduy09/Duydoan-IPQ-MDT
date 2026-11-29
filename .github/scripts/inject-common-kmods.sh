@@ -7,6 +7,16 @@ set -e
 CFG="${1:-.config}"
 [ -f "$CFG" ] || exit 0
 
+# Drop legacy modem selections that may arrive from upstream seed configs.
+if [ "${2:-}" = "--check" ]; then
+    if grep -iE '^CONFIG_PACKAGE_(qmodem([-_].*)?|luci-(app|i18n)-qmodem([-_].*)?|quectel[-_]cm([-_].*)?|modem[-_]scand|ubus[-_]at[-_]daemon|tom[-_]modem)=[ym]$' "$CFG"; then
+        echo 'Legacy modem packages must be excluded from this build' >&2
+        exit 1
+    fi
+    exit 0
+fi
+sed -i -E '/^(# )?CONFIG_PACKAGE_(qmodem([-_].*)?|luci-(app|i18n)-qmodem([-_].*)?|quectel[-_]cm([-_].*)?|modem[-_]scand|ubus[-_]at[-_]daemon|tom[-_]modem)(=| is not set)/Id' "$CFG"
+
 cat << 'EOF' >> "$CFG"
 # ==============================================================================
 # [A] COMMON MANDATORY KMODS & TOOLS (SHARED 1:1 ACROSS ALL IPQ & MTK ROUTERS)
@@ -199,8 +209,7 @@ CONFIG_PACKAGE_kmod-usb-serial-xr=y
 CONFIG_PACKAGE_kmod-usb-printer=y
 CONFIG_PACKAGE_kmod-usbmon=y
 
-# --- 8. Fast 5G Dialers (quectel-cm + uqmi + umbim + atinout), Auto-Mesh Tools & LuCI VI ---
-CONFIG_PACKAGE_quectel-cm-5g=y
+# --- 8. DoanDuy 5G (uqmi + umbim + atinout), Auto-Mesh Tools & LuCI VI ---
 CONFIG_PACKAGE_atinout=y
 CONFIG_PACKAGE_umbim=y
 CONFIG_PACKAGE_uqmi=y
