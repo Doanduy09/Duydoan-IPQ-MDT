@@ -960,7 +960,6 @@
 			label = "mesh";
 			gpios = <0x0f 0x00 0x01>;
 			linux,code = <0x109>;
-			linux,input-type = <0x05>;
 		};
 
 		button-reset {

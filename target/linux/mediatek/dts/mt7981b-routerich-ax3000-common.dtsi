@@ -28,7 +28,6 @@
 
 		button-0 {
 			label = "mesh";
-			linux,input-type = <EV_SW>;
 			linux,code = <BTN_0>;
 			gpios = <&pio 0 GPIO_ACTIVE_LOW>;
 			debounce-interval = <60>;
