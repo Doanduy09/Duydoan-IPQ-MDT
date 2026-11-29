@@ -13,9 +13,6 @@ on:
         type: choice
         options:
           - all
-          - qualcomm-ipq
-          - qualcomm-ipq60xx
-          - qualcomm-ipq807x
           - mediatek-filogic
       release:
         description: 'Xuất bản lên GitHub Releases'
@@ -38,7 +35,24 @@ jobs:
     timeout-minutes: 15
     outputs:
       matrix: ${{ steps.set-matrix.outputs.matrix }}
+      source_sha: ${{ steps.source.outputs.sha }}
     steps:
+      - name: Resolve firmware source commit
+        id: source
+        env:
+          SOURCE_BRANCH: master-passwall
+          EVENT_REF: ${{ github.ref }}
+          EVENT_SHA: ${{ github.sha }}
+        run: |
+          if [[ "$EVENT_REF" == "refs/heads/$SOURCE_BRANCH" ]]; then
+            sha="$EVENT_SHA"
+          else
+            repo_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git"
+            result=$(git ls-remote --exit-code "$repo_url" "refs/heads/$SOURCE_BRANCH")
+            sha=${result%%$'\t'*}
+          fi
+          [[ "$sha" =~ ^[0-9a-f]{40}$ ]]
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
       - name: Generate Build Matrix for master-passwall
         id: set-matrix
         env:
@@ -68,10 +82,11 @@ jobs:
 
           if target == "all":
               selected = items
-          elif target == "qualcomm-ipq":
-              selected = [t for t in items if t["id"].startswith("qualcomm-")]
           else:
               selected = [t for t in items if t["id"] == target]
+
+          if not selected:
+              raise SystemExit(f"Target {target!r} is unavailable on {branch_ref}; choose all or mediatek-filogic")
 
           print(json.dumps({"include": selected}))
           PYEOF
@@ -92,7 +107,18 @@ jobs:
       - name: Checkout Branch (master-passwall)
         uses: actions/checkout@v5
         with:
-          ref: master-passwall
+          ref: ${{ needs.plan.outputs.source_sha }}
+          persist-credentials: false
+
+      - name: Record checked-out source commit
+        env:
+          SOURCE_BRANCH: master-passwall
+        run: |
+          sha=$(git rev-parse HEAD)
+          # OpenWrt getver.sh uses the local tracking branch. Keep it pinned to this SHA.
+          git update-ref "refs/remotes/origin/$SOURCE_BRANCH" "$sha"
+          git switch -C "$SOURCE_BRANCH" --track "origin/$SOURCE_BRANCH"
+          echo "RELEASE_SOURCE_SHA=$sha" >> "$GITHUB_ENV"
 
       - name: Free Disk, Mount /mnt SSD & Install Build Dependencies
         env:
@@ -170,6 +196,13 @@ jobs:
         run: |
           chmod +x scripts/ci-prepare.sh .github/scripts/*.sh
           ./scripts/ci-prepare.sh
+          # These optional services have circular Kconfig dependencies in the Snapshot feeds.
+          for link in package/feeds/video/qt5base package/feeds/luci/luci-app-fwknopd; do
+            if [ -L "$link" ]; then
+              unlink "$link"
+            fi
+          done
+          rm -f tmp/.packageinfo tmp/.config-package.in
 
       - name: Load Seed Config & Hardware Offload (master-passwall / ${{ matrix.id }})
         run: |
@@ -253,6 +286,11 @@ jobs:
 
           bash .github/scripts/prepare-build-host.sh
           bash .github/scripts/inject-common-kmods.sh
+          # Snapshot gates the evdev kernel package required by the modem app behind input-support.
+          if grep -q '^define Package/input-support$' package/system/hardware-support/Makefile; then
+            sed -i '/^CONFIG_PACKAGE_input-support=/d; /^# CONFIG_PACKAGE_input-support is not set$/d' .config
+            echo 'CONFIG_PACKAGE_input-support=y' >> .config
+          fi
           make defconfig
           if ! grep -q '^CONFIG_PACKAGE_luci-app-doanduy-modem=y$' .config; then
             echo "::error::CRITICAL — luci-app-doanduy-modem=y dropped by make defconfig!" >&2
@@ -318,6 +356,14 @@ jobs:
           echo "FIRMWARE=$PWD" >> "$GITHUB_ENV"
           echo "BUILD_DATE=$(date +'%Y.%m.%d-%H%M')" >> "$GITHUB_ENV"
           echo "status=success" >> "$GITHUB_OUTPUT"
+
+      - name: Validate and prepare firmware assets
+        id: prepare
+        if: steps.organize.outputs.status == 'success'
+        env:
+          RELEASE_TAG: ${{ matrix.tag_prefix }}-${{ env.BUILD_DATE }}-r${{ github.run_id }}-a${{ github.run_attempt }}
+          RELEASE_PASSWALL: 'true'
+        run: python3 "$GITHUB_WORKSPACE/.github/scripts/publish-release.py" --prepare
 
       - name: Generate Dynamic Release Notes (Verified from profiles.json & manifest)
         if: steps.organize.outputs.status == 'success' && (github.event_name != 'workflow_dispatch' || inputs.release != false)
@@ -391,6 +437,7 @@ jobs:
               f"### 🚀 [master-passwall] {clean_title} {actual_badge} — Duydoan-SNAPSHOT-K6.18-Passwall ({build_date})",
               "",
               f"* **Source Branch**: `master-passwall`",
+              f"* **Source Commit**: `{os.environ['RELEASE_SOURCE_SHA']}`",
               f"* **Base Version**: ImmortalWrt Master SNAPSHOT (APK) ({k_label})",
               f"* **PassWall**: {pw_line}",
               f"* **Modem 5G & SmartHome Suite**: {modem_line}",
@@ -419,7 +466,8 @@ jobs:
         if: steps.organize.outputs.status == 'success' && github.event_name == 'workflow_dispatch' && inputs.release == false
         with:
           name: ${{ matrix.tag_prefix }}_${{ env.BUILD_DATE }}
-          path: ${{ env.FIRMWARE }}/*
+          path: ${{ steps.prepare.outputs.asset_paths }}
+          if-no-files-found: error
           retention-days: 3
 
       - name: Create GitHub Release (Batched & Rate-Limit Resilient)
@@ -427,7 +475,8 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GH_REPO: ${{ github.repository }}
-          RELEASE_TAG: ${{ matrix.tag_prefix }}-${{ env.BUILD_DATE }}
+          RELEASE_TAG: ${{ matrix.tag_prefix }}-${{ env.BUILD_DATE }}-r${{ github.run_id }}-a${{ github.run_attempt }}
+          RELEASE_PASSWALL: 'true'
           RELEASE_TITLE: ${{ env.FINAL_RELEASE_TITLE }} ${{ env.BUILD_DATE }}
           RELEASE_NOTES_FILE: release_notes.md
           FIRMWARE_DIR: ${{ env.FIRMWARE }}
