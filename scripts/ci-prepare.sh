@@ -7,8 +7,12 @@ echo "=========================================================="
 echo ">> [1/4] Embedding DoanDuy Modem Suite & atinout..."
 echo "=========================================================="
 # 1. Embed DoanDuy Modem, Auto-Mesh & SmartHome Suite directly into package/
+modem_sha="${DOANDUY_MODEM_REVISION:-b8b04ca387ba3f9ead987fca84bb675ee759f036}"
+if [[ ! "$modem_sha" =~ ^[0-9a-f]{40}$ ]]; then
+    echo "::error::DoanDuy modem revision must be a full lowercase Git SHA" >&2
+    exit 1
+fi
 rm -rf package/luci-app-doanduy-modem /tmp/doanduy-modem
-modem_sha=b8b04ca387ba3f9ead987fca84bb675ee759f036
 git init -q /tmp/doanduy-modem
 git -C /tmp/doanduy-modem fetch -q --depth 1 https://github.com/Doanduy09/luci-app-doanduy-modem.git "$modem_sha"
 git -C /tmp/doanduy-modem checkout -q --detach FETCH_HEAD
