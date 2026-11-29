@@ -1,0 +1,46 @@
+'use strict';
+
+import { access, readfile } from 'fs';
+
+const read_trim = (p) => {
+	const c = readfile(p);
+	return c ? trim(c) : null;
+};
+
+const count_bound = (p) => {
+	const c = readfile(p);
+	if (!c) return 0;
+	let n = 0;
+	for (let line in split(c, '\n')) {
+		if (index(line, 'BND') >= 0) n++;
+	}
+	return n;
+};
+
+const methods = {
+	getStatus: {
+		call: function() {
+			const has_ppe = access('/sys/kernel/debug/ppe0/bind');
+			const wed_param = read_trim('/sys/module/mt7915e/parameters/wed_enable')
+				|| read_trim('/sys/module/mt7996e/parameters/wed_enable');
+			const flow_ref = read_trim('/sys/module/nft_flow_offload/refcnt');
+			const fullcone_ref = read_trim('/sys/module/nft_fullcone/refcnt');
+			const tcp_cc = read_trim('/proc/sys/net/ipv4/tcp_congestion_control') || 'unknown';
+			const engine = has_ppe
+				? ((flow_ref && flow_ref !== '0') ? 'MediaTek PPE + Flow Offload' : 'MediaTek PPE (Offload Off)')
+				: ((flow_ref && flow_ref !== '0') ? 'nftables Hardware/Software Flow Offload' : 'Disabled');
+
+			return {
+				engine,
+				has_ppe,
+				ppe0_bound: has_ppe ? count_bound('/sys/kernel/debug/ppe0/bind') : 0,
+				ppe1_bound: access('/sys/kernel/debug/ppe1/bind') ? count_bound('/sys/kernel/debug/ppe1/bind') : 0,
+				wed: wed_param === 'Y' ? 'Enabled (Y)' : (wed_param || 'N/A'),
+				fullcone: (fullcone_ref && fullcone_ref !== '0') ? 'nft_fullcone' : 'Disabled',
+				tcpcca: tcp_cc
+			};
+		}
+	}
+};
+
+return { 'luci.turboacc': methods };

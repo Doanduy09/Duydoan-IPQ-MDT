@@ -1,0 +1,14 @@
+{
+	"luci-app-turboacc": {
+		"description": "Grant UCI and debugfs read access for TurboACC K6.18",
+		"read": {
+			"ubus": {
+				"luci.turboacc": [ "getStatus" ]
+			},
+			"uci": [ "firewall" ]
+		},
+		"write": {
+			"uci": [ "firewall" ]
+		}
+	}
+}
