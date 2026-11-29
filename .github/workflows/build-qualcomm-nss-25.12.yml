@@ -362,11 +362,12 @@ jobs:
           fw_dir = os.environ["FIRMWARE"]
           rel_title = os.environ["MATRIX_RELEASE_TITLE"]
           build_date = os.environ["BUILD_DATE"]
-          profiles = []
+          profiles_dict = {}
           pp = os.path.join(fw_dir, "profiles.json")
           if os.path.isfile(pp):
               with open(pp, "r", encoding="utf-8") as f:
-                  profiles = sorted(json.load(f).get("profiles", {}).keys())
+                  profiles_dict = json.load(f).get("profiles", {})
+          profiles = sorted(profiles_dict.keys())
 
           mf_pkgs = set()
           kernel_ver = "6.12"
@@ -410,10 +411,23 @@ jobs:
               f"* **Hardware Acceleration**: {accel_line}",
               f"* **Compilation Mode**: Unified Multi-Device Build (**{len(profiles)} thiết bị**)",
               "",
-              f"#### 📱 Danh Sách {len(profiles)} Thiết Bị:",
+              f"#### 📱 Bảng Chi Tiết {len(profiles)} Thiết Bị (Hãng / Tên Máy / Profile ID / Tên File):",
+              "| Thiết bị (Model) | Profile ID | Các định dạng sẵn có |",
+              "|---|---|---|",
           ]
+          pw_badge = "PassWall" if has_pw else "NoPassWall"
+          prefix = f"Doanduy-25.12-FullNSS-{pw_badge}-qualcommax"
           for p in profiles:
-              lines.append(f"- `{p}`")
+              info = profiles_dict.get(p) or {}
+              titles = ", ".join(
+                  f"{t.get('vendor', '')} {t.get('model', '')} {t.get('variant', '')}".strip()
+                  for t in (info.get("titles") or [])
+              ) or p
+              imgs = [
+                  (im.get("name", "").split(f"{p}-", 1)[-1] if f"{p}-" in im.get("name", "") else im.get("type", im.get("name", "")))
+                  for im in (info.get("images") or [])
+              ]
+              lines.append(f"| **{titles}** | `{prefix}-*-{p}-*` | {', '.join(f'`{x}`' for x in imgs) or '—'} |")
           lines.extend([
               "",
               "#### ⚠️ Lưu Ý Flash An Toàn:",

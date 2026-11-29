@@ -164,6 +164,10 @@ jobs:
               "Duydoan-6.12-Filogic-MT7981-WED-Passwall-",
               "Duydoan-6.12-Filogic-MT7986-WED-",
               "Duydoan-6.12-Filogic-MT7986-WED-Passwall-",
+              "Duydoan-6.12-Filogic-MT7981-HNAT-WED-",
+              "Duydoan-6.12-Filogic-MT7981-HNAT-WED-Passwall-",
+              "Duydoan-6.12-Filogic-MT7986-HNAT-WED-",
+              "Duydoan-6.12-Filogic-MT7986-HNAT-WED-Passwall-",
           ]
           sorted_prefixes = sorted(prefixes, key=len, reverse=True)
 
