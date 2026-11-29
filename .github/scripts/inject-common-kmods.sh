@@ -370,6 +370,8 @@ EOF
     cat << 'EOF' >> "$CFG"
 CONFIG_PACKAGE_iwinfo=y
 CONFIG_PACKAGE_bridger=y
+CONFIG_PACKAGE_luci-app-turboacc=y
+CONFIG_PACKAGE_luci-i18n-turboacc-vi=y
 CONFIG_PACKAGE_kmod-phy-mediatek-2p5g=y
 CONFIG_PACKAGE_kmod-phy-mtk-tphy=y
 EOF

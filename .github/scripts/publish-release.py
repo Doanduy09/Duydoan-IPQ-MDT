@@ -51,8 +51,8 @@ def compute_doanduy_prefix(tag: str, fw_dir: str) -> str:
         ver_tag = "24.10"
     elif "6.12-fullnss" in t_low or "25.12-nss" in t_low or "qualcomm-nss" in t_low:
         ver_tag = "25.12-NSS"
-    elif "6.12-filogic" in t_low or "25.12-wed" in t_low or "filogic-wed" in t_low:
-        ver_tag = "25.12-WED"
+    elif "6.12-filogic" in t_low or "25.12-wed" in t_low or "filogic-wed" in t_low or "hnat" in t_low:
+        ver_tag = "25.12-HNAT-WED"
     else:
         ver_tag = "Master-6.18"
     return f"Doanduy-{ver_tag}-{pw_tag}"

@@ -4,20 +4,6 @@ name: "[master-passwall] Build IPQ (Không NSS) + Filogic (PPE HNAT/WED) (K6.18)
 run-name: "[master-passwall] Build ${{ inputs.target || 'all (IPQ Không NSS + Filogic PPE HNAT/WED)' }} (SNAPSHOT K6.18) [Có PassWall]"
 
 on:
-  push:
-    branches:
-      - master-passwall
-    paths-ignore:
-      - '**.md'
-      - 'docs/**'
-      - '.github/ISSUE_TEMPLATE/**'
-      - '.github/workflows/Auto-Clean.yml'
-      - '.github/workflows/sync-immortalwrt.yml'
-      - '.github/workflows/build-*.yml'
-      - '!.github/workflows/build-master-passwall.yml'
-  schedule:
-    # 04:00 AM Thứ 2 & Thứ 5 ICT — ImmortalWrt Master SNAPSHOT (Kernel 6.18) Có PassWall
-    - cron: '0 21 * * 1,4'
   workflow_dispatch:
     inputs:
       target:
@@ -34,7 +20,7 @@ on:
       release:
         description: 'Xuất bản lên GitHub Releases'
         required: false
-        default: true
+        default: false
         type: boolean
 
 concurrency:
@@ -67,28 +53,6 @@ jobs:
           badge = " [Có PassWall]"
 
           items = [
-              {
-                  "ref": branch_ref,
-                  "id": "qualcomm-ipq60xx",
-                  "title": f"Qualcomm IPQ60xx (K6.18 | Không NSS | nft-offload){badge}",
-                  "job_title": f"[master-passwall] Qualcomm IPQ60xx (K6.18 | Không NSS | nft-offload){badge}",
-                  "config": "qualcomm_ipq60xx_all.config",
-                  "target_dir": "bin/targets/qualcommax/ipq60xx",
-                  "tag_prefix": f"{prefix}-Qualcomm-IPQ60xx-All",
-                  "release_title": f"[master-passwall] Duydoan-SNAPSHOT-K6.18-Passwall Qualcomm IPQ60xx [Không NSS | nft-offload]{badge} Unified All-Devices Release",
-                  "copy_itb_to_bin": False
-              },
-              {
-                  "ref": branch_ref,
-                  "id": "qualcomm-ipq807x",
-                  "title": f"Qualcomm IPQ807x (K6.18 | Không NSS | nft-offload){badge}",
-                  "job_title": f"[master-passwall] Qualcomm IPQ807x (K6.18 | Không NSS | nft-offload){badge}",
-                  "config": "qualcomm_ipq807x_all.config",
-                  "target_dir": "bin/targets/qualcommax/ipq807x",
-                  "tag_prefix": f"{prefix}-Qualcomm-IPQ807x-All",
-                  "release_title": f"[master-passwall] Duydoan-SNAPSHOT-K6.18-Passwall Qualcomm IPQ807x [Không NSS | nft-offload]{badge} Unified All-Devices Release",
-                  "copy_itb_to_bin": False
-              },
               {
                   "ref": branch_ref,
                   "id": "mediatek-filogic",
@@ -214,7 +178,7 @@ jobs:
           echo "CONFIG_CCACHE=y" >> .config
 
           # Nhánh master-passwall chạy ImmortalWrt Master SNAPSHOT (Kernel 6.18, APK) -> Không NSS; toàn bộ kmod IPQ/MTK thống nhất tại .github/scripts/inject-common-kmods.sh
-          sed -i '/kmod-qca-nss/d; /nss-firmware/d; /nss-utils/d; /pcie_mhi/d; /qmi_wwan_q/d; /fibocom_QMI_WWAN/d; /simcom_QMI_WWAN/d; /quectel_QMI_WWAN/d; /luci-app-turboacc/d' .config
+          sed -i '/kmod-qca-nss/d; /nss-firmware/d; /nss-utils/d; /pcie_mhi/d; /qmi_wwan_q/d; /fibocom_QMI_WWAN/d; /simcom_QMI_WWAN/d; /quectel_QMI_WWAN/d' .config
           cat << 'EOF' >> .config
           # CONFIG_PACKAGE_kmod-qca-nss-drv is not set
           # CONFIG_PACKAGE_kmod-qca-nss-ecm is not set
@@ -226,6 +190,8 @@ jobs:
           EOF
           if [ "${{ matrix.id }}" = "mediatek-filogic" ]; then
             echo "CONFIG_PACKAGE_bridger=y" >> .config
+            echo "CONFIG_PACKAGE_luci-app-turboacc=y" >> .config
+            echo "CONFIG_PACKAGE_luci-i18n-turboacc-vi=y" >> .config
             # Prevent initramfs-recovery.itb from exceeding 44MB GPT partition limit on BPi-R3/R4 when PassWall + Xray + SingBox are included
             sed -i '/CONFIG_TARGET_ROOTFS_INITRAMFS/d' .config
             echo "# CONFIG_TARGET_ROOTFS_INITRAMFS is not set" >> .config
