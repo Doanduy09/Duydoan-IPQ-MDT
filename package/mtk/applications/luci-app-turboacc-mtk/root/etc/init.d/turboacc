@@ -49,6 +49,16 @@ start_service() {
 		lsmod |grep -q "shortcut_fe_cm" || modprobe "shortcut_fe_cm" 2>"/dev/null"
 		;;
 	"mediatek_hnat")
+		# Keep fw4 offload/packet_steering disabled so MediaTek HNAT + mtk_smp own hardware path exclusively
+		if [ "$(uci -q get firewall.@defaults[0].flow_offloading)" = "1" ] || [ "$(uci -q get firewall.@defaults[0].flow_offloading_hw)" = "1" ]; then
+			uci -q set firewall.@defaults[0].flow_offloading='0'
+			uci -q set firewall.@defaults[0].flow_offloading_hw='0'
+			uci -q commit firewall
+		fi
+		if [ "$(uci -q get network.globals.packet_steering)" != "0" ]; then
+			uci -q set network.globals.packet_steering='0'
+			uci -q commit network
+		fi
 		local hnat_path="/sys/kernel/debug/hnat"
 		# only set hnat settings when directory exists
 		if [ -d "$hnat_path" ]; then

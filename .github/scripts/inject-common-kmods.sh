@@ -359,6 +359,8 @@ CONFIG_PACKAGE_kmod-conninfra=y
 CONFIG_PACKAGE_kmod-mt_wifi=y
 CONFIG_PACKAGE_kmod-warp=y
 CONFIG_PACKAGE_kmod-mediatek_hnat=y
+CONFIG_PACKAGE_hnat-detect=y
+CONFIG_PACKAGE_mtk-smp=y
 # CONFIG_PACKAGE_iwinfo is not set
 CONFIG_PACKAGE_iwinfo-ucode=y
 CONFIG_PACKAGE_mtwifi-cfg-ucode=y

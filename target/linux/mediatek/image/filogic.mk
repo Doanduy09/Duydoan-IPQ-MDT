@@ -4147,7 +4147,7 @@ TARGET_DEVICES += zyxel_wx5600-t0-ubootmod
 
 define Device/sdmc_mt3053
   DEVICE_VENDOR := SDMC
-  DEVICE_MODEL := MT3053 (Viettel NR3053 Stock Layout)
+  DEVICE_MODEL := MT3053 / Viettel NR3053 (Stock UBI/BIN/ITB)
   DEVICE_DTS := mt7981b-sdmc-mt3053
   DEVICE_DTS_DIR := ../dts
   SUPPORTED_DEVICES := sdmc,mt3053 viettel,nr3053

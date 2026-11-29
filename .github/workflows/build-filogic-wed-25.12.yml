@@ -73,10 +73,8 @@ jobs:
           plat = os.environ.get("PLAT", "all")
           pw_opt = os.environ.get("PW_OPT", "both")
           event_name = os.environ.get("EVENT_NAME", "")
-          if event_name == "schedule":
+          if event_name in ("schedule", "push"):
               pw_modes = [False, True]
-          elif event_name == "push":
-              pw_modes = [False]
           else:
               pw_modes = [False, True] if pw_opt == "both" else [pw_opt == "true"]
 
@@ -85,16 +83,16 @@ jobs:
                   "id": "mediatek-filogic-mt7981",
                   "config": "mediatek_filogic_mt7981_wed.config",
                   "target_dir": "bin/targets/mediatek/filogic",
-                  "base_title": "MediaTek Filogic MT7981 AX3000 (mt_wifi + HNAT/WED Kernel 6.12)",
-                  "tag_base": "Duydoan-6.12-Filogic-MT7981-WED",
+                  "base_title": "MediaTek Filogic MT7981 AX3000 (mt_wifi + HNAT + WED Kernel 6.12)",
+                  "tag_base": "Duydoan-6.12-Filogic-MT7981-HNAT-WED",
                   "copy_itb_to_bin": True,
               },
               {
                   "id": "mediatek-filogic-mt7986",
                   "config": "mediatek_filogic_mt7986_wed.config",
                   "target_dir": "bin/targets/mediatek/filogic",
-                  "base_title": "MediaTek Filogic MT7986 AX6000 (mt_wifi + HNAT/WED Kernel 6.12)",
-                  "tag_base": "Duydoan-6.12-Filogic-MT7986-WED",
+                  "base_title": "MediaTek Filogic MT7986 AX4200/AX6000 ASUS & Others (mt_wifi + HNAT + WED Kernel 6.12)",
+                  "tag_base": "Duydoan-6.12-Filogic-MT7986-HNAT-WED",
                   "copy_itb_to_bin": True,
               },
           ]
@@ -362,11 +360,12 @@ jobs:
           fw_dir = os.environ["FIRMWARE"]
           rel_title = os.environ["MATRIX_RELEASE_TITLE"]
           build_date = os.environ["BUILD_DATE"]
-          profiles = []
+          profiles_dict = {}
           pp = os.path.join(fw_dir, "profiles.json")
           if os.path.isfile(pp):
               with open(pp, "r", encoding="utf-8") as f:
-                  profiles = sorted(json.load(f).get("profiles", {}).keys())
+                  profiles_dict = json.load(f).get("profiles", {})
+          profiles = sorted(profiles_dict.keys())
 
           mf_pkgs = set()
           kernel_ver = "6.12"
@@ -410,14 +409,32 @@ jobs:
               f"* **Hardware Acceleration**: {accel_line}",
               f"* **Compilation Mode**: Unified Multi-Device Build (**{len(profiles)} thiết bị**)",
               "",
-              f"#### 📱 Danh Sách {len(profiles)} Thiết Bị:",
+              f"#### 🔍 Tìm Nhanh Thiết Bị Phổ Biến & Tên File Chuẩn (`Ctrl+F`):",
+              "- **SDMC MT3053 / Viettel NR3053 (Máy Stock)**: tìm **`sdmc_mt3053`** (bản **NoPassWall** có đủ 4 file `-factory.ubi`, `-initramfs-kernel.itb`, `-initramfs-kernel.bin`, `-squashfs-sysupgrade.bin`; *lưu ý phân vùng `ubi_kernel` 34 MB không chứa vừa bản PassWall ~39 MB*).",
+              "- **Viettel NR3053 (Máy đã độ U-BootMod)**: tìm **`viettel_nr3053`** (chỉ dùng `-recovery.itb` / `-sysupgrade.itb`, **tuyệt đối không flash vào máy Stock**).",
+              "- **ASUS TUF-AX4200 / AX4200Q / AX6000**: nằm trong bản phát hành **`MT7986-HNAT-WED`** (đã tích hợp sẵn HNAT + WED + TurboACC).",
+              "",
+              f"#### 📱 Bảng Chi Tiết {len(profiles)} Thiết Bị (Hãng / Tên Máy / Profile ID / Tên File):",
+              "| Thiết bị (Model) | Profile ID | Các định dạng sẵn có |",
+              "|---|---|---|",
           ]
+          pw_badge = "PassWall" if has_pw else "NoPassWall"
+          prefix = f"Doanduy-25.12-HNAT-WED-{pw_badge}-mediatek-filogic"
           for p in profiles:
-              lines.append(f"- `{p}`")
+              info = profiles_dict.get(p) or {}
+              titles = ", ".join(
+                  f"{t.get('vendor', '')} {t.get('model', '')} {t.get('variant', '')}".strip()
+                  for t in (info.get("titles") or [])
+              ) or p
+              imgs = [
+                  (im.get("name", "").split(f"{p}-", 1)[-1] if f"{p}-" in im.get("name", "") else im.get("type", im.get("name", "")))
+                  for im in (info.get("images") or [])
+              ]
+              lines.append(f"| **{titles}** | `{prefix}-{p}-*` | {', '.join(f'`{x}`' for x in imgs) or '—'} |")
           lines.extend([
               "",
               "#### ⚠️ Lưu Ý Flash An Toàn:",
-              "- **Không giữ cấu hình cũ (`Keep settings`)** khi chuyển từ bản **`mt76`** sang **`mt_wifi` + HNAT/WED** hoặc đổi giữa các nhánh Kernel khác nhau.",
+              "- **Không giữ cấu hình cũ (`Keep settings`)** khi chuyển từ bản **`mt76`** (`SNAPSHOT`) sang **`mt_wifi` + HNAT/WED** (`25.12`).",
               "- Đối chiếu mã kiểm tra trong tệp `sha256sums` đi kèm trước khi nạp firmware.",
           ])
 

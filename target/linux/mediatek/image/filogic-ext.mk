@@ -199,6 +199,7 @@ TARGET_DEVICES += viettel_32x6
 define Device/viettel_nr3053
   DEVICE_VENDOR := Viettel
   DEVICE_MODEL := NR3053
+  DEVICE_VARIANT := (U-BootMod - Khong dung .ubi)
   DEVICE_DTS := mt7981b-viettel-nr3053
   DEVICE_DTS_DIR := ../dts-ext
   SUPPORTED_DEVICES := viettel,nr3053
