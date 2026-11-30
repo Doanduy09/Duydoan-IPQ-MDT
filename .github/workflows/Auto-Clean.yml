@@ -7,8 +7,8 @@ run-name: "[Hệ Thống] Auto-Clean & Release Purge (Giữ 1 Release & Cache M�
 
 on:
   schedule:
-    # 00:30 AM Asia/Ho_Chi_Minh daily (17:30 UTC) - Dọn sạch 30m trước đồng bộ & 1h trước build
-    - cron: '30 17 * * *'
+    # 00:07 AM ICT hàng ngày (17:07 UTC) — Dọn sạch run/release cũ trước khi đồng bộ & build đêm
+    - cron: '7 17 * * *'
   workflow_dispatch:
     inputs:
       delete_all_old_releases:

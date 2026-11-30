@@ -16,8 +16,8 @@ on:
       - '.github/workflows/build-*.yml'
       - '!.github/workflows/build-qualcomm-nss-25.12.yml'
   schedule:
-    # 01:30 AM Thứ 4 (Không PassWall) & Chủ Nhật (Có PassWall) ICT — Qualcomm IPQ Kernel 6.12 Full-NSS
-    - cron: '30 18 * * 3,0'
+    # 00:43 AM ICT hàng ngày (17:43 UTC) — Qualcomm IPQ K6.12 Full-NSS (hoàn tất trước 08:00 AM ICT)
+    - cron: '43 17 * * *'
   workflow_dispatch:
     inputs:
       target:
