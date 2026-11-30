@@ -16,8 +16,8 @@ on:
       - '.github/workflows/build-*.yml'
       - '!.github/workflows/build-master-passwall.yml'
   schedule:
-    # 04:00 AM Thứ 2 & Thứ 5 ICT — ImmortalWrt Master SNAPSHOT (Kernel 6.18) Có PassWall
-    - cron: '0 21 * * 1,4'
+    # 00:49 AM ICT hàng ngày (17:49 UTC) — ImmortalWrt Master K6.18 PassWall (hoàn tất trước 08:00 AM ICT)
+    - cron: '49 17 * * *'
   workflow_dispatch:
     inputs:
       target:

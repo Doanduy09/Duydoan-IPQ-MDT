@@ -16,8 +16,8 @@ on:
       - '.github/workflows/build-*.yml'
       - '!.github/workflows/build-filogic-wed-25.12.yml'
   schedule:
-    # 04:00 AM Thứ 4 (Không PassWall) & Chủ Nhật (Có PassWall) ICT — MediaTek Filogic Kernel 6.12 WED
-    - cron: '0 21 * * 3,0'
+    # 00:37 AM ICT hàng ngày (17:37 UTC) — MediaTek Filogic K6.12 WED (hoàn tất trước 08:00 AM ICT)
+    - cron: '37 17 * * *'
   workflow_dispatch:
     inputs:
       target:
