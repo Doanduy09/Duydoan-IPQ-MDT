@@ -371,6 +371,9 @@ jobs:
           rm -rf packages kernel-debug.tar.zst
           if [ "${{ matrix.copy_itb_to_bin }}" = "true" ]; then
             for itb in *sysupgrade.itb; do
+              case "$itb" in
+                *viettel_nr3053*|*-ubootmod*) continue ;;
+              esac
               [ -f "$itb" ] && [ ! -f "${itb%.itb}.bin" ] && cp -f "$itb" "${itb%.itb}.bin"
             done
           fi
