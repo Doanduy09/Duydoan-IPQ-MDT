@@ -426,7 +426,7 @@ jobs:
           lines.extend([
               "",
               "#### ⚠️ Lưu Ý Flash An Toàn:",
-              "- **Viettel / SDMC NR3053 (MT3053 U-Boot gốc `ubi_kernel` + `ubi`)**: Khi nạp từ màn hình cứu hộ **U-Boot (`192.168.1.1`)**, bắt buộc chọn file **`*-sdmc_mt3053-factory.ubi`**; sau khi máy khởi động vào LuCI, nạp tiếp **`*-sdmc_mt3053-squashfs-sysupgrade.bin`** để lưu vĩnh viễn vào NAND. (Chỉ dùng `viettel_nr3053` cho máy đã thay bootloader `ubootmod`).",
+              "- **Viettel / SDMC NR3053 (MT3053 U-Boot gốc `ubi_kernel` + `ubi`)**: Khi nạp từ màn hình cứu hộ **U-Boot (`192.168.1.1`)**, bắt buộc chọn file **`*-sdmc_mt3053-factory.ubi`**; sau khi máy khởi động vào LuCI, nạp tiếp **`*-sdmc_mt3053-squashfs-sysupgrade.bin`** để lưu vĩnh viễn vào NAND.",
               "- **Không giữ cấu hình cũ (`Keep settings`)** khi chuyển từ bản **Full-NSS** sang **Không NSS** hoặc đổi giữa các nhánh Kernel khác nhau.",
               "- Đối chiếu mã kiểm tra trong tệp `sha256sums` đi kèm trước khi nạp firmware.",
           ])
