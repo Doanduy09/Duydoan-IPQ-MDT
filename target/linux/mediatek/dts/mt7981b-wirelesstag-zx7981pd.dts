@@ -4,184 +4,26 @@
  */
 
 /dts-v1/;
-#include <dt-bindings/gpio/gpio.h>
-#include <dt-bindings/input/input.h>
-#include <dt-bindings/leds/common.h>
 
-#include "mt7981b.dtsi"
+#include "mt7981b-wirelesstag-zx7981pd.dtsi"
 
 / {
 	model = "Wireless-Tag ZX7981PD (5G CPE DOAN BANG DUY)";
 	compatible = "wirelesstag,zx7981pd", "cmcc,rax3000m-stock", "mediatek,mt7981";
-
-	aliases {
-		serial0 = &uart0;
-		ethernet0 = &gmac0;
-		ethernet1 = &gmac1;
-	};
 
 	chosen: chosen {
 		stdout-path = "serial0:115200n8";
 	};
 
 	memory {
+		device_type = "memory";
 		reg = <0 0x40000000 0 0x40000000>;
 	};
-
-	gpio-keys {
-		compatible = "gpio-keys";
-
-		button-reset {
-			label = "reset";
-			linux,code = <KEY_RESTART>;
-			gpios = <&pio 1 GPIO_ACTIVE_LOW>;
-		};
-
-		button-mesh {
-			label = "mesh";
-			linux,code = <BTN_9>;
-			gpios = <&pio 0 GPIO_ACTIVE_LOW>;
-		};
-	};
-
-	gpio-leds {
-		compatible = "gpio-leds";
-
-		led-0 {
-			label = "wt:mesh:blue";
-			color = <LED_COLOR_ID_BLUE>;
-			gpios = <&pio 11 GPIO_ACTIVE_HIGH>;
-			default-state = "off";
-		};
-
-		led-1 {
-			label = "wt:5g:yellow";
-			color = <LED_COLOR_ID_YELLOW>;
-			gpios = <&pio 13 GPIO_ACTIVE_HIGH>;
-			default-state = "off";
-		};
-
-		led-2 {
-			label = "wt:5g:blue";
-			color = <LED_COLOR_ID_BLUE>;
-			gpios = <&pio 9 GPIO_ACTIVE_HIGH>;
-			linux,default-trigger = "netdev";
-			default-state = "on";
-		};
-
-		led-3 {
-			label = "wt:wifi:blue";
-			color = <LED_COLOR_ID_BLUE>;
-			gpios = <&pio 4 GPIO_ACTIVE_HIGH>;
-			default-state = "on";
-		};
-
-		led-4 {
-			label = "wt:power:blue";
-			color = <LED_COLOR_ID_BLUE>;
-			function = LED_FUNCTION_POWER;
-			gpios = <&pio 5 GPIO_ACTIVE_HIGH>;
-			default-state = "on";
-		};
-
-		led-5 {
-			label = "wt:4g:blue";
-			color = <LED_COLOR_ID_BLUE>;
-			gpios = <&pio 12 GPIO_ACTIVE_HIGH>;
-			linux,default-trigger = "netdev";
-			default-state = "on";
-		};
-
-		led-6 {
-			label = "wt:4g:yellow";
-			color = <LED_COLOR_ID_YELLOW>;
-			gpios = <&pio 10 GPIO_ACTIVE_HIGH>;
-			default-state = "off";
-		};
-
-		led-7 {
-			label = "wt:power:red";
-			color = <LED_COLOR_ID_RED>;
-			function = LED_FUNCTION_FAULT;
-			gpios = <&pio 6 GPIO_ACTIVE_HIGH>;
-			default-state = "off";
-		};
-	};
-
-	gpio-export {
-		compatible = "gpio-export";
-
-		m2_slot {
-			gpio-export,name = "m2_slot";
-			gpio-export,output = <0>; // OUT_INIT_LOW
-			gpios = <&pio 2 0>;    // GPIO 2, ACTIVE_LOW
-		};
-
-		sim-card_slot {
-			gpio-export,name = "sim-card_slot";
-			gpio-export,output = <1>; // OUT_INIT_LOW
-			gpios = <&pio 25 0>;    // GPIO 15, ACTIVE_LOW
-		};
-	};
 };
 
-&eth {
-	status = "okay";
-
-	gmac0: mac@0 {
-		compatible = "mediatek,eth-mac";
-		reg = <0>;
-		phy-mode = "2500base-x";
-		nvmem-cells = <&macaddr_factory_24 (-1)>;
-		nvmem-cell-names = "mac-address";
-
-		fixed-link {
-			speed = <2500>;
-			full-duplex;
-			pause;
-		};
-	};
-
-	// FAKE ETH1 interface dedicated to USB Offload
-	gmac1: mac@1 {
-		compatible = "mediatek,eth-mac";
-		reg = <1>;
-		phy-mode = "gmii";
-		phy-handle = <&int_gbe_phy>;
-	};
-};
-
-&mdio_bus {
-	switch: switch@1f {
-		compatible = "mediatek,mt7531";
-		reg = <31>;
-		reset-gpios = <&pio 39 GPIO_ACTIVE_HIGH>;
-		interrupt-controller;
-		#interrupt-cells = <1>;
-		interrupt-parent = <&pio>;
-		interrupts = <38 IRQ_TYPE_LEVEL_HIGH>;
-	};
-};
-
-&pio {
-	spi0_flash_pins: spi0-pins {
-		mux {
-			function = "spi";
-			groups = "spi0", "spi0_wp_hold";
-		};
-
-		conf-pu {
-			pins = "SPI0_CS", "SPI0_HOLD", "SPI0_WP";
-			drive-strength = <8>;
-			mediatek,pull-up-adv = <0>; /* bias-disable */
-		};
-
-		conf-pd {
-			pins = "SPI0_CLK", "SPI0_MOSI", "SPI0_MISO";
-			drive-strength = <8>;
-			mediatek,pull-up-adv = <0>; /* bias-disable */
-		};
-	};
+&gmac0 {
+	nvmem-cells = <&macaddr_factory_24 0>;
+	nvmem-cell-names = "mac-address";
 };
 
 &spi0 {
@@ -267,65 +109,4 @@
 			};
 		};
 	};
-};
-
-&switch {
-	ports {
-		#address-cells = <1>;
-		#size-cells = <0>;
-
-		port@0 {
-			reg = <0>;
-			label = "lan1";
-		};
-
-		port@1 {
-			reg = <1>;
-			label = "lan2";
-		};
-
-		port@2 {
-			reg = <2>;
-			label = "wan";
-		};
-
-		port@6 {
-			reg = <6>;
-			label = "cpu";
-			ethernet = <&gmac0>;
-			phy-mode = "2500base-x";
-
-			fixed-link {
-				speed = <2500>;
-				full-duplex;
-				pause;
-			};
-		};
-	};
-};
-
-&crypto {
-	status = "okay";
-};
-
-&uart0 {
-	status = "okay";
-};
-
-&usb_phy {
-	status = "okay";
-};
-
-&watchdog {
-	status = "okay";
-};
-
-&wifi {
-	status = "okay";
-	nvmem-cells = <&eeprom_factory_0>;
-	nvmem-cell-names = "eeprom";
-};
-
-&xhci {
-	status = "okay";
 };
