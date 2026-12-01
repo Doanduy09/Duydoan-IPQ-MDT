@@ -15,6 +15,12 @@ uci -q commit system
 if [ -f /etc/apk/repositories.d/distfeeds.list.bak ]; then
     mv -f /etc/apk/repositories.d/distfeeds.list.bak /etc/apk/repositories.d/distfeeds.list 2>/dev/null || true
 fi
+if [ -f /etc/apk/repositories.d/distfeeds.list ]; then
+    sed -i -E '/(downloads\.immortalwrt\.org|mirrors\.vsean\.net).*\/(luci_app_modemdata|modemdata|passwall2?|passwall_packages|video|nss_packages|sqm_scripts_nss|qmodem)\/packages\.adb([[:space:]]|$)/d' /etc/apk/repositories.d/distfeeds.list 2>/dev/null || true
+fi
+if [ -f /etc/opkg/distfeeds.conf ]; then
+    sed -i -E '/(downloads\.immortalwrt\.org|mirrors\.vsean\.net).*\/(luci_app_modemdata|modemdata|passwall2?|passwall_packages|video|nss_packages|sqm_scripts_nss|qmodem)([[:space:]]|$)/d' /etc/opkg/distfeeds.conf 2>/dev/null || true
+fi
 
 # 2. LuCI Language (Vietnamese) & Argon Theme
 uci -q delete luci.languages.zh_cn
