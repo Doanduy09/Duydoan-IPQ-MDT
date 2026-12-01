@@ -162,6 +162,7 @@ mediatek_setup_interfaces()
 		;;
 	viettel,32x6|\
 	wirelesstag,zx7981pd|\
+	wirelesstag,zx7981pd-stock|\
 	wirelesstag,zx7981pd-ubootmod)
 		ucidef_set_interfaces_lan_wan "lan1 lan2" wan
 		;;
@@ -407,9 +408,17 @@ mediatek_setup_macs()
 		wan_mac=$(mtd_get_mac_ascii Bdata ethaddr_wan)
 		label_mac=$wan_mac
 		;;
-	wirelesstag,zx7981pd|\
+	wirelesstag,zx7981pd)
+		lan_mac=$(mtd_get_mac_binary factory 0x24)
+		[ -z "$lan_mac" ] && lan_mac=$(mtd_get_mac_binary factory 0x04)
+		label_mac=$lan_mac
+		wan_mac=$(mtd_get_mac_binary factory 0x2a)
+		[ -z "$wan_mac" ] && wan_mac=$(macaddr_add "$lan_mac" 1)
+		;;
+	wirelesstag,zx7981pd-stock|\
 	wirelesstag,zx7981pd-ubootmod)
 		label_mac=$(mtd_get_mac_binary wtinfo 10)
+		[ -z "$label_mac" ] && label_mac=$(mtd_get_mac_binary Factory 0x4)
 		lan_mac=$label_mac
 		wan_mac=$(macaddr_add "$label_mac" 1)
 		;;
