@@ -157,7 +157,7 @@ jobs:
 
     env:
       EXPECTED_BUILD_TARGET: ${{ matrix.target_dir }}
-      REQUIRED_DEVICE_PROFILE: asus_tuf-ax6000
+      REQUIRED_DEVICE_PROFILE: ${{ matrix.id == 'mediatek-filogic' && 'asus_tuf-ax6000' || '' }}
 
     steps:
       - name: Checkout Branch (master-passwall)
