@@ -423,7 +423,7 @@ jobs:
           if [ "${{ matrix.copy_itb_to_bin }}" = "true" ]; then
             for itb in *sysupgrade.itb; do
               case "$itb" in
-                *viettel_nr3053*|*-ubootmod*) continue ;;
+                *viettel_32x6*|*viettel_nr3053*|*-ubootmod*) continue ;;
               esac
               [ -f "$itb" ] && [ ! -f "${itb%.itb}.bin" ] && cp -f "$itb" "${itb%.itb}.bin"
             done
