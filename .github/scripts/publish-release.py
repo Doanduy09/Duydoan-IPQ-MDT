@@ -494,6 +494,12 @@ def main() -> int:
     )
     print(f">> Successfully published {tag} ({len(assets)} assets)!", flush=True)
 
+    cleaner = os.path.join(os.path.dirname(os.path.abspath(__file__)), "ci-clean.py")
+    if os.path.isfile(cleaner):
+        res = subprocess.run([sys.executable, cleaner, "--post-publish", "--tag", tag], env=os.environ.copy())
+        if res.returncode != 0:
+            print(f"[WARN] Post-publish cleanup exited {res.returncode} (non-fatal)", flush=True)
+
     return 0
 
 
