@@ -543,9 +543,11 @@ jobs:
           retention-days: 3
 
       - name: Create GitHub Release (Batched & Rate-Limit Resilient)
+        id: publish
+        continue-on-error: true
         if: steps.organize.outputs.status == 'success' && (github.event_name != 'workflow_dispatch' || inputs.release != false)
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ secrets.RELEASE_TOKEN || secrets.GITHUB_TOKEN }}
           GH_REPO: ${{ github.repository }}
           RELEASE_TAG: ${{ matrix.tag_prefix }}-${{ env.BUILD_DATE }}-r${{ github.run_id }}-a${{ github.run_attempt }}
           RELEASE_PASSWALL: ${{ matrix.passwall }}
@@ -554,10 +556,87 @@ jobs:
           FIRMWARE_DIR: ${{ env.FIRMWARE }}
         run: python3 "$GITHUB_WORKSPACE/.github/scripts/publish-release.py"
 
+      - name: Stage Fallback Release Payload
+        if: steps.publish.outcome == 'failure'
+        env:
+          GH_REPO: ${{ github.repository }}
+          RELEASE_TAG: ${{ matrix.tag_prefix }}-${{ env.BUILD_DATE }}-r${{ github.run_id }}-a${{ github.run_attempt }}
+          RELEASE_PASSWALL: ${{ matrix.passwall }}
+          RELEASE_TITLE: "[filogic-wed-25.12] ${{ matrix.release_title }} (${{ env.BUILD_DATE }})"
+          RELEASE_NOTES_FILE: release_notes.md
+          FIRMWARE_DIR: ${{ env.FIRMWARE }}
+        run: python3 "$GITHUB_WORKSPACE/.github/scripts/publish-release.py" --stage-fallback
+
+      - name: Upload Fallback Release Artifact
+        if: steps.publish.outcome == 'failure'
+        uses: actions/upload-artifact@v6
+        with:
+          name: release-fallback-${{ matrix.tag_prefix }}-r${{ github.run_id }}-a${{ github.run_attempt }}
+          path: |
+            ${{ steps.prepare.outputs.asset_paths }}
+            ${{ env.FIRMWARE }}/release_notes.md
+            ${{ env.FIRMWARE }}/release-fallback.json
+          if-no-files-found: error
+          retention-days: 1
+
+  release-fallback:
+    name: "Publish Fallback Releases [filogic-wed-25.12]"
+    needs: [plan, build]
+    if: ${{ !cancelled() && (needs.build.result == 'success' || needs.build.result == 'failure') && (github.event_name != 'workflow_dispatch' || inputs.release != false) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: write
+      actions: write
+    steps:
+      - name: Check Pending Fallback Releases
+        id: check
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts?per_page=100" \
+            --jq '.artifacts[] | select((.name | startswith("release-fallback-")) and (.expired | not)) | [.id, .name] | @tsv' > /tmp/fallback_artifacts.tsv
+          if [ -s /tmp/fallback_artifacts.tsv ]; then
+            echo "has_fallback=true" >> "$GITHUB_OUTPUT"
+            cp -f /tmp/fallback_artifacts.tsv "${{ runner.temp }}/fallback_artifacts.tsv"
+          else
+            echo "has_fallback=false" >> "$GITHUB_OUTPUT"
+            echo "No pending fallback releases."
+          fi
+
+      - name: Checkout Publisher Script
+        if: steps.check.outputs.has_fallback == 'true'
+        uses: actions/checkout@v5
+        with:
+          ref: ${{ needs.plan.outputs.source_sha }}
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+
+      - name: Publish Fallback Releases (Fresh Token)
+        if: steps.check.outputs.has_fallback == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.RELEASE_TOKEN || secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup || true
+          while IFS=$'\t' read -r aid aname; do
+            [ -n "$aid" ] || continue
+            dir="${{ runner.temp }}/fb_${aid}"
+            rm -rf "$dir" && mkdir -p "$dir"
+            gh run download "$GITHUB_RUN_ID" -R "$GITHUB_REPOSITORY" -n "$aname" -D "$dir" || {
+              gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$aid/zip" > "${{ runner.temp }}/fb_${aid}.zip"
+              unzip -q "${{ runner.temp }}/fb_${aid}.zip" -d "$dir"
+              rm -f "${{ runner.temp }}/fb_${aid}.zip"
+            }
+            python3 "$GITHUB_WORKSPACE/.github/scripts/publish-release.py" --publish-fallback "$dir"
+            rm -rf "$dir"
+            gh api -X DELETE "repos/$GITHUB_REPOSITORY/actions/artifacts/$aid" || true
+          done < "${{ runner.temp }}/fallback_artifacts.tsv"
+
   cache-rollover:
     name: "Roll Old [filogic-wed-25.12] Caches"
-    needs: [build]
-    if: success()
+    needs: [build, release-fallback]
+    if: ${{ !cancelled() && needs.build.result == 'success' && (needs.release-fallback.result == 'success' || needs.release-fallback.result == 'skipped') }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     env:
@@ -583,7 +662,7 @@ jobs:
 
   hermes_audit:
     name: "Hermes Sentinel Report [filogic-wed-25.12] (Kernel 6.12)"
-    needs: [build]
+    needs: [build, release-fallback]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -591,7 +670,7 @@ jobs:
       - name: Signal Debian VM Hermes Sentinel (Build Completed)
         id: vm_signal
         env:
-          BUILD_RESULT: ${{ needs.build.result }}
+          BUILD_RESULT: ${{ (needs.build.result == 'success' && (needs.release-fallback.result == 'success' || needs.release-fallback.result == 'skipped')) && 'success' || needs.build.result == 'cancelled' && 'cancelled' || 'failure' }}
           REPO: ${{ github.repository }}
           RUN_ID: ${{ github.run_id }}
           BRANCH: "filogic-wed-25.12"
@@ -648,7 +727,7 @@ jobs:
       - name: Fallback Direct Telegram (Only if VM Webhook Unreachable)
         if: steps.vm_signal.outputs.delivered != 'true'
         env:
-          BUILD_RESULT: ${{ needs.build.result }}
+          BUILD_RESULT: ${{ (needs.build.result == 'success' && (needs.release-fallback.result == 'success' || needs.release-fallback.result == 'skipped')) && 'success' || needs.build.result == 'cancelled' && 'cancelled' || 'failure' }}
           REPO: ${{ github.repository }}
           RUN_ID: ${{ github.run_id }}
           TG_BOT_TOKEN: ${{ secrets.TG_BOT_TOKEN }}

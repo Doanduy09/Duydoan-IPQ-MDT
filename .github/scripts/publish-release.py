@@ -21,7 +21,9 @@ import time
 BATCH_SIZE = 15
 PACE_SECONDS = 1.5
 BACKOFF_SCHEDULE = [20, 45, 90, 150, 240]
-SKIP_NAMES = {"release_notes.md"}
+SKIP_NAMES = {"release_notes.md", "release-fallback.json"}
+FALLBACK_META_NAME = "release-fallback.json"
+FALLBACK_KEYS = ("GH_REPO", "RELEASE_TAG", "RELEASE_TITLE", "RELEASE_SOURCE_SHA", "RELEASE_PASSWALL", "EXPECTED_BUILD_TARGET", "REQUIRED_DEVICE_PROFILE", "EXPECTED_MODEM_VERSION")
 SOURCE_SHA_RE = re.compile(r"[0-9a-f]{40}")
 TARGET_TAIL_RE = re.compile(r"((?:qualcommax-ipq60xx|qualcommax-ipq807x|mediatek-filogic).*)$")
 
@@ -207,6 +209,14 @@ def run_gh(args, timeout=300):
 
 def is_retryable(stderr_text: str) -> bool:
     s = (stderr_text or "").lower()
+    non_retryable = (
+        "resource not accessible by integration",
+        "bad credentials",
+        "http 401",
+        "insufficient scopes",
+    )
+    if any(m in s for m in non_retryable):
+        return False
     markers = (
         "secondary rate limit",
         "abuse detection",
@@ -342,7 +352,66 @@ def upload_batch(repo: str, tag: str, batch_paths, batch_idx: int, total_batches
             time.sleep(1.0)
 
 
+def resolve_notes_file(fw_dir: str, notes_file: str) -> str:
+    if not os.path.isfile(notes_file):
+        cand = os.path.join(fw_dir, os.path.basename(notes_file))
+        if os.path.isfile(cand):
+            return cand
+    return notes_file
+
+
+def stage_fallback() -> int:
+    fw_dir = (os.environ.get("FIRMWARE_DIR") or os.environ.get("FIRMWARE") or "").strip()
+    repo = (os.environ.get("GH_REPO") or os.environ.get("GITHUB_REPOSITORY") or "").strip()
+    tag = (os.environ.get("RELEASE_TAG") or "").strip()
+    source_sha = os.environ.get("RELEASE_SOURCE_SHA", "").strip().lower()
+    passwall = os.environ.get("RELEASE_PASSWALL", "").strip().lower()
+    if not repo or not tag or not fw_dir or not os.path.isdir(fw_dir) or not SOURCE_SHA_RE.fullmatch(source_sha) or passwall not in {"true", "false"}:
+        raise RuntimeError("[FALLBACK] Incomplete metadata while staging fallback payload")
+
+    notes_src = resolve_notes_file(fw_dir, (os.environ.get("RELEASE_NOTES_FILE") or "release_notes.md").strip())
+    notes_dst = os.path.join(fw_dir, "release_notes.md")
+    if os.path.isfile(notes_src):
+        if os.path.abspath(notes_src) != os.path.abspath(notes_dst):
+            import shutil
+            shutil.copyfile(notes_src, notes_dst)
+    elif not os.path.isfile(notes_dst):
+        with open(notes_dst, "w", encoding="utf-8", newline="\n") as nf:
+            nf.write((os.environ.get("RELEASE_TITLE") or tag).strip() + "\n")
+
+    meta = {k: os.environ.get(k, "") for k in FALLBACK_KEYS}
+    meta["GH_REPO"] = repo
+    meta["RELEASE_TAG"] = tag
+    meta["RELEASE_TITLE"] = (os.environ.get("RELEASE_TITLE") or tag).strip()
+    meta["RELEASE_SOURCE_SHA"] = source_sha
+    meta["RELEASE_PASSWALL"] = passwall
+    with open(os.path.join(fw_dir, FALLBACK_META_NAME), "w", encoding="utf-8", newline="\n") as f:
+        json.dump(meta, f, indent=2)
+        f.write("\n")
+    print(f">> Staged fallback release payload for {tag} in {fw_dir}", flush=True)
+    return 0
+
+
+def load_fallback_env(fallback_dir: str) -> None:
+    meta_path = os.path.join(fallback_dir, FALLBACK_META_NAME)
+    if not os.path.isfile(meta_path):
+        raise RuntimeError(f"[FALLBACK] Missing {meta_path}")
+    with open(meta_path, encoding="utf-8") as f:
+        meta = json.load(f)
+    for k in FALLBACK_KEYS:
+        os.environ[k] = str(meta.get(k, ""))
+    os.environ["FIRMWARE_DIR"] = fallback_dir
+    os.environ["RELEASE_NOTES_FILE"] = os.path.join(fallback_dir, "release_notes.md")
+
+
 def main() -> int:
+    argv = sys.argv[1:]
+    if argv == ["--stage-fallback"]:
+        return stage_fallback()
+    if len(argv) == 2 and argv[0] == "--publish-fallback":
+        load_fallback_env(argv[1])
+        argv = []
+
     repo = (os.environ.get("GH_REPO") or os.environ.get("GITHUB_REPOSITORY") or "").strip()
     tag = (os.environ.get("RELEASE_TAG") or "").strip()
     title = (os.environ.get("RELEASE_TITLE") or tag).strip()
@@ -351,7 +420,7 @@ def main() -> int:
 
     source_sha = os.environ.get("RELEASE_SOURCE_SHA", "").strip().lower()
     passwall = os.environ.get("RELEASE_PASSWALL", "").strip().lower()
-    legacy_workflow = not source_sha and not passwall and not sys.argv[1:]
+    legacy_workflow = not source_sha and not passwall and not argv
     if legacy_workflow:
         # Scheduled builds use the default branch workflow during a rolling update.
         source_sha = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
@@ -364,14 +433,11 @@ def main() -> int:
         )
         return 1
 
-    if not os.path.isfile(notes_file):
-        cand = os.path.join(fw_dir, os.path.basename(notes_file))
-        if os.path.isfile(cand):
-            notes_file = cand
+    notes_file = resolve_notes_file(fw_dir, notes_file)
 
-    prepare_only = sys.argv[1:] == ["--prepare"]
-    if sys.argv[1:] and not prepare_only:
-        raise RuntimeError("Usage: publish-release.py [--prepare]")
+    prepare_only = argv == ["--prepare"]
+    if argv and not prepare_only:
+        raise RuntimeError("Usage: publish-release.py [--prepare | --stage-fallback | --publish-fallback DIR]")
     has_pw = passwall == "true"
     if prepare_only or legacy_workflow:
         normalize_firmware_filenames(fw_dir, tag, has_pw)
