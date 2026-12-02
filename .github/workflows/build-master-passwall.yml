@@ -108,6 +108,26 @@ jobs:
           echo "matrix=$MATRIX" >> "$GITHUB_OUTPUT"
           echo "Selected branch=master-passwall target=$TARGET matrix=$MATRIX"
 
+
+      - name: Checkout Cleanup Script
+        if: always()
+        uses: actions/checkout@v5
+        with:
+          ref: ${{ steps.source.outputs.sha }}
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+
+      - name: Pre-Build GitHub Clean (Purge Old Runs, Drafts, Artifacts & Caches)
+        if: always()
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          CUR_RUN_ID: ${{ github.run_id }}
+          WF_NAME: ${{ github.workflow }}
+          MATRIX_JSON: ${{ steps.set-matrix.outputs.matrix }}
+        run: python3 "$GITHUB_WORKSPACE/.github/scripts/ci-clean.py" --pre-build
+
   build:
     name: "Build ${{ matrix.job_title }}"
     needs: plan
@@ -160,6 +180,10 @@ jobs:
 
           sudo mkdir -p /mnt/build_wrt/.ccache /mnt/build_wrt/build_dir /mnt/build_wrt/staging_dir /mnt/build_wrt/dl
           sudo chown -R "$USER:$USER" /mnt/build_wrt
+          rm -rf "$GITHUB_WORKSPACE/bin" "$GITHUB_WORKSPACE/logs" "$GITHUB_WORKSPACE/tmp" \
+                 "$GITHUB_WORKSPACE/feeds" "$GITHUB_WORKSPACE/package/feeds" \
+                 "$GITHUB_WORKSPACE/release_notes.md" "$GITHUB_WORKSPACE/.config" "$GITHUB_WORKSPACE/.config.old" \
+                 /mnt/build_wrt/build_dir/* /mnt/build_wrt/staging_dir/target-* /mnt/build_wrt/staging_dir/packages
           for d in .ccache build_dir staging_dir dl; do
             rm -rf "$GITHUB_WORKSPACE/$d"
             ln -sfn "/mnt/build_wrt/$d" "$GITHUB_WORKSPACE/$d"
@@ -204,11 +228,18 @@ jobs:
       - name: Prepare Restored Build Cache
         if: steps.cache-restore.outputs.cache-matched-key != ''
         run: |
-          find /mnt/build_wrt/staging_dir -type d -name "stamp" -not -path "*target*" | while read -r DIR; do
-            find "$DIR" -type f -exec touch {} +
-          done
-          mkdir -p tmp
-          echo "1" > tmp/.build
+          if [ "${{ steps.cache-restore.outputs.cache-hit }}" = "true" ]; then
+            echo ">> [CACHE EXACT HIT] Restoring host/toolchain timestamps cleanly."
+            find /mnt/build_wrt/staging_dir -type d -name "stamp" -not -path "*target*" | while read -r DIR; do
+              find "$DIR" -type f -exec touch {} +
+            done
+            mkdir -p tmp
+            echo "1" > tmp/.build
+          else
+            echo ">> [CACHE FALLBACK] Pruning stale host*/tool* (keeping .ccache only) to avoid toolchain drift."
+            rm -rf /mnt/build_wrt/staging_dir/host* /mnt/build_wrt/staging_dir/tool* \
+                   /mnt/build_wrt/build_dir/host* /mnt/build_wrt/build_dir/toolchain-*
+          fi
 
       - name: Prepare Feeds & Driver Compatibility Patches
         env:
@@ -336,6 +367,7 @@ jobs:
 
       - name: Download Package Sources
         run: |
+          find dl/ -size -1024c -delete 2>/dev/null || true
           make download -j$(nproc)
           find dl/ -size -1024c -exec ls -l {} \;
           find dl/ -size -1024c -exec rm -f {} \;
@@ -588,7 +620,7 @@ jobs:
   cache-rollover:
     name: "Roll Old [master-passwall] Caches"
     needs: [plan, build, release-fallback]
-    if: ${{ !cancelled() && needs.build.result == 'success' && (needs.release-fallback.result == 'success' || needs.release-fallback.result == 'skipped') }}
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     env:
