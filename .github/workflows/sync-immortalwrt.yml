@@ -36,6 +36,8 @@ jobs:
             upstream_ref: master
           - branch: master-passwall
             upstream_ref: master
+          - branch: x86-64
+            upstream_ref: master
     steps:
       - name: Checkout Source Branch ${{ matrix.branch }}
         uses: actions/checkout@v5
@@ -70,6 +72,7 @@ jobs:
             "mediatek_filogic_all.config"
             "qualcomm_ipq60xx_all.config"
             "qualcomm_ipq807x_all.config"
+            "x86_64.config"
             "feeds.conf.default"
             "include/feeds.mk"
             "scripts/ci-prepare.sh"

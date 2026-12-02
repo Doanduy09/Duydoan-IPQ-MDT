@@ -34,6 +34,7 @@ ACTIVE_CACHE_PREFIXES = sorted(
         "wrt612-qualcomm-nss-25.12-qualcomm-ipq807x-",
         "wrt612-filogic-wed-25.12-mediatek-filogic-mt7981-",
         "wrt612-filogic-wed-25.12-mediatek-filogic-mt7986-",
+        "wrt-x86-64-x86-64-",
     ],
     key=len,
     reverse=True,
