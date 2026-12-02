@@ -72,7 +72,7 @@ def parse_sha256sums(path: str) -> dict:
     return out
 
 
-def find_matching_releases(repo: str, run_started_iso: str, branch: str, passed_jobs: list, explicit_tags: list, latest_per_platform: bool):
+def find_matching_releases(repo: str, run_started_iso: str, branch: str, passed_jobs: list, explicit_tags: list, latest_per_platform: bool, run_id: str = ""):
     res = run_cmd(
         ["gh", "api", f"repos/{repo}/releases?per_page=30"],
         timeout=45,
@@ -96,12 +96,18 @@ def find_matching_releases(repo: str, run_started_iso: str, branch: str, passed_
         wanted = set(explicit_tags)
         return [r["tagName"] for r in releases if r.get("tagName") in wanted]
 
+    if run_id:
+        run_pat = re.compile(rf"-r{re.escape(str(run_id))}(?:-a\d+)?$")
+        by_run = [r["tagName"] for r in releases if run_pat.search(r.get("tagName", ""))]
+        if by_run:
+            return by_run
+
     if latest_per_platform:
         seen_prefix = set()
         picked = []
         for r in releases:
             tag = r.get("tagName", "")
-            prefix = re.sub(r"-\d{4}\.\d{2}\.\d{2}-\d{4}$", "", tag)
+            prefix = re.sub(r"-\d{4}\.\d{2}\.\d{2}-\d{4}(?:-r\d+-a\d+)?$", "", tag)
             if prefix not in seen_prefix:
                 seen_prefix.add(prefix)
                 picked.append(tag)
@@ -482,6 +488,7 @@ def main() -> int:
             passed_jobs,
             args.tag,
             args.latest_all,
+            args.run_id,
         )
         results = [verify_single_release(args.repo, t) for t in tags]
 
