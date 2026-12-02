@@ -53,6 +53,19 @@ start_service() {
                 [ -f "$q" ] && echo 4096 > "$q" 2>/dev/null
             done
         done
+
+        # Pin Wi-Fi (CPU0) vs 5G USB/PCIe + Ethernet (CPU1) IRQs on dual-core MediaTek Filogic
+        if [ "$nprocs" -eq 2 ] && [ -r /proc/interrupts ]; then
+            local irq_line irq_id
+            while IFS= read -r irq_line; do
+                irq_id=$(printf '%s' "$irq_line" | sed -n 's/^[[:space:]]*\([0-9][0-9]*\):.*/\1/p')
+                [ -n "$irq_id" ] && [ -w "/proc/irq/$irq_id/smp_affinity" ] || continue
+                case "$irq_line" in
+                    *mt7915e*) echo 1 > "/proc/irq/$irq_id/smp_affinity" 2>/dev/null ;;
+                    *15100000.ethernet*|*xhci-hcd*|*mtk_eth*|*mhi*) echo 2 > "/proc/irq/$irq_id/smp_affinity" 2>/dev/null ;;
+                esac
+            done < /proc/interrupts
+        fi
     fi
 
     for iface in eth0 eth1 eth2 eth3 lan0 lan1 lan2 lan3 lan4 lan5 lan6 lan7 lan8 wan wan_sfp \
