@@ -23,7 +23,7 @@ PACE_SECONDS = 1.5
 BACKOFF_SCHEDULE = [20, 45, 90, 150, 240]
 SKIP_NAMES = {"release_notes.md", "release-fallback.json"}
 FALLBACK_META_NAME = "release-fallback.json"
-FALLBACK_KEYS = ("GH_REPO", "RELEASE_TAG", "RELEASE_TITLE", "RELEASE_SOURCE_SHA", "RELEASE_PASSWALL", "EXPECTED_BUILD_TARGET", "REQUIRED_DEVICE_PROFILE", "EXPECTED_MODEM_VERSION")
+FALLBACK_KEYS = ("GH_REPO", "RELEASE_TAG", "RELEASE_TITLE", "RELEASE_SOURCE_SHA", "RELEASE_BRANCH", "RELEASE_PASSWALL", "EXPECTED_BUILD_TARGET", "REQUIRED_DEVICE_PROFILE", "EXPECTED_MODEM_VERSION")
 SOURCE_SHA_RE = re.compile(r"[0-9a-f]{40}")
 TARGET_TAIL_RE = re.compile(r"((?:qualcommax-ipq60xx|qualcommax-ipq807x|mediatek-filogic).*)$")
 
@@ -266,13 +266,31 @@ def run_with_backoff(desc: str, args, timeout=300) -> None:
         raise RuntimeError(f"{desc} failed after {attempt} attempt(s): {err}")
 
 
-def ensure_draft_release(repo: str, tag: str, title: str, notes_file: str, source_sha: str) -> None:
+def resolve_branch_head_sha(repo: str, branch: str) -> str:
+    if not branch:
+        return ""
+    res = run_gh(["api", f"repos/{repo}/git/ref/heads/{branch}"], timeout=60)
+    if res.returncode != 0:
+        return ""
+    try:
+        sha = json.loads(res.stdout)["object"]["sha"].strip().lower()
+    except Exception:
+        return ""
+    return sha if SOURCE_SHA_RE.fullmatch(sha) else ""
+
+
+def ensure_draft_release(repo: str, tag: str, title: str, notes_file: str, source_sha: str, branch: str = "") -> None:
+    allowed_shas = {source_sha}
+    head_sha = resolve_branch_head_sha(repo, branch) if branch else ""
+    if head_sha:
+        allowed_shas.add(head_sha)
+
     view_args = ["release", "view", tag, "--repo", repo, "--json", "isDraft,targetCommitish"]
     response = run_gh(view_args, timeout=60)
     existing_draft = response.returncode == 0
     if existing_draft:
         existing = json.loads(response.stdout)
-        if not existing["isDraft"] or existing["targetCommitish"].lower() != source_sha:
+        if not existing["isDraft"] or existing["targetCommitish"].lower() not in allowed_shas:
             raise RuntimeError(f"Release {tag} already exists and is not a draft for {source_sha}")
     elif "release not found" not in response.stderr.lower():
         raise RuntimeError(f"Could not check release {tag}: {response.stderr.strip()}")
@@ -281,16 +299,31 @@ def ensure_draft_release(repo: str, tag: str, title: str, notes_file: str, sourc
     tag_response = run_gh(["api", f"repos/{repo}/git/ref/tags/{tag}"], timeout=60)
     if tag_response.returncode == 0:
         target = json.loads(tag_response.stdout)["object"]
-        if target["type"] != "commit" or target["sha"] != source_sha:
+        if target["type"] != "commit" or target["sha"].lower() not in allowed_shas:
             raise RuntimeError(f"Tag {tag} already exists and does not point to {source_sha}")
     elif "HTTP 404" not in tag_response.stderr:
         raise RuntimeError(f"Could not check tag {tag}: {tag_response.stderr.strip()}")
     if existing_draft:
         return
 
-    create_args = ["release", "create", tag, "--repo", repo, "--draft", "--target", source_sha, "--title", title]
-    create_args += ["--notes-file", notes_file] if os.path.isfile(notes_file) else ["--notes", title]
-    run_with_backoff(f"create draft release {tag}", create_args, timeout=120)
+    notes_args = ["--notes-file", notes_file] if os.path.isfile(notes_file) else ["--notes", title]
+    create_args = ["release", "create", tag, "--repo", repo, "--draft", "--target", source_sha, "--title", title, *notes_args]
+    try:
+        run_with_backoff(f"create draft release {tag}", create_args, timeout=120)
+    except RuntimeError as exc:
+        if "resource not accessible by integration" not in str(exc).lower() or not branch:
+            raise
+        if not head_sha:
+            head_sha = resolve_branch_head_sha(repo, branch)
+        if not head_sha or head_sha == source_sha:
+            raise
+        print(
+            f"[WARN] Draft release targeting {source_sha} was blocked after a mid-build .github/workflows/* update; "
+            f"retrying draft creation targeting current '{branch}' HEAD ({head_sha}) while preserving {source_sha} in release notes and modem-source.json.",
+            flush=True,
+        )
+        retry_args = ["release", "create", tag, "--repo", repo, "--draft", "--target", head_sha, "--title", title, *notes_args]
+        run_with_backoff(f"create draft release {tag}", retry_args, timeout=120)
 
 
 MIN_FW_IMAGE_BYTES = 4 * 1024 * 1024
@@ -475,7 +508,8 @@ def main() -> int:
         flush=True,
     )
 
-    ensure_draft_release(repo, tag, title, notes_file, source_sha)
+    branch = os.environ.get("RELEASE_BRANCH", "").strip()
+    ensure_draft_release(repo, tag, title, notes_file, source_sha, branch)
 
     for idx in range(total_batches):
         batch = assets[idx * BATCH_SIZE : (idx + 1) * BATCH_SIZE]
