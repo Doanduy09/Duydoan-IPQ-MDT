@@ -154,36 +154,24 @@ jobs:
           echo "matrix=$MATRIX" >> "$GITHUB_OUTPUT"
           echo "Matrix (qualcomm-nss-25.12): $MATRIX"
 
-      - name: Purge Cancelled & Old Runs of This Workflow
+      - name: Checkout Cleanup Script
+        if: always()
+        uses: actions/checkout@v5
+        with:
+          ref: ${{ steps.source.outputs.sha }}
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+
+      - name: Pre-Build GitHub Clean (Purge Old Runs, Drafts, Artifacts & Caches)
         if: always()
         continue-on-error: true
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          REPO: ${{ github.repository }}
-          CUR_ID: ${{ github.run_id }}
+          GH_REPO: ${{ github.repository }}
+          CUR_RUN_ID: ${{ github.run_id }}
           WF_NAME: ${{ github.workflow }}
-        run: |
-          python3 - << 'PYEOF'
-          import json, os, subprocess
-          repo = os.environ["REPO"]
-          cur_id = int(os.environ["CUR_ID"])
-          wf = os.environ["WF_NAME"]
-          runs = json.loads(subprocess.check_output(
-              ["gh", "run", "list", "--repo", repo, "--workflow", wf, "--limit", "50", "--json", "databaseId,status,conclusion"],
-              text=True,
-          ))
-          kept_success = 0
-          for r in runs:
-              rid = int(r["databaseId"])
-              st = r.get("status", "")
-              con = r.get("conclusion", "")
-              if rid == cur_id or st in ("in_progress", "queued", "pending", "waiting"):
-                  continue
-              if con == "success" and kept_success < 1:
-                  kept_success += 1
-                  continue
-              subprocess.run(["gh", "run", "delete", str(rid), "--repo", repo], check=False)
-          PYEOF
+          MATRIX_JSON: ${{ steps.set-matrix.outputs.matrix }}
+        run: python3 "$GITHUB_WORKSPACE/.github/scripts/ci-clean.py" --pre-build
 
   build:
     name: "Build ${{ matrix.job_title }}"
@@ -236,6 +224,10 @@ jobs:
 
           sudo mkdir -p /mnt/build_wrt/.ccache /mnt/build_wrt/build_dir /mnt/build_wrt/staging_dir /mnt/build_wrt/dl
           sudo chown -R "$USER:$USER" /mnt/build_wrt
+          rm -rf "$GITHUB_WORKSPACE/bin" "$GITHUB_WORKSPACE/logs" "$GITHUB_WORKSPACE/tmp" \
+                 "$GITHUB_WORKSPACE/feeds" "$GITHUB_WORKSPACE/package/feeds" \
+                 "$GITHUB_WORKSPACE/release_notes.md" "$GITHUB_WORKSPACE/.config" "$GITHUB_WORKSPACE/.config.old" \
+                 /mnt/build_wrt/build_dir/* /mnt/build_wrt/staging_dir/target-* /mnt/build_wrt/staging_dir/packages
           for d in .ccache build_dir staging_dir dl; do
             rm -rf "$GITHUB_WORKSPACE/$d"
             ln -sfn "/mnt/build_wrt/$d" "$GITHUB_WORKSPACE/$d"
@@ -280,11 +272,18 @@ jobs:
       - name: Prepare Restored Build Cache
         if: steps.cache-restore.outputs.cache-matched-key != ''
         run: |
-          find /mnt/build_wrt/staging_dir -type d -name "stamp" -not -path "*target*" | while read -r DIR; do
-            find "$DIR" -type f -exec touch {} +
-          done
-          mkdir -p tmp
-          echo "1" > tmp/.build
+          if [ "${{ steps.cache-restore.outputs.cache-hit }}" = "true" ]; then
+            echo ">> [CACHE EXACT HIT] Restoring host/toolchain timestamps cleanly."
+            find /mnt/build_wrt/staging_dir -type d -name "stamp" -not -path "*target*" | while read -r DIR; do
+              find "$DIR" -type f -exec touch {} +
+            done
+            mkdir -p tmp
+            echo "1" > tmp/.build
+          else
+            echo ">> [CACHE FALLBACK] Pruning stale host*/tool* (keeping .ccache only) to avoid toolchain drift."
+            rm -rf /mnt/build_wrt/staging_dir/host* /mnt/build_wrt/staging_dir/tool* \
+                   /mnt/build_wrt/build_dir/host* /mnt/build_wrt/build_dir/toolchain-*
+          fi
 
       - name: Prepare Feeds, Kernel 6.12 Patches & Decrypt Assets
         env:
@@ -388,6 +387,7 @@ jobs:
 
       - name: Download Package Sources
         run: |
+          find dl/ -size -1024c -delete 2>/dev/null || true
           make download -j$(nproc)
           find dl/ -size -1024c -exec ls -l {} \;
           find dl/ -size -1024c -exec rm -f {} \;
@@ -630,7 +630,7 @@ jobs:
   cache-rollover:
     name: "Roll Old [qualcomm-nss-25.12] Caches"
     needs: [build, release-fallback]
-    if: ${{ !cancelled() && needs.build.result == 'success' && (needs.release-fallback.result == 'success' || needs.release-fallback.result == 'skipped') }}
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     env:
