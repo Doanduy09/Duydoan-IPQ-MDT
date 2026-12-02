@@ -126,14 +126,14 @@ def purge_orphan_drafts(repo: str, tag_prefixes: list[str], active_ids: set[int]
     if not tag_prefixes:
         return
     try:
-        releases = gh_json(["release", "list", "--repo", repo, "--limit", "200", "--json", "tagName,isDraft,isImmutable"])
+        releases = gh_json(["release", "list", "--repo", repo, "--limit", "200", "--json", "tagName,isDraft"])
     except Exception as exc:
         print(f"[WARN] release list for draft cleanup failed: {exc}", flush=True)
         return
 
     deleted = 0
     for rel in releases:
-        if not rel.get("isDraft") or rel.get("isImmutable"):
+        if not rel.get("isDraft") or False:
             continue
         tag = rel.get("tagName", "")
         if not any(tag.startswith(f"{p}-") for p in tag_prefixes):
@@ -193,7 +193,7 @@ def purge_old_published_for_tag(repo: str, new_tag: str, keep_releases: int = 1)
     try:
         releases = gh_json(
             ["release", "list", "--repo", repo, "--limit", "200",
-             "--json", "tagName,publishedAt,isDraft,isImmutable,isPrerelease"]
+             "--json", "tagName,publishedAt,isDraft,isPrerelease"]
         )
     except Exception as exc:
         print(f"[WARN] release list for post-publish prune failed: {exc}", flush=True)
@@ -204,7 +204,7 @@ def purge_old_published_for_tag(repo: str, new_tag: str, keep_releases: int = 1)
         if not r.get("isDraft")
         and r.get("publishedAt")
         and not r.get("isPrerelease")
-        and not r.get("isImmutable")
+        
         and (gm := GENERATED_TAG_RE.fullmatch(r.get("tagName", "")))
         and gm.group(1) == group_prefix
     ]
