@@ -89,13 +89,15 @@ fi
 
 # 6b. Configure status LED for JDC AX6600 (RE-CS-02) if blue:status exists and no LED rule is set
 if [ -d /sys/class/leds/blue:status ] && ! uci -q get system.led_blue >/dev/null 2>&1; then
+	blue_trig='netdev'
+	case "$(cat /tmp/sysinfo/board_name 2>/dev/null)" in
+		*re-cs-02*) [ -x /usr/sbin/athena-led ] && blue_trig='none' ;;
+	esac
 	uci -q batch <<-EOF
 		set system.led_blue=led
 		set system.led_blue.name='Blue Status'
 		set system.led_blue.sysfs='blue:status'
-		set system.led_blue.trigger='netdev'
-		set system.led_blue.dev='br-lan'
-		set system.led_blue.mode='link tx rx'
+		set system.led_blue.trigger='${blue_trig}'
 		set system.led_green=led
 		set system.led_green.name='Green Off'
 		set system.led_green.sysfs='green:status'
@@ -103,6 +105,13 @@ if [ -d /sys/class/leds/blue:status ] && ! uci -q get system.led_blue >/dev/null
 		set system.led_green.default='0'
 		commit system
 	EOF
+	if [ "$blue_trig" = "netdev" ]; then
+		uci -q set system.led_blue.dev='br-lan'
+		uci -q set system.led_blue.mode='link tx rx'
+	else
+		uci -q set system.led_blue.default='0'
+	fi
+	uci -q commit system
 	/etc/init.d/led restart 2>/dev/null || true
 fi
 
