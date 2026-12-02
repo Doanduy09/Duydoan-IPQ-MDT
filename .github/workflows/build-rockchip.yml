@@ -389,6 +389,7 @@ jobs:
         if: steps.organize.outputs.status == 'success'
         env:
           RELEASE_TAG: ${{ matrix.tag_prefix }}-${{ env.BUILD_DATE }}-r${{ github.run_id }}-a${{ github.run_attempt }}
+          RELEASE_BRANCH: rockchip
           RELEASE_PASSWALL: ${{ matrix.passwall }}
         run: python3 "$GITHUB_WORKSPACE/.github/scripts/publish-release.py" --prepare
 
@@ -476,6 +477,7 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GH_REPO: ${{ github.repository }}
           RELEASE_TAG: ${{ matrix.tag_prefix }}-${{ env.BUILD_DATE }}-r${{ github.run_id }}-a${{ github.run_attempt }}
+          RELEASE_BRANCH: rockchip
           RELEASE_PASSWALL: ${{ matrix.passwall }}
           RELEASE_TITLE: "${{ matrix.release_title }} (${{ env.BUILD_DATE }})"
           RELEASE_NOTES_FILE: release_notes.md
