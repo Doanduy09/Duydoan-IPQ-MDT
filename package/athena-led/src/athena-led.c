@@ -663,11 +663,18 @@ typedef struct {
     struct timespec prev_ts;
     uint64_t rx_bps;
     uint64_t tx_bps;
+    char prev_ifname[32];
     int wan_online;
     int mesh_searching;
     int mesh_active;
+    int mesh_peers;
     char mesh_label[64];
     int rgb_blink_phase;
+    time_t last_blink_sec;
+    int max_temp_mc;
+    int has_sms;
+    int icon_blink;
+    time_t last_aux_ts;
 } live_telemetry_t;
 
 /* Exact Vietnamese Lunar Calendar table (UTC+7) for 2024..2038:
@@ -746,10 +753,85 @@ static void format_vn_lunar(const struct tm *lt, char *out, size_t out_sz) {
     snprintf(out, out_sz, "%02d/%02d AL", lday, lmonth);
 }
 
+static int json_get_string(const char *js, const char *key, char *out, size_t out_sz) {
+    if (!js || !key || !out || out_sz == 0)
+        return -1;
+    out[0] = '\0';
+    char pat[80];
+    snprintf(pat, sizeof(pat), "\"%s\"", key);
+    const char *p = js;
+    while ((p = strstr(p, pat)) != NULL) {
+        const char *q = p + strlen(pat);
+        while (*q == ' ' || *q == '\t') q++;
+        if (*q != ':') { p++; continue; }
+        q++;
+        while (*q == ' ' || *q == '\t') q++;
+        if (*q != '"') return -1;
+        q++;
+        size_t i = 0;
+        while (*q && *q != '"' && i + 1 < out_sz) {
+            if (*q == '\\' && q[1]) q++;
+            out[i++] = *q++;
+        }
+        out[i] = '\0';
+        return 0;
+    }
+    return -1;
+}
+
+static int json_get_scalar(const char *js, const char *key, int *out_val) {
+    if (!js || !key || !out_val)
+        return -1;
+    char pat[80];
+    snprintf(pat, sizeof(pat), "\"%s\"", key);
+    const char *p = js;
+    while ((p = strstr(p, pat)) != NULL) {
+        const char *q = p + strlen(pat);
+        while (*q == ' ' || *q == '\t') q++;
+        if (*q != ':') { p++; continue; }
+        q++;
+        while (*q == ' ' || *q == '\t') q++;
+        if (strncmp(q, "true", 4) == 0) { *out_val = 1; return 0; }
+        if (strncmp(q, "false", 5) == 0) { *out_val = 0; return 0; }
+        if (isdigit((unsigned char)*q) || *q == '-') { *out_val = atoi(q); return 0; }
+        return -1;
+    }
+    return -1;
+}
+
 static void sample_network_and_mesh(live_telemetry_t *t) {
-    const char *proc_net = getenv("ATHENA_PROC_NET_DEV");
-    if (!proc_net || !*proc_net)
-        proc_net = "/proc/net/dev";
+    /* 1. Resolve true active default route in /proc/net/route first (lowest metric wins) */
+    char def_ifname[32] = "";
+    int has_def_route = 0;
+    int best_metric = 0x7fffffff;
+    const char *proc_route_env = getenv("ATHENA_PROC_NET_ROUTE");
+    const char *proc_route = (proc_route_env && *proc_route_env) ? proc_route_env : "/proc/net/route";
+    FILE *rfp = fopen(proc_route, "r");
+    if (rfp) {
+        char rline[256], iface[32];
+        unsigned int dest = 1, gw = 0, flags = 0;
+        int refcnt = 0, use = 0, metric = 0;
+        int rlineno = 0;
+        while (fgets(rline, sizeof(rline), rfp)) {
+            if (++rlineno == 1)
+                continue;
+            if (sscanf(rline, "%31s %x %x %x %d %d %d",
+                       iface, &dest, &gw, &flags, &refcnt, &use, &metric) >= 7) {
+                if (dest == 0 && (flags & 0x1) != 0) {
+                    if (!has_def_route || metric < best_metric) {
+                        best_metric = metric;
+                        snprintf(def_ifname, sizeof(def_ifname), "%s", iface);
+                        has_def_route = 1;
+                    }
+                }
+            }
+        }
+        fclose(rfp);
+    }
+
+    const char *env_net_dev = getenv("ATHENA_PROC_NET_DEV");
+    const char *proc_net = (env_net_dev && *env_net_dev) ? env_net_dev : "/proc/net/dev";
+    int allow_dev_fallback = (!has_def_route && !proc_route_env && env_net_dev && *env_net_dev);
 
     FILE *fp = fopen(proc_net, "r");
     uint64_t sum_rx = 0, sum_tx = 0;
@@ -767,14 +849,18 @@ static void sample_network_and_mesh(live_telemetry_t *t) {
             char *ifname = line;
             while (*ifname == ' ' || *ifname == '\t')
                 ifname++;
-            /* Sum WAN / WWAN / 5G / USB / Mesh STA interfaces; skip loopback & pure LAN bridge/ports */
             int is_wan = 0;
-            if (strncmp(ifname, "wwan", 4) == 0 || strncmp(ifname, "rmnet", 5) == 0 ||
-                strncmp(ifname, "usb", 3) == 0 || strncmp(ifname, "eth1", 4) == 0 ||
-                strncmp(ifname, "wan", 3) == 0 || strncmp(ifname, "pppoe", 5) == 0 ||
-                strncmp(ifname, "ccmni", 5) == 0 || strncmp(ifname, "mhi", 3) == 0 ||
-                strstr(ifname, "sta") != NULL) {
-                is_wan = 1;
+            if (def_ifname[0] != '\0') {
+                is_wan = (strcmp(ifname, def_ifname) == 0);
+            } else if (allow_dev_fallback) {
+                /* Offline test fallback when no route file is supplied */
+                if (strncmp(ifname, "wwan", 4) == 0 || strncmp(ifname, "rmnet", 5) == 0 ||
+                    strncmp(ifname, "usb", 3) == 0 || strncmp(ifname, "eth1", 4) == 0 ||
+                    strncmp(ifname, "wan", 3) == 0 || strncmp(ifname, "pppoe", 5) == 0 ||
+                    strncmp(ifname, "ccmni", 5) == 0 || strncmp(ifname, "mhi", 3) == 0 ||
+                    strstr(ifname, "sta") != NULL) {
+                    is_wan = 1;
+                }
             }
             if (!is_wan)
                 continue;
@@ -793,7 +879,14 @@ static void sample_network_and_mesh(live_telemetry_t *t) {
 
     struct timespec now;
     clock_gettime(CLOCK_MONOTONIC, &now);
-    if (t->prev_ts.tv_sec != 0) {
+    if (strcmp(def_ifname, t->prev_ifname) != 0) {
+        snprintf(t->prev_ifname, sizeof(t->prev_ifname), "%s", def_ifname);
+        t->prev_rx = sum_rx;
+        t->prev_tx = sum_tx;
+        t->prev_ts = now;
+        t->rx_bps = 0;
+        t->tx_bps = 0;
+    } else if (t->prev_ts.tv_sec != 0) {
         double dt = (double)(now.tv_sec - t->prev_ts.tv_sec) +
                     (double)(now.tv_nsec - t->prev_ts.tv_nsec) / 1e9;
         if (dt >= 0.25) {
@@ -809,51 +902,89 @@ static void sample_network_and_mesh(live_telemetry_t *t) {
         t->prev_ts = now;
     }
 
-    /* Check default route in /proc/net/route for true WAN connectivity */
-    int has_def_route = 0;
-    FILE *rfp = fopen("/proc/net/route", "r");
-    if (rfp) {
-        char rline[256], iface[32];
-        unsigned int dest = 1;
-        while (fgets(rline, sizeof(rline), rfp)) {
-            if (sscanf(rline, "%31s %x", iface, &dest) == 2 && dest == 0) {
-                has_def_route = 1;
-                break;
-            }
-        }
-        fclose(rfp);
-    }
-    t->wan_online = (has_def_route || found_wan_dev) ? 1 : 0;
+    t->wan_online = has_def_route ? 1 : (allow_dev_fallback ? found_wan_dev : 0);
 
-    /* Read Auto-Mesh status from /tmp/auto_mesh_status.json & /tmp/mesh_node_info.json */
+    /* Read Auto-Mesh status from /tmp/auto_mesh_status.json */
     t->mesh_searching = 0;
     t->mesh_active = 0;
-    char mbuf[1024];
+    t->mesh_peers = 0;
+    char mbuf[4096];
     const char *mesh_status_path = getenv("ATHENA_MESH_STATUS_FILE");
     if (!mesh_status_path || !*mesh_status_path)
         mesh_status_path = "/tmp/auto_mesh_status.json";
 
     if (read_small_file(mesh_status_path, mbuf, sizeof(mbuf)) > 0) {
-        if (strstr(mbuf, "\"searching\": true") || strstr(mbuf, "\"searching\":true"))
+        int val = 0;
+        if (json_get_scalar(mbuf, "searching", &val) == 0 && val > 0)
             t->mesh_searching = 1;
-        if (strstr(mbuf, "\"role\": \"controller\"") || strstr(mbuf, "\"role\":\"controller\"")) {
-            t->mesh_active = 1;
-            snprintf(t->mesh_label, sizeof(t->mesh_label), "CHINH");
-        } else if (strstr(mbuf, "\"role\": \"node\"") || strstr(mbuf, "\"role\":\"node\"")) {
-            t->mesh_active = 1;
-            t->wan_online = 1;
-            const char *ip_p = strstr(mbuf, "192.168.");
-            if (ip_p) {
-                const char *dot = strrchr(ip_p, '.');
-                int last_oct = dot ? atoi(dot + 1) : 10;
-                snprintf(t->mesh_label, sizeof(t->mesh_label), "PHU .%d", last_oct);
-            } else {
-                snprintf(t->mesh_label, sizeof(t->mesh_label), "PHU MESH");
+        if (json_get_scalar(mbuf, "peer_count", &val) == 0 && val > 0)
+            t->mesh_peers = val;
+
+        char role_s[32];
+        if (json_get_string(mbuf, "role", role_s, sizeof(role_s)) == 0) {
+            if (strcmp(role_s, "controller") == 0) {
+                t->mesh_active = 1;
+                if (t->mesh_peers > 0)
+                    snprintf(t->mesh_label, sizeof(t->mesh_label), "CHINH +%dM", t->mesh_peers);
+                else
+                    snprintf(t->mesh_label, sizeof(t->mesh_label), "CHINH");
+            } else if (strcmp(role_s, "node") == 0) {
+                t->mesh_active = 1;
+                int inet_v = 1;
+                if (json_get_scalar(mbuf, "has_internet", &inet_v) == 0) {
+                    if (inet_v > 0)
+                        t->wan_online = 1;
+                } else {
+                    t->wan_online = 1;
+                }
+                char lip[64];
+                if (json_get_string(mbuf, "local_ip", lip, sizeof(lip)) == 0 && lip[0] != '\0') {
+                    const char *dot = strrchr(lip, '.');
+                    int last_oct = dot ? atoi(dot + 1) : 10;
+                    snprintf(t->mesh_label, sizeof(t->mesh_label), "PHU .%d", last_oct);
+                } else {
+                    snprintf(t->mesh_label, sizeof(t->mesh_label), "PHU MESH");
+                }
             }
         }
     }
     if (!t->mesh_active) {
         snprintf(t->mesh_label, sizeof(t->mesh_label), "ROUTER");
+    }
+
+    /* Sample max SoC temp and unread SMS cache once every 5s */
+    if (t->last_aux_ts == 0 || (now.tv_sec - t->last_aux_ts) >= 5) {
+        t->last_aux_ts = now.tv_sec ? now.tv_sec : 1;
+
+        const char *therm_root = getenv("ATHENA_SYSFS_THERMAL_DIR");
+        if (!therm_root || !*therm_root)
+            therm_root = "/sys/class/thermal";
+        int max_mc = 0;
+        for (int i = 0; i <= 6; i++) {
+            char vpath[256], zval[32];
+            snprintf(vpath, sizeof(vpath), "%s/thermal_zone%d/temp", therm_root, i);
+            if (read_small_file(vpath, zval, sizeof(zval)) > 0) {
+                int mc = atoi(zval);
+                if (mc > max_mc)
+                    max_mc = mc;
+            }
+        }
+        t->max_temp_mc = max_mc;
+
+        const char *sms_path = getenv("ATHENA_SMS_INBOX_FILE");
+        if (!sms_path || !*sms_path)
+            sms_path = "/tmp/sms_inbox.json";
+        char sbuf[512];
+        ssize_t slen = read_small_file(sms_path, sbuf, sizeof(sbuf));
+        if (slen > 4 &&
+            !strstr(sbuf, "Hộp thư trống") &&
+            !strstr(sbuf, "Đã xóa sạch") &&
+            !strstr(sbuf, "chưa nhận được") &&
+            !strstr(sbuf, "chưa có tin nhắn")) {
+            t->has_sms = 1;
+        } else {
+            t->has_sms = 0;
+        }
     }
 }
 
@@ -883,7 +1014,9 @@ static int count_lan_clients(void) {
             continue;
         char ip[64], hw[32], flags[32], mac[32], mask[32], dev[32];
         if (sscanf(line, "%63s %31s %31s %31s %31s %31s", ip, hw, flags, mac, mask, dev) == 6) {
-            if (strcmp(flags, "0x2") == 0 && strncmp(dev, "br-lan", 6) == 0)
+            if (strcmp(flags, "0x2") == 0 &&
+                strcmp(mac, "00:00:00:00:00:00") != 0 &&
+                strncmp(dev, "br-lan", 6) == 0)
                 count++;
         }
     }
@@ -891,42 +1024,96 @@ static int count_lan_clients(void) {
     return count;
 }
 
-static void set_single_led_color(const char *leds_root, const char *color_kw, int on, int release_trigger) {
+typedef struct {
+    const char *kw;
+    char trig_path[512];
+    char bri_path[512];
+    int max_val;
+    int resolved;
+    int claimed_none;
+    int last_on;
+} led_chan_cache_t;
+
+static led_chan_cache_t g_rgb_chans[3] = {
+    { "red",   "", "", 1, 0, 0, -1 },
+    { "green", "", "", 1, 0, 0, -1 },
+    { "blue",  "", "", 1, 0, 0, -1 },
+};
+static char g_rgb_root_cached[256] = "";
+
+static void resolve_rgb_paths_once(const char *leds_root) {
+    if (strcmp(g_rgb_root_cached, leds_root) == 0 &&
+        (g_rgb_chans[0].resolved || g_rgb_chans[1].resolved || g_rgb_chans[2].resolved))
+        return;
+
+    snprintf(g_rgb_root_cached, sizeof(g_rgb_root_cached), "%s", leds_root);
+    for (int i = 0; i < 3; i++) {
+        g_rgb_chans[i].resolved = 0;
+        g_rgb_chans[i].claimed_none = 0;
+        g_rgb_chans[i].last_on = -1;
+        g_rgb_chans[i].max_val = 1;
+    }
+
     DIR *d = opendir(leds_root);
     if (!d)
         return;
     struct dirent *ent;
     while ((ent = readdir(d)) != NULL) {
-        if (ent->d_name[0] == '.')
+        if (ent->d_name[0] == '.' || !strstr(ent->d_name, "status"))
             continue;
-        if (!strstr(ent->d_name, color_kw) || !strstr(ent->d_name, "status"))
-            continue;
-        char trig_path[512], bri_path[512], max_path[512], max_s[32] = "1";
-        snprintf(trig_path, sizeof(trig_path), "%s/%s/trigger", leds_root, ent->d_name);
-        snprintf(bri_path, sizeof(bri_path), "%s/%s/brightness", leds_root, ent->d_name);
-        snprintf(max_path, sizeof(max_path), "%s/%s/max_brightness", leds_root, ent->d_name);
-        if (release_trigger) {
-            if (strcmp(color_kw, "green") == 0) {
-                (void)write_small_file(trig_path, "default-on");
-                (void)write_small_file(bri_path, "1");
-            } else {
-                (void)write_small_file(bri_path, "0");
+        for (int i = 0; i < 3; i++) {
+            if (!g_rgb_chans[i].resolved && strstr(ent->d_name, g_rgb_chans[i].kw)) {
+                char max_path[512], max_s[32] = "1";
+                snprintf(g_rgb_chans[i].trig_path, sizeof(g_rgb_chans[i].trig_path),
+                         "%s/%s/trigger", leds_root, ent->d_name);
+                snprintf(g_rgb_chans[i].bri_path, sizeof(g_rgb_chans[i].bri_path),
+                         "%s/%s/brightness", leds_root, ent->d_name);
+                snprintf(max_path, sizeof(max_path),
+                         "%s/%s/max_brightness", leds_root, ent->d_name);
+                if (read_small_file(max_path, max_s, sizeof(max_s)) > 0) {
+                    int mv = atoi(max_s);
+                    if (mv > 0)
+                        g_rgb_chans[i].max_val = mv;
+                }
+                g_rgb_chans[i].resolved = 1;
             }
-            continue;
-        }
-        (void)write_small_file(trig_path, "none");
-        if (on) {
-            read_small_file(max_path, max_s, sizeof(max_s));
-            int mv = atoi(max_s);
-            if (mv <= 0) mv = 1;
-            char vbuf[16];
-            snprintf(vbuf, sizeof(vbuf), "%d", mv);
-            (void)write_small_file(bri_path, vbuf);
-        } else {
-            (void)write_small_file(bri_path, "0");
         }
     }
     closedir(d);
+}
+
+static void set_single_led_cached(int idx, int on, int release_trigger) {
+    led_chan_cache_t *ch = &g_rgb_chans[idx];
+    if (!ch->resolved)
+        return;
+    if (release_trigger) {
+        if (idx == 1) {
+            (void)write_small_file(ch->trig_path, "default-on");
+            (void)write_small_file(ch->bri_path, "1");
+        } else {
+            (void)write_small_file(ch->trig_path, "none");
+            (void)write_small_file(ch->bri_path, "0");
+        }
+        ch->claimed_none = 0;
+        ch->last_on = -1;
+        return;
+    }
+    if (!ch->claimed_none) {
+        if (write_small_file(ch->trig_path, "none") == 0)
+            ch->claimed_none = 1;
+    }
+    if (on != ch->last_on) {
+        int rc;
+        if (on) {
+            char vbuf[16];
+            snprintf(vbuf, sizeof(vbuf), "%d", ch->max_val > 0 ? ch->max_val : 1);
+            rc = write_small_file(ch->bri_path, vbuf);
+        } else {
+            rc = write_small_file(ch->bri_path, "0");
+        }
+        if (rc == 0)
+            ch->last_on = on;
+    }
 }
 
 static void update_front_rgb_bar(const char *rgb_mode, int screen_off, live_telemetry_t *t) {
@@ -936,12 +1123,26 @@ static void update_front_rgb_bar(const char *rgb_mode, int screen_off, live_tele
     const char *leds_root = getenv("ATHENA_SYSFS_LEDS_DIR");
     if (!leds_root || !*leds_root)
         leds_root = "/sys/class/leds";
+    resolve_rgb_paths_once(leds_root);
 
     int r = 0, g = 0, b = 0;
     if (!screen_off && strcmp(rgb_mode, "off") != 0) {
-        if (strcmp(rgb_mode, "auto") == 0) {
+        struct timespec now_ts;
+        clock_gettime(CLOCK_MONOTONIC, &now_ts);
+        time_t cur_sec = now_ts.tv_sec ? now_ts.tv_sec : 1;
+        if (t->last_blink_sec == 0) {
+            t->rgb_blink_phase = 1;
+            t->last_blink_sec = cur_sec;
+        } else if (cur_sec != t->last_blink_sec) {
+            t->rgb_blink_phase = !t->rgb_blink_phase;
+            t->last_blink_sec = cur_sec;
+        }
+
+        /* Thermal Overheat Priority Override (>= 80C SoC): blink Red warning at steady 0.5Hz */
+        if (t->max_temp_mc >= 80000) {
+            r = t->rgb_blink_phase ? 1 : 0;
+        } else if (strcmp(rgb_mode, "auto") == 0) {
             if (t->mesh_searching) {
-                t->rgb_blink_phase = !t->rgb_blink_phase;
                 b = t->rgb_blink_phase ? 1 : 0;
             } else if (t->wan_online) {
                 /* Cyan when high traffic (> 1 MB/s), calm Green when idle */
@@ -965,9 +1166,9 @@ static void update_front_rgb_bar(const char *rgb_mode, int screen_off, live_tele
         }
     }
 
-    set_single_led_color(leds_root, "red", r, 0);
-    set_single_led_color(leds_root, "green", g, 0);
-    set_single_led_color(leds_root, "blue", b, 0);
+    set_single_led_cached(0, r, 0);
+    set_single_led_cached(1, g, 0);
+    set_single_led_cached(2, b, 0);
 }
 
 static void restore_front_rgb_bar(const char *rgb_mode) {
@@ -976,9 +1177,10 @@ static void restore_front_rgb_bar(const char *rgb_mode) {
     const char *leds_root = getenv("ATHENA_SYSFS_LEDS_DIR");
     if (!leds_root || !*leds_root)
         leds_root = "/sys/class/leds";
-    set_single_led_color(leds_root, "red", 0, 1);
-    set_single_led_color(leds_root, "blue", 0, 1);
-    set_single_led_color(leds_root, "green", 1, 1);
+    resolve_rgb_paths_once(leds_root);
+    set_single_led_cached(0, 0, 1);
+    set_single_led_cached(2, 0, 1);
+    set_single_led_cached(1, 1, 1);
 }
 
 /* ==========================================================================
@@ -1069,13 +1271,89 @@ static uint8_t compute_icons(uint8_t base_status, int auto_icons, const char *mo
         strcmp(mode, "date") == 0 || strcmp(mode, "lunar") == 0) {
         st |= ICON_TIME;
     }
-    if (t->mesh_active || t->wan_online)
+    if (t->has_sms) {
+        if (t->icon_blink)
+            st |= ICON_MEDAL;
+        else
+            st &= (uint8_t)~ICON_MEDAL;
+    } else if (t->mesh_active || t->wan_online) {
         st |= ICON_MEDAL;
-    if (t->tx_bps >= NET_ACTIVE_BPS)
-        st |= ICON_UPLOAD;
-    if (t->rx_bps >= NET_ACTIVE_BPS)
-        st |= ICON_DOWNLOAD;
+    }
+    if (strcmp(mode, "netSpeed") == 0) {
+        if (t->tx_bps > t->rx_bps && t->tx_bps >= 1024ULL)
+            st |= ICON_UPLOAD;
+        else if (t->rx_bps >= 1024ULL)
+            st |= ICON_DOWNLOAD;
+    } else {
+        if (t->tx_bps >= NET_ACTIVE_BPS)
+            st |= ICON_UPLOAD;
+        if (t->rx_bps >= NET_ACTIVE_BPS)
+            st |= ICON_DOWNLOAD;
+    }
     return st;
+}
+
+typedef struct {
+    int night_mode;
+    int night_start_min;
+    int night_end_min;
+    int night_level;
+    int light_level;
+    int manual_state;
+    int prev_in_night;
+    int applied_power;
+    int applied_level;
+} power_ctx_t;
+
+/* Evaluate BTN_1 toggle + night window per-second; returns 1 if screen should stay ON, 0 if OFF */
+static int eval_power_state(athena_gpio_t *g, power_ctx_t *pctx, struct tm *lt_out) {
+    if (g_usr1_toggle) {
+        g_usr1_toggle = 0;
+        pctx->manual_state = (pctx->manual_state + 1) % 3;
+        const char *st_lbl = (pctx->manual_state == 0) ? "NORMAL" : (pctx->manual_state == 1 ? "DIM" : "OFF");
+        (void)write_state_file("/tmp/athena_led.state", st_lbl);
+    }
+
+    time_t now_epoch = time(NULL);
+    struct tm lt;
+    localtime_r(&now_epoch, &lt);
+    if (lt_out)
+        *lt_out = lt;
+
+    int in_night = is_in_night_window(&lt, pctx->night_mode, pctx->night_start_min, pctx->night_end_min);
+    if (in_night != pctx->prev_in_night) {
+        pctx->manual_state = 0;
+        pctx->prev_in_night = in_night;
+        (void)write_state_file("/tmp/athena_led.state",
+            !in_night ? "NORMAL" : (pctx->night_level < 0 ? "OFF" : (pctx->night_level <= 1 ? "DIM" : "NORMAL")));
+    }
+
+    int target_on = 1;
+    int target_lvl = pctx->light_level;
+    if (pctx->manual_state == 2) {
+        target_on = 0;
+    } else if (pctx->manual_state == 1) {
+        target_on = 1;
+        target_lvl = 1;
+    } else if (in_night) {
+        if (pctx->night_level < 0) {
+            target_on = 0;
+        } else {
+            target_on = 1;
+            target_lvl = pctx->night_level;
+        }
+    }
+
+    if (target_on != pctx->applied_power || (target_on && target_lvl != pctx->applied_level)) {
+        uint8_t blank[27] = {0};
+        if (!target_on)
+            screen_flush_27x5(g, blank, 0);
+        screen_set_power(g, target_on, target_lvl);
+        pctx->applied_power = target_on;
+        pctx->applied_level = target_lvl;
+    }
+
+    return target_on;
 }
 
 /* ==========================================================================
@@ -1089,7 +1367,8 @@ static void display_text_for_duration(
     int auto_icons,
     const char *mode_name,
     const char *rgb_mode,
-    live_telemetry_t *tele
+    live_telemetry_t *tele,
+    power_ctx_t *pctx
 ) {
     uint8_t cols[2048];
     size_t ncols = render_text_columns(text, cols, sizeof(cols));
@@ -1105,8 +1384,11 @@ static void display_text_for_duration(
         int steps = seconds * 2; /* 500ms ticks so icons & SIGUSR1 stay responsive */
         if (steps < 1) steps = 1;
         for (int s = 0; s < steps && !g_stop && !g_usr1_toggle; s++) {
+            if (pctx && !eval_power_state(g, pctx, NULL))
+                return;
             if ((s % 2) == 0) {
                 sample_network_and_mesh(tele);
+                tele->icon_blink = !tele->icon_blink;
                 update_front_rgb_bar(rgb_mode, 0, tele);
             }
             uint8_t icons = compute_icons(base_status, auto_icons, mode_name, tele);
@@ -1132,7 +1414,10 @@ static void display_text_for_duration(
                 memcpy(frame, &cols[start], slice);
 
             if ((tick++ % 8) == 0) {
+                if (pctx && !eval_power_state(g, pctx, NULL))
+                    return;
                 sample_network_and_mesh(tele);
+                tele->icon_blink = !tele->icon_blink;
                 update_front_rgb_bar(rgb_mode, 0, tele);
             }
             uint8_t icons = compute_icons(base_status, auto_icons, mode_name, tele);
@@ -1140,8 +1425,11 @@ static void display_text_for_duration(
             usleep(115000);
         }
         /* Brief pause at end of marquee */
-        for (int p = 0; p < 4 && !g_stop && !g_usr1_toggle; p++)
+        for (int p = 0; p < 4 && !g_stop && !g_usr1_toggle; p++) {
+            if (pctx && !eval_power_state(g, pctx, NULL))
+                return;
             usleep(200000);
+        }
     }
 }
 
@@ -1245,13 +1533,21 @@ int main(int argc, char **argv) {
     screen_init_mode(&gpio);
     screen_set_power(&gpio, 1, light_level);
 
-    int night_start_min = parse_hhmm(night_start, 23 * 60);
-    int night_end_min   = parse_hhmm(night_end, 6 * 60);
-
     /* User BTN_1 manual brightness cycle state: 0 = normal, 1 = dim(1), 2 = off */
-    int manual_state = 0;
-    int applied_power = 1;
-    int applied_level = light_level;
+    time_t boot_epoch = time(NULL);
+    struct tm boot_lt;
+    localtime_r(&boot_epoch, &boot_lt);
+
+    power_ctx_t pctx;
+    pctx.night_mode = night_mode;
+    pctx.night_start_min = parse_hhmm(night_start, 23 * 60);
+    pctx.night_end_min   = parse_hhmm(night_end, 6 * 60);
+    pctx.night_level = night_level;
+    pctx.light_level = light_level;
+    pctx.manual_state = 0;
+    pctx.prev_in_night = is_in_night_window(&boot_lt, night_mode, pctx.night_start_min, pctx.night_end_min);
+    pctx.applied_power = 1;
+    pctx.applied_level = light_level;
 
     live_telemetry_t tele;
     memset(&tele, 0, sizeof(tele));
@@ -1272,51 +1568,15 @@ int main(int argc, char **argv) {
     }
 
     /* Persist live state for LuCI status badge */
-    (void)write_state_file("/tmp/athena_led.state", "NORMAL");
+    (void)write_state_file("/tmp/athena_led.state",
+        !pctx.prev_in_night ? "NORMAL" : (night_level < 0 ? "OFF" : (night_level <= 1 ? "DIM" : "NORMAL")));
 
     int blink_colon = 0;
     int loops_done = 0;
 
     while (!g_stop) {
-        if (g_usr1_toggle) {
-            g_usr1_toggle = 0;
-            manual_state = (manual_state + 1) % 3;
-            const char *st_lbl = (manual_state == 0) ? "NORMAL" : (manual_state == 1 ? "DIM" : "OFF");
-            (void)write_state_file("/tmp/athena_led.state", st_lbl);
-        }
-
-        time_t now_epoch = time(NULL);
         struct tm lt;
-        localtime_r(&now_epoch, &lt);
-
-        int in_night = is_in_night_window(&lt, night_mode, night_start_min, night_end_min);
-        int target_on = 1;
-        int target_lvl = light_level;
-
-        if (manual_state == 2) {
-            target_on = 0;
-        } else if (manual_state == 1) {
-            target_on = 1;
-            target_lvl = 1;
-        } else if (in_night) {
-            if (night_level < 0) {
-                target_on = 0;
-            } else {
-                target_on = 1;
-                target_lvl = night_level;
-            }
-        }
-
-        if (target_on != applied_power || (target_on && target_lvl != applied_level)) {
-            uint8_t blank[27] = {0};
-            if (!target_on)
-                screen_flush_27x5(&gpio, blank, 0);
-            screen_set_power(&gpio, target_on, target_lvl);
-            applied_power = target_on;
-            applied_level = target_lvl;
-        }
-
-        if (!target_on) {
+        if (!eval_power_state(&gpio, &pctx, &lt)) {
             sample_network_and_mesh(&tele);
             update_front_rgb_bar(rgb_mode, 1, &tele);
             for (int w = 0; w < 10 && !g_stop && !g_usr1_toggle; w++)
@@ -1328,16 +1588,18 @@ int main(int argc, char **argv) {
 
         for (int m = 0; m < nmodes && !g_stop && !g_usr1_toggle; m++) {
             const char *opt = modes[m];
-            now_epoch = time(NULL);
-            localtime_r(&now_epoch, &lt);
+            if (!eval_power_state(&gpio, &pctx, &lt))
+                break;
             sample_network_and_mesh(&tele);
+            tele.icon_blink = !tele.icon_blink;
             update_front_rgb_bar(rgb_mode, 0, &tele);
 
             if (strcmp(opt, "timeBlink") == 0) {
                 for (int s = 0; s < seconds && !g_stop && !g_usr1_toggle; s++) {
-                    now_epoch = time(NULL);
-                    localtime_r(&now_epoch, &lt);
+                    if (!eval_power_state(&gpio, &pctx, &lt))
+                        break;
                     sample_network_and_mesh(&tele);
+                    tele.icon_blink = !tele.icon_blink;
                     update_front_rgb_bar(rgb_mode, 0, &tele);
 
                     char tbuf[16];
@@ -1358,23 +1620,27 @@ int main(int argc, char **argv) {
             } else if (strcmp(opt, "time") == 0) {
                 char tbuf[16];
                 snprintf(tbuf, sizeof(tbuf), "%02d:%02d", lt.tm_hour, lt.tm_min);
-                display_text_for_duration(&gpio, tbuf, seconds, base_status, auto_icons, opt, rgb_mode, &tele);
+                display_text_for_duration(&gpio, tbuf, seconds, base_status, auto_icons, opt, rgb_mode, &tele, &pctx);
             } else if (strcmp(opt, "date") == 0) {
                 /* Standard Vietnamese DD-MM format */
                 char dbuf[16];
                 snprintf(dbuf, sizeof(dbuf), "%02d-%02d", lt.tm_mday, lt.tm_mon + 1);
-                display_text_for_duration(&gpio, dbuf, seconds, base_status, auto_icons, opt, rgb_mode, &tele);
+                display_text_for_duration(&gpio, dbuf, seconds, base_status, auto_icons, opt, rgb_mode, &tele, &pctx);
             } else if (strcmp(opt, "lunar") == 0) {
                 char lbuf[32];
                 format_vn_lunar(&lt, lbuf, sizeof(lbuf));
-                display_text_for_duration(&gpio, lbuf, seconds, base_status, auto_icons, opt, rgb_mode, &tele);
+                display_text_for_duration(&gpio, lbuf, seconds, base_status, auto_icons, opt, rgb_mode, &tele, &pctx);
             } else if (strcmp(opt, "netSpeed") == 0) {
-                /* Live real-time refresh every 1s during interval */
+                /* Live real-time refresh every 1s during interval; display dominant DL or UL rate */
                 for (int s = 0; s < seconds && !g_stop && !g_usr1_toggle; s++) {
+                    if (!eval_power_state(&gpio, &pctx, &lt))
+                        break;
                     sample_network_and_mesh(&tele);
+                    tele.icon_blink = !tele.icon_blink;
                     update_front_rgb_bar(rgb_mode, 0, &tele);
+                    uint64_t dom_bps = (tele.tx_bps > tele.rx_bps) ? tele.tx_bps : tele.rx_bps;
                     char rx_s[24], sbuf[48];
-                    format_rate_short(tele.rx_bps, rx_s, sizeof(rx_s));
+                    format_rate_short(dom_bps, rx_s, sizeof(rx_s));
                     snprintf(sbuf, sizeof(sbuf), "%s", rx_s);
 
                     uint8_t cols[64], frame[27] = {0};
@@ -1388,30 +1654,30 @@ int main(int argc, char **argv) {
             } else if (strcmp(opt, "modem5g") == 0) {
                 char mbuf[256];
                 if (read_kv_cache("MODEM5G", mbuf, sizeof(mbuf)) == 0)
-                    display_text_for_duration(&gpio, mbuf, seconds, base_status, auto_icons, opt, rgb_mode, &tele);
+                    display_text_for_duration(&gpio, mbuf, seconds, base_status, auto_icons, opt, rgb_mode, &tele, &pctx);
                 else if (tele.wan_online)
-                    display_text_for_duration(&gpio, "5G ONLINE", seconds, base_status, auto_icons, opt, rgb_mode, &tele);
+                    display_text_for_duration(&gpio, "5G ONLINE", seconds, base_status, auto_icons, opt, rgb_mode, &tele, &pctx);
             } else if (strcmp(opt, "meshInfo") == 0) {
                 int clis = count_lan_clients();
                 char minfo[96];
                 snprintf(minfo, sizeof(minfo), "%s | %d TB", tele.mesh_label, clis);
-                display_text_for_duration(&gpio, minfo, seconds, base_status, auto_icons, opt, rgb_mode, &tele);
+                display_text_for_duration(&gpio, minfo, seconds, base_status, auto_icons, opt, rgb_mode, &tele, &pctx);
             } else if (strcmp(opt, "weatherVN") == 0) {
                 char wbuf[256];
                 if (read_kv_cache("WEATHER", wbuf, sizeof(wbuf)) == 0)
-                    display_text_for_duration(&gpio, wbuf, seconds, base_status, auto_icons, opt, rgb_mode, &tele);
+                    display_text_for_duration(&gpio, wbuf, seconds, base_status, auto_icons, opt, rgb_mode, &tele, &pctx);
             } else if (strcmp(opt, "temp") == 0) {
                 char tstr[256];
                 build_temp_string(temp_flag, tstr, sizeof(tstr));
                 if (tstr[0] != '\0')
-                    display_text_for_duration(&gpio, tstr, seconds, base_status, auto_icons, opt, rgb_mode, &tele);
+                    display_text_for_duration(&gpio, tstr, seconds, base_status, auto_icons, opt, rgb_mode, &tele, &pctx);
             } else if (strcmp(opt, "string") == 0) {
                 if (custom_val && *custom_val)
-                    display_text_for_duration(&gpio, custom_val, seconds, base_status, auto_icons, opt, rgb_mode, &tele);
+                    display_text_for_duration(&gpio, custom_val, seconds, base_status, auto_icons, opt, rgb_mode, &tele, &pctx);
             } else if (strcmp(opt, "getByUrl") == 0) {
                 char ubuf[512];
                 if (read_kv_cache("URLTEXT", ubuf, sizeof(ubuf)) == 0)
-                    display_text_for_duration(&gpio, ubuf, seconds, base_status, auto_icons, opt, rgb_mode, &tele);
+                    display_text_for_duration(&gpio, ubuf, seconds, base_status, auto_icons, opt, rgb_mode, &tele, &pctx);
             }
         }
 

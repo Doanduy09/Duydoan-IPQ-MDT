@@ -30,9 +30,7 @@ else
 	if pidof athena-led >/dev/null 2>&1; then
 		killall -USR1 athena-led 2>/dev/null || true
 		logger -t athena-led "Screen button short-press: Cycled LED brightness mode"
-	else
-		uci -q set athena_led.config.enable='1'
-		uci -q commit athena_led
+	elif [ "$(uci -q get athena_led.config.enable || echo 1)" = "1" ]; then
 		/etc/init.d/athena_led restart >/dev/null 2>&1 &
 	fi
 fi
