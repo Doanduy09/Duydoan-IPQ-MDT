@@ -25,7 +25,7 @@ SKIP_NAMES = {"release_notes.md", "release-fallback.json"}
 FALLBACK_META_NAME = "release-fallback.json"
 FALLBACK_KEYS = ("GH_REPO", "RELEASE_TAG", "RELEASE_TITLE", "RELEASE_SOURCE_SHA", "RELEASE_BRANCH", "RELEASE_PASSWALL", "EXPECTED_BUILD_TARGET", "REQUIRED_DEVICE_PROFILE", "EXPECTED_MODEM_VERSION")
 SOURCE_SHA_RE = re.compile(r"[0-9a-f]{40}")
-TARGET_TAIL_RE = re.compile(r"((?:qualcommax-ipq60xx|qualcommax-ipq807x|mediatek-filogic).*)$")
+TARGET_TAIL_RE = re.compile(r"((?:qualcommax-ipq60xx|qualcommax-ipq807x|mediatek-filogic|x86-64|rockchip-armv8).*)$")
 
 
 def compute_doanduy_prefix(tag: str, has_pw: bool) -> str:
