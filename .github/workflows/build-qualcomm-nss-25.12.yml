@@ -543,6 +543,7 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.RELEASE_TOKEN || secrets.GITHUB_TOKEN }}
           GH_REPO: ${{ github.repository }}
+          RELEASE_BRANCH: qualcomm-nss-25.12
           RELEASE_TAG: ${{ matrix.tag_prefix }}-${{ env.BUILD_DATE }}-r${{ github.run_id }}-a${{ github.run_attempt }}
           RELEASE_PASSWALL: ${{ matrix.passwall }}
           RELEASE_TITLE: "[qualcomm-nss-25.12] ${{ matrix.release_title }} (${{ env.BUILD_DATE }})"
@@ -554,6 +555,7 @@ jobs:
         if: steps.publish.outcome == 'failure'
         env:
           GH_REPO: ${{ github.repository }}
+          RELEASE_BRANCH: qualcomm-nss-25.12
           RELEASE_TAG: ${{ matrix.tag_prefix }}-${{ env.BUILD_DATE }}-r${{ github.run_id }}-a${{ github.run_attempt }}
           RELEASE_PASSWALL: ${{ matrix.passwall }}
           RELEASE_TITLE: "[qualcomm-nss-25.12] ${{ matrix.release_title }} (${{ env.BUILD_DATE }})"
