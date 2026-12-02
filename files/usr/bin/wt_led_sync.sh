@@ -26,6 +26,7 @@ update_leds() {
     done
 
     local rf_json="/tmp/duydoan5g_signal_cache_json"
+    [ -f "$rf_json" ] || ubus -t 8 call modem_ctrl cell_info >/dev/null 2>&1 || true
     [ -f "$rf_json" ] || rf_json="/tmp/rf_signal_stats.json"
     local has_5g=0
     local has_4g=0

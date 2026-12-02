@@ -140,4 +140,57 @@ if [ -f /etc/init.d/irqbalance ]; then
     /etc/init.d/irqbalance stop 2>/dev/null
 fi
 
+# 8. Auto-scan, open/format (when raw) & mount large internal flash/eMMC partitions (>= 4 GiB, e.g. JDC AX6600 mmcblk0p27)
+uci -q set fstab.@global[0].anon_mount='1'
+uci -q set fstab.@global[0].auto_mount='1'
+uci -q commit fstab 2>/dev/null || true
+
+for blk in /sys/class/block/mmcblk*p* /sys/class/block/nvme*p*; do
+    [ -d "$blk" ] || continue
+    part="${blk##*/}"
+    dev="/dev/$part"
+    [ -b "$dev" ] || continue
+
+    # >= 4 GiB (8388608 sectors * 512 bytes)
+    sectors=$(cat "$blk/size" 2>/dev/null || echo 0)
+    case "$sectors" in ''|*[!0-9]*) continue ;; esac
+    [ "$sectors" -ge 8388608 ] || continue
+
+    # Never touch bootloader/firmware/rootfs/reserved partitions
+    pname=$(sed -n 's/^PARTNAME=//p' "$blk/uevent" 2>/dev/null)
+    case "$pname" in
+        0:*|rootfs*|*boot*|kernel*|art*|cdt*|log|swap|plugin|recovery*|misc*|persist*) continue ;;
+    esac
+    grep -qE "^${dev}[[:space:]]+(/|/rom|/overlay|/boot)[[:space:]]" /proc/mounts 2>/dev/null && continue
+    losetup -a 2>/dev/null | grep -q "/${part})" && continue
+
+    binfo=$(block info "$dev" 2>/dev/null || true)
+    fstype=$(printf '%s' "$binfo" | sed -n 's/.*TYPE="\([^"]*\)".*/\1/p')
+    if [ -z "$fstype" ] && command -v mkfs.ext4 >/dev/null 2>&1; then
+        mkfs.ext4 -F -q -L DoanDuyStorage "$dev" >/dev/null 2>&1 || continue
+        binfo=$(block info "$dev" 2>/dev/null || true)
+        fstype=$(printf '%s' "$binfo" | sed -n 's/.*TYPE="\([^"]*\)".*/\1/p')
+    elif [ "$fstype" = "ext4" ] && command -v resize2fs >/dev/null 2>&1; then
+        if ! grep -q "^${dev}[[:space:]]" /proc/mounts 2>/dev/null; then
+            command -v e2fsck >/dev/null 2>&1 && e2fsck -fy "$dev" >/dev/null 2>&1 || true
+        fi
+        resize2fs "$dev" >/dev/null 2>&1 || true
+    fi
+
+    [ -n "$fstype" ] || continue
+    mkdir -p "/mnt/$part"
+    if ! grep -q "^${dev}[[:space:]]" /proc/mounts 2>/dev/null; then
+        mount "$dev" "/mnt/$part" >/dev/null 2>&1 || true
+    fi
+    uuid=$(printf '%s' "$binfo" | sed -n 's/.*UUID="\([^"]*\)".*/\1/p')
+    if [ -n "$uuid" ] && ! uci -q show fstab | grep -q "uuid='$uuid'"; then
+        sec=$(uci add fstab mount)
+        uci -q set "fstab.${sec}.uuid=$uuid"
+        uci -q set "fstab.${sec}.target=/mnt/$part"
+        uci -q set "fstab.${sec}.enabled=1"
+        uci -q commit fstab 2>/dev/null || true
+    fi
+done
+command -v block >/dev/null 2>&1 && block mount >/dev/null 2>&1 || true
+
 exit 0
