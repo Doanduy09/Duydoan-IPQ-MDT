@@ -146,6 +146,8 @@ jobs:
               "Duydoan-Master-Passwall-Qualcomm-IPQ807x-All-",
               "Duydoan-Master-x86-64-",
               "Duydoan-Master-Passwall-x86-64-",
+              "Duydoan-Master-Rockchip-ARMv8-All-",
+              "Duydoan-Master-Passwall-Rockchip-ARMv8-All-",
               "Duydoan-6.12-FullNSS-IPQ60xx-",
               "Duydoan-6.12-FullNSS-IPQ60xx-Passwall-",
               "Duydoan-6.12-FullNSS-IPQ807x-",
@@ -229,6 +231,7 @@ jobs:
               "wrt612-filogic-wed-25.12-mediatek-filogic-mt7981-",
               "wrt612-filogic-wed-25.12-mediatek-filogic-mt7986-",
               "wrt-x86-64-x86-64-",
+              "wrt-rockchip-rockchip-armv8-",
           ]
           # Longest-first prevents wrt-master-* or wrt612-filogic-* from colliding with passwall/mt7981/mt7986
           sorted_prefixes = sorted(active_prefixes, key=len, reverse=True)

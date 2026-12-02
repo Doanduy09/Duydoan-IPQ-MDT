@@ -38,6 +38,8 @@ jobs:
             upstream_ref: master
           - branch: x86-64
             upstream_ref: master
+          - branch: rockchip
+            upstream_ref: master
     steps:
       - name: Checkout Source Branch ${{ matrix.branch }}
         uses: actions/checkout@v5
@@ -73,6 +75,7 @@ jobs:
             "qualcomm_ipq60xx_all.config"
             "qualcomm_ipq807x_all.config"
             "x86_64.config"
+            "rockchip_armv8_all.config"
             "feeds.conf.default"
             "include/feeds.mk"
             "scripts/ci-prepare.sh"
