@@ -23,13 +23,23 @@ city_coords() {
 }
 
 calc_wan_data_total() {
-	local total_b=0 iface rx tx mb gb_i gb_d
-	for iface in /sys/class/net/wwan* /sys/class/net/rmnet* /sys/class/net/usb* /sys/class/net/ccmni* /sys/class/net/mhi* /sys/class/net/eth1 /sys/class/net/wan; do
-		[ -f "$iface/statistics/rx_bytes" ] || continue
-		rx=$(cat "$iface/statistics/rx_bytes" 2>/dev/null || echo 0)
-		tx=$(cat "$iface/statistics/tx_bytes" 2>/dev/null || echo 0)
-		total_b=$((total_b + rx + tx))
-	done
+	local total_b=0 def_if iface rx tx mb gb_i gb_d
+	def_if=$(awk 'NR>1 && $2=="00000000" && $4 ~ /[13579bdfBDF]$/ {m=$7+0; if(!found || m<best){best=m; iface=$1; found=1}} END{if(found) print iface}' /proc/net/route 2>/dev/null || true)
+	if [ -n "$def_if" ] && [ -f "/sys/class/net/${def_if}/statistics/rx_bytes" ]; then
+		rx=$(cat "/sys/class/net/${def_if}/statistics/rx_bytes" 2>/dev/null || echo 0)
+		tx=$(cat "/sys/class/net/${def_if}/statistics/tx_bytes" 2>/dev/null || echo 0)
+		total_b=$((rx + tx))
+	else
+		for iface in /sys/class/net/wwan* /sys/class/net/rmnet* /sys/class/net/ccmni* /sys/class/net/mhi* /sys/class/net/usb* /sys/class/net/eth1 /sys/class/net/wan; do
+			[ -f "$iface/statistics/rx_bytes" ] || continue
+			rx=$(cat "$iface/statistics/rx_bytes" 2>/dev/null || echo 0)
+			tx=$(cat "$iface/statistics/tx_bytes" 2>/dev/null || echo 0)
+			if [ $((rx + tx)) -gt 0 ]; then
+				total_b=$((rx + tx))
+				break
+			fi
+		done
+	fi
 	mb=$((total_b / 1048576))
 	if [ "$mb" -ge 1024 ]; then
 		gb_i=$((mb / 1024))
@@ -41,7 +51,7 @@ calc_wan_data_total() {
 }
 
 collect_modem_5g() {
-	local data_str carrier="" rsrp="" model=""
+	local data_str carrier="" rsrp="" rat="" band="" model=""
 	data_str=$(calc_wan_data_total)
 
 	# Read non-intrusively from existing DoanDuy 5G caches (ZERO AT port contention)
@@ -51,16 +61,24 @@ collect_modem_5g() {
 	fi
 	if [ -f /tmp/duydoan5g_signal_cache_json ]; then
 		carrier=$(jsonfilter -i /tmp/duydoan5g_signal_cache_json -e '@.operator' 2>/dev/null | tr -cd 'A-Za-z0-9 ')
+		rat=$(jsonfilter -i /tmp/duydoan5g_signal_cache_json -e '@.rat' 2>/dev/null | tr -cd 'A-Za-z0-9 ')
+		band=$(jsonfilter -i /tmp/duydoan5g_signal_cache_json -e '@.band' 2>/dev/null | sed 's/ //g' | tr -cd 'A-Za-z0-9+')
 		rsrp=$(jsonfilter -i /tmp/duydoan5g_signal_cache_json -e '@.rsrp' 2>/dev/null | tr -cd '0-9-')
 	fi
+	[ -z "$carrier" ] && [ -s /tmp/master_carrier_name ] && carrier=$(cat /tmp/master_carrier_name 2>/dev/null | tr -cd 'A-Za-z0-9 ')
+	[ -z "$carrier" ] && [ -s /tmp/carrier_name ] && carrier=$(cat /tmp/carrier_name 2>/dev/null | tr -cd 'A-Za-z0-9 ')
 	if [ -z "$rsrp" ] && [ -f /tmp/rf_signal_stats.json ]; then
 		rsrp=$(jsonfilter -i /tmp/rf_signal_stats.json -e '@.rsrp' 2>/dev/null | tr -cd '0-9-')
 	fi
 
+	local label="${carrier:-${rat%% *}}"
+	[ -z "$label" ] && label="5G"
+	[ -n "$band" ] && label="${label} ${band}"
+
 	if [ -n "$rsrp" ]; then
-		echo "${carrier:-5G} ${rsrp}DB | ${data_str}"
+		echo "${label} ${rsrp}DB | ${data_str}"
 	elif [ -n "$model" ]; then
-		echo "5G | DATA ${data_str}"
+		echo "${label} | DATA ${data_str}"
 	else
 		echo "DATA ${data_str}"
 	fi
@@ -72,7 +90,7 @@ collect_weather_vn() {
 	lat="${coords%% *}"
 	lon="${coords#* }"
 
-	raw=$(timeout 4 wget -qO- "https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&current=temperature_2m,uv_index&hourly=precipitation_probability&forecast_days=1&timezone=Asia%2FHo_Chi_Minh" 2>/dev/null || true)
+	raw=$(timeout 4 wget -4 -qO- "https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&current=temperature_2m,uv_index&hourly=precipitation_probability&forecast_days=1&timezone=Asia%2FHo_Chi_Minh" 2>/dev/null || true)
 	[ -n "$raw" ] || return 1
 
 	temp=$(printf '%s' "$raw" | jsonfilter -e '@.current.temperature_2m' 2>/dev/null | awk '{printf "%.0f", $1}')

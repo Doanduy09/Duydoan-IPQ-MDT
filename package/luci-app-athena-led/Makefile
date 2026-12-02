@@ -2,8 +2,8 @@
 include $(TOPDIR)/rules.mk
 
 PKG_NAME:=luci-app-athena-led
-PKG_VERSION:=2.0.0
-PKG_RELEASE:=20261127
+PKG_VERSION:=2.1.0
+PKG_RELEASE:=20261202
 
 LUCI_TITLE:=Quản Trị Màn Hình LED & Đèn RGB JDCloud Athena (RE-CS-02)
 LUCI_DEPENDS:=+luci-base +athena-led @aarch64
