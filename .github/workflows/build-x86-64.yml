@@ -5,15 +5,10 @@ run-name: "[x86-64] Build x86_64 (SNAPSHOT K6.18 | PassWall=${{ inputs.passwall 
 on:
   push:
     branches:
-      - x86-64
-    paths-ignore:
-      - '**.md'
-      - 'docs/**'
-      - '.github/ISSUE_TEMPLATE/**'
-      - '.github/workflows/Auto-Clean.yml'
-      - '.github/workflows/sync-immortalwrt.yml'
-      - '.github/workflows/build-*.yml'
-      - '!.github/workflows/build-x86-64.yml'
+      - master
+    paths:
+      - 'x86_64.config'
+      - '.github/workflows/build-x86-64.yml'
   schedule:
     # 00:23 AM ICT hàng ngày (17:23 UTC) — ImmortalWrt Master K6.18 x86_64
     - cron: '23 17 * * *'
@@ -69,7 +64,7 @@ jobs:
       - name: Resolve firmware source commit
         id: source
         env:
-          SOURCE_BRANCH: x86-64
+          SOURCE_BRANCH: master
           EVENT_REF: ${{ github.ref }}
           EVENT_SHA: ${{ github.sha }}
         run: |
@@ -99,7 +94,7 @@ jobs:
               tag_prefix = "Duydoan-Master-Passwall-x86-64" if pw else "Duydoan-Master-x86-64"
               include.append({
                   "id": "x86-64",
-                  "ref": "x86-64",
+                  "ref": "master",
                   "config": "x86_64.config",
                   "target_dir": "bin/targets/x86/64",
                   "passwall": pw,
@@ -154,7 +149,7 @@ jobs:
 
       - name: Record checked-out source commit
         env:
-          SOURCE_BRANCH: x86-64
+          SOURCE_BRANCH: master
         run: |
           sha=$(git rev-parse HEAD)
           git update-ref "refs/remotes/origin/$SOURCE_BRANCH" "$sha"

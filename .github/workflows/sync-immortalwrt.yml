@@ -36,8 +36,6 @@ jobs:
             upstream_ref: master
           - branch: master-passwall
             upstream_ref: master
-          - branch: x86-64
-            upstream_ref: master
           - branch: rockchip
             upstream_ref: master
     steps:
