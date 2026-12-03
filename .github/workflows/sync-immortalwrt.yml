@@ -149,5 +149,4 @@ jobs:
           gh workflow run "build-qualcomm-nss-25.12.yml" --repo "${{ github.repository }}" -r qualcomm-nss-25.12 || true
           gh workflow run "build-filogic-wed-25.12.yml" --repo "${{ github.repository }}" -r filogic-wed-25.12 || true
           gh workflow run "build-rockchip.yml" --repo "${{ github.repository }}" -r rockchip || true
-          gh workflow run "build-x86-64.yml" --repo "${{ github.repository }}" -r master || true
 # [/VERIFIED-GOLDEN]

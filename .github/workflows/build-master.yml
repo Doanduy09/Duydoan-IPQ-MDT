@@ -17,6 +17,7 @@ on:
         options:
           - all
           - mediatek-filogic
+          - x86-64
       modem_revision:
         description: 'Commit modem để build thử (40 ký tự, yêu cầu release=false)'
         required: false
@@ -94,6 +95,17 @@ jobs:
                   "tag_prefix": f"{prefix}-MediaTek-Filogic-All",
                   "release_title": f"[master] Duydoan-SNAPSHOT-K6.18 MediaTek Filogic [mt76 + PPE HNAT/WED]{badge} Unified All-Devices Release",
                   "copy_itb_to_bin": True
+              },
+              {
+                  "ref": branch_ref,
+                  "id": "x86-64",
+                  "title": f"x86/64 Soft-Router & VM (K6.18 | UEFI+BIOS | Intel/Realtek/VirtIO/NVMe){badge}",
+                  "job_title": f"[master] x86/64 (K6.18){badge}",
+                  "config": "x86_64.config",
+                  "target_dir": "bin/targets/x86/64",
+                  "tag_prefix": f"{prefix}-x86-64",
+                  "release_title": f"[master] Duydoan-SNAPSHOT-K6.18 x86/64 [UEFI+BIOS]{badge} Release",
+                  "copy_itb_to_bin": False
               }
           ]
 
@@ -103,7 +115,7 @@ jobs:
               selected = [t for t in items if t["id"] == target]
 
           if not selected:
-              raise SystemExit(f"Target {target!r} is unavailable on {branch_ref}; choose all or mediatek-filogic")
+              raise SystemExit(f"Target {target!r} is unavailable on {branch_ref}; choose all, mediatek-filogic, or x86-64")
 
           print(json.dumps({"include": selected}))
           PYEOF
@@ -279,6 +291,11 @@ jobs:
             echo "CONFIG_PACKAGE_bridger=y" >> .config
             echo "CONFIG_PACKAGE_luci-app-turboacc=y" >> .config
             echo "CONFIG_PACKAGE_luci-i18n-turboacc-vi=y" >> .config
+          elif [ "${{ matrix.id }}" = "x86-64" ]; then
+            sed -i '/CONFIG_PACKAGE_athena-led/d; /CONFIG_PACKAGE_luci-app-athena-led/d' .config
+            echo "# CONFIG_PACKAGE_athena-led is not set" >> .config
+            echo "# CONFIG_PACKAGE_luci-app-athena-led is not set" >> .config
+            echo "# CONFIG_TARGET_ROOTFS_INITRAMFS is not set" >> .config
           fi
 
           echo ">> [NO-PASSWALL] Nhánh master giữ bản thuần sạch (Không PassWall)..."
@@ -585,7 +602,7 @@ jobs:
       - name: Prune Superseded Caches for master
         run: |
           set -euo pipefail
-          for tid in qualcomm-ipq60xx qualcomm-ipq807x mediatek-filogic; do
+          for tid in qualcomm-ipq60xx qualcomm-ipq807x mediatek-filogic x86-64; do
             prefix="wrt-master-${tid}-"
             kept=0
             while IFS=$'\t' read -r cid ckey; do
