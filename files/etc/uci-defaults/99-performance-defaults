@@ -44,17 +44,19 @@ elif grep -qiE "ipq807|ipq60|qualcomm" /proc/cpuinfo /sys/firmware/devicetree/ba
 else
     uci -q set network.globals.packet_steering='1'
     uci -q set firewall.@defaults[0].flow_offloading='1'
+    uci -q set firewall.@defaults[0].flow_offloading_hw='0'
 fi
 uci -q commit network
 
 # DuyDoan 5G Cellular WAN Firewall Integration (lookup wan zone by name, idempotent)
 wan_zone=$(uci show firewall 2>/dev/null | sed -n "s/^firewall\.\([^.=]*\)\.name='wan'$/\1/p" | head -n 1)
-[ -n "$wan_zone" ] || wan_zone="@zone[1]"
-for iface in duydoan_5g duydoan_5g_6; do
-    uci -q del_list "firewall.${wan_zone}.network=$iface"
-    uci -q add_list "firewall.${wan_zone}.network=$iface"
-done
-uci -q commit firewall
+if [ -n "$wan_zone" ]; then
+    for iface in duydoan_5g duydoan_5g_6; do
+        uci -q del_list "firewall.${wan_zone}.network=$iface"
+        uci -q add_list "firewall.${wan_zone}.network=$iface"
+    done
+    uci -q commit firewall
+fi
 if [ -r /sys/block/zram0/comp_algorithm ]; then
     zalgo=""
     if { [ "$(uname -m 2>/dev/null)" = "x86_64" ] || grep -qi rockchip /proc/device-tree/compatible /sys/firmware/devicetree/base/compatible 2>/dev/null; } && grep -qw zstd /sys/block/zram0/comp_algorithm 2>/dev/null; then

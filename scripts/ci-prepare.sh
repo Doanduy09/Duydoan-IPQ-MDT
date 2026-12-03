@@ -7,7 +7,7 @@ echo "=========================================================="
 echo ">> [1/4] Embedding DoanDuy Modem Suite & atinout..."
 echo "=========================================================="
 # 1. Embed DoanDuy Modem, Auto-Mesh & SmartHome Suite directly into package/
-modem_sha="${DOANDUY_MODEM_REVISION:-f60837b280ed00e4eeca85a025d1c908fb4d95b2}"
+modem_sha="${DOANDUY_MODEM_REVISION:-697cfb1ea754dd99b9fb69065dae4c537acd85ff}"
 if [[ ! "$modem_sha" =~ ^[0-9a-f]{40}$ ]]; then
     echo "::error::DoanDuy modem revision must be a full lowercase Git SHA" >&2
     exit 1
@@ -444,9 +444,7 @@ for d in files/etc files/usr package/base-files/files/etc/uci-defaults package/b
     case "$sf" in *.enc|*.json|*.conf|*.lua|*.js|*.css|*.htm*|*.dat|*.svg|*.png) continue ;; esac
     if head -n 1 "$sf" | grep -qE '^#!/(usr/)?bin/(ba)?sh'; then
       sh -n "$sf"
-    elif echo "$sf" | grep -qE '/(uci-defaults|init\.d|hotplug\.d)/|platform\.sh
-# [/VERIFIED-GOLDEN]
-; then
+    elif echo "$sf" | grep -qE '/(uci-defaults|init\.d|hotplug\.d)/|platform\.sh$'; then
       sh -n "$sf"
     fi
   done << EOF_SF
