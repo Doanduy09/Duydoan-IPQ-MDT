@@ -5,14 +5,16 @@ START=94
 USE_PROCD=1
 
 start_service() {
-    if [ -f /etc/sysctl.d/99-zz-doanduy-opt.conf ]; then
+    # Single Source of Truth: delegate sysctl + IRQ/RPS + ZRAM tuning to device_opt.sh apply_boot when installed
+    if [ -x /usr/bin/device_opt.sh ]; then
+        /usr/bin/device_opt.sh apply_boot >/dev/null 2>&1 || true
+    elif [ -f /etc/sysctl.d/99-zz-doanduy-opt.conf ]; then
         sysctl -p /etc/sysctl.d/99-zz-doanduy-opt.conf >/dev/null 2>&1
     elif [ -f /etc/sysctl.d/99-doanduy-opt.conf ]; then
         sysctl -p /etc/sysctl.d/99-doanduy-opt.conf >/dev/null 2>&1
     else
         [ -f /etc/sysctl.d/99-performance.conf ] && sysctl -p /etc/sysctl.d/99-performance.conf >/dev/null 2>&1
 
-        # RAM-adaptive conntrack & socket buffers fallback when 99-zz-doanduy-opt.conf is not yet generated
         local ram_kb
         ram_kb=$(awk '/MemTotal/ {print $2}' /proc/meminfo 2>/dev/null || echo 524288)
         if [ "${ram_kb:-0}" -le 280000 ]; then
@@ -36,8 +38,8 @@ start_service() {
         fi
     fi
 
-    # Dynamic multi-core RPS & IRQ affinity (avoid IPI storms on 2-core MT7981 WED, target BIG cores on big.LITTLE & single-queue NICs)
-    if [ ! -x /etc/init.d/qca-nss-ecm ] && [ ! -x /etc/init.d/mtk_smp ] && [ ! -x /etc/init.d/mtk-smp ]; then
+    # Fallback RPS/IRQ path ONLY when device_opt.sh is absent
+    if [ ! -x /usr/bin/device_opt.sh ] && [ ! -x /etc/init.d/qca-nss-ecm ] && [ ! -x /etc/init.d/mtk_smp ] && [ ! -x /etc/init.d/mtk-smp ]; then
         local nprocs ifpath ifn q irq_line irq_id
         nprocs=$(grep -c '^processor' /proc/cpuinfo 2>/dev/null || echo 1)
         [ "$nprocs" -lt 1 ] 2>/dev/null && nprocs=1
@@ -127,7 +129,12 @@ start_service() {
                  wwan0 mhi_hwip0 rmnet_mhi0 rmnet_mhi0.1; do
         [ -d "/sys/class/net/$iface" ] && ip link set "$iface" txqueuelen 2048 2>/dev/null
     done
-    [ -f /etc/hotplug.d/iface/98-doanduy-wwan-rps ] && ifstatus duydoan_5g 2>/dev/null | grep -q '"up": true' && \
-        ACTION=ifup INTERFACE=duydoan_5g sh /etc/hotplug.d/iface/98-doanduy-wwan-rps >/dev/null 2>&1 || true
+    if [ -f /etc/hotplug.d/iface/98-doanduy-wwan-rps ]; then
+        for wifc in $(uci -q show network 2>/dev/null | sed -n "s/^network\.\([^.=]*\)\.proto='duydoan5g'$/\1/p"); do
+            if ifstatus "$wifc" 2>/dev/null | grep -q '"up": true'; then
+                ACTION=ifup INTERFACE="$wifc" sh /etc/hotplug.d/iface/98-doanduy-wwan-rps >/dev/null 2>&1 || true
+            fi
+        done
+    fi
 }
 # [/VERIFIED-GOLDEN]

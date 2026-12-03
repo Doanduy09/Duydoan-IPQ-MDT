@@ -34,29 +34,33 @@ if [ ! -f /etc/uci-defaults/99-performance-defaults ]; then
 fi
 # [/VERIFIED-GOLDEN]
 
-# 4. Wi-Fi Max Safe Power (unset fixed txpower on mac80211 for per-channel max; 100% on mt_wifi), Beamforming & Silence log flood
-for rad in $(uci -q show wireless | sed -n 's/^wireless\.\([^.=]*\)=wifi-device$/\1/p'); do
-    uci -q set "wireless.${rad}.disabled=0"
-    uci -q set "wireless.${rad}.country=US"
-    _wtype="$(uci -q get "wireless.${rad}.type" 2>/dev/null)"
-    if [ "$_wtype" = "mtwifi" ]; then
-        uci -q set "wireless.${rad}.txpower=100"
-        uci -q set "wireless.${rad}.whnat=1"
-        uci -q set "wireless.${rad}.noscan=1"
-    else
-        uci -q delete "wireless.${rad}.txpower"
-    fi
-    uci -q set "wireless.${rad}.he_su_beamformer=1"
-    uci -q set "wireless.${rad}.he_su_beamformee=1"
-    uci -q set "wireless.${rad}.he_mu_beamformer=1"
-    uci -q set "wireless.${rad}.mu_beamformer=1"
-    uci -q set "wireless.${rad}.log_level=3"
-    uci -q set "wireless.${rad}.log_80211=0"
-done
-for ifc in $(uci -q show wireless | sed -n 's/^wireless\.\([^.=]*\)=wifi-iface$/\1/p'); do
-    uci -q set "wireless.${ifc}.disabled=0"
-done
-uci commit wireless 2>/dev/null
+# 4. Wi-Fi Max Safe Power (first-boot only: NEVER overwrite user radio disable / country / txpower on sysupgrade keep settings)
+if [ "$(uci -q get system.@system[0].doanduy_wifi_init 2>/dev/null)" != "1" ]; then
+    for rad in $(uci -q show wireless | sed -n 's/^wireless\.\([^.=]*\)=wifi-device$/\1/p'); do
+        uci -q set "wireless.${rad}.disabled=0"
+        uci -q set "wireless.${rad}.country=US"
+        _wtype="$(uci -q get "wireless.${rad}.type" 2>/dev/null)"
+        if [ "$_wtype" = "mtwifi" ]; then
+            uci -q set "wireless.${rad}.txpower=100"
+            uci -q set "wireless.${rad}.whnat=1"
+            uci -q set "wireless.${rad}.noscan=1"
+        else
+            uci -q delete "wireless.${rad}.txpower"
+        fi
+        uci -q set "wireless.${rad}.he_su_beamformer=1"
+        uci -q set "wireless.${rad}.he_su_beamformee=1"
+        uci -q set "wireless.${rad}.he_mu_beamformer=1"
+        uci -q set "wireless.${rad}.mu_beamformer=1"
+        uci -q set "wireless.${rad}.log_level=3"
+        uci -q set "wireless.${rad}.log_80211=0"
+    done
+    for ifc in $(uci -q show wireless | sed -n 's/^wireless\.\([^.=]*\)=wifi-iface$/\1/p'); do
+        uci -q set "wireless.${ifc}.disabled=0"
+    done
+    uci commit wireless 2>/dev/null
+    uci -q set system.@system[0].doanduy_wifi_init='1'
+    uci commit system 2>/dev/null
+fi
 
 # 5. Set WWAN0 delay 5s for stable MBIM initialization
 if uci -q get network.wwan0 >/dev/null 2>&1; then
@@ -165,15 +169,24 @@ for blk in /sys/class/block/mmcblk*p* /sys/class/block/nvme*p*; do
     grep -qE "^${dev}[[:space:]]+(/|/rom|/overlay|/boot)[[:space:]]" /proc/mounts 2>/dev/null && continue
     losetup -a 2>/dev/null | grep -qE "(^|[[:space:]]|/)${part}([[:space:])]|$)" && continue
 
-    binfo=$(block info "$dev" 2>/dev/null || true)
+    command -v block >/dev/null 2>&1 || continue
+    binfo=$(block info "$dev" 2>/dev/null) || { logger -t custom-init "Skip $dev: block info failed"; continue; }
     fstype=$(printf '%s' "$binfo" | sed -n 's/.*TYPE="\([^"]*\)".*/\1/p')
     if [ -z "$fstype" ] && command -v mkfs.ext4 >/dev/null 2>&1; then
-        mkfs.ext4 -F -q -L DoanDuyStorage "$dev" >/dev/null 2>&1 || continue
-        binfo=$(block info "$dev" 2>/dev/null || true)
-        fstype=$(printf '%s' "$binfo" | sed -n 's/.*TYPE="\([^"]*\)".*/\1/p')
+        rm -f /tmp/.emmc_probe
+        if dd if="$dev" bs=4096 count=16 of=/tmp/.emmc_probe 2>/dev/null && [ -s /tmp/.emmc_probe ] && [ -z "$(tr -d '\0' < /tmp/.emmc_probe 2>/dev/null)" ]; then
+            rm -f /tmp/.emmc_probe
+            mkfs.ext4 -F -q -L DoanDuyStorage "$dev" >/dev/null 2>&1 || continue
+            binfo=$(block info "$dev" 2>/dev/null || true)
+            fstype=$(printf '%s' "$binfo" | sed -n 's/.*TYPE="\([^"]*\)".*/\1/p')
+        else
+            rm -f /tmp/.emmc_probe
+            logger -t custom-init "Skip auto-format $dev: non-zero data or read error"
+            continue
+        fi
     elif [ "$fstype" = "ext4" ] && command -v resize2fs >/dev/null 2>&1; then
         if ! grep -q "^${dev}[[:space:]]" /proc/mounts 2>/dev/null; then
-            command -v e2fsck >/dev/null 2>&1 && e2fsck -fy "$dev" >/dev/null 2>&1 || true
+            command -v e2fsck >/dev/null 2>&1 && e2fsck -p "$dev" >/dev/null 2>&1 || true
         fi
         resize2fs "$dev" >/dev/null 2>&1 || true
     fi
