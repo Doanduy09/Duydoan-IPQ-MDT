@@ -292,7 +292,8 @@ jobs:
                   if r.get("status") in ("in_progress", "queued"):
                       active_ids.add(int(r["databaseId"]))
           except Exception as e:
-              print(f"Active run lookup warning: {e}")
+              print(f"Active run lookup warning (aborting artifact purge for safety): {e}")
+              raise SystemExit(0)
 
           try:
               raw = subprocess.check_output(
