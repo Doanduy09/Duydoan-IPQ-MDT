@@ -12,7 +12,12 @@ if grep -qiE "mediatek|mt798" /proc/cpuinfo /sys/firmware/devicetree/base/compat
         uci -q set firewall.@defaults[0].flow_offloading_hw='0'
         [ -x /etc/init.d/bridger ] && /etc/init.d/bridger disable >/dev/null 2>&1
     else
-        uci -q set network.globals.packet_steering='1'
+        nprocs=$(grep -c '^processor' /proc/cpuinfo 2>/dev/null || echo 2)
+        if [ "${nprocs:-2}" -le 2 ]; then
+            uci -q set network.globals.packet_steering='0'
+        else
+            uci -q set network.globals.packet_steering='1'
+        fi
         uci -q set firewall.@defaults[0].flow_offloading='1'
         uci -q set firewall.@defaults[0].flow_offloading_hw='1'
         [ -x /etc/init.d/bridger ] && /etc/init.d/bridger enable >/dev/null 2>&1
@@ -51,5 +56,14 @@ for iface in duydoan_5g duydoan_5g_6; do
     uci -q add_list firewall.@zone[1].network="$iface"
 done
 uci -q commit firewall
+if [ -r /sys/block/zram0/comp_algorithm ]; then
+    zalgo=""
+    if { [ "$(uname -m 2>/dev/null)" = "x86_64" ] || grep -qi rockchip /proc/device-tree/compatible /sys/firmware/devicetree/base/compatible 2>/dev/null; } && grep -qw zstd /sys/block/zram0/comp_algorithm 2>/dev/null; then
+        zalgo="zstd"
+    elif grep -qw lzo-rle /sys/block/zram0/comp_algorithm 2>/dev/null; then
+        zalgo="lzo-rle"
+    fi
+    [ -n "$zalgo" ] && { uci -q set "system.@system[0].zram_comp_algo=$zalgo"; uci -q commit system; }
+fi
 exit 0
 # [/VERIFIED-GOLDEN]
