@@ -7,7 +7,7 @@ echo "=========================================================="
 echo ">> [1/4] Embedding DoanDuy Modem Suite & atinout..."
 echo "=========================================================="
 # 1. Embed DoanDuy Modem, Auto-Mesh & SmartHome Suite directly into package/
-modem_sha="${DOANDUY_MODEM_REVISION:-b437a86d8a4e507dd76da72cffefea4ae69a474e}"
+modem_sha="${DOANDUY_MODEM_REVISION:-b10a40c22efa1a2190859263c3b264ddd04c3d67}"
 if [[ ! "$modem_sha" =~ ^[0-9a-f]{40}$ ]]; then
     echo "::error::DoanDuy modem revision must be a full lowercase Git SHA" >&2
     exit 1
@@ -430,22 +430,28 @@ for f in \
 done
 
 echo "=========================================================="
-echo ">> [4/4] Pre-flight Shell Syntax Gate (Fail-Fast)..."
+echo ">> [4/4] Pre-flight Shell Syntax Gate (Fail-Fast Recursive)..."
 echo "=========================================================="
-for d in files/etc/init.d files/etc/uci-defaults files/usr/bin files/etc/hotplug.d \
-         package/base-files/files/etc/uci-defaults package/base-files/files/usr/bin \
-         target/linux/mediatek/filogic/base-files/lib/upgrade; do
+for xd in files/etc/init.d files/etc/uci-defaults files/usr/bin files/etc/hotplug.d \
+          package/base-files/files/etc/uci-defaults package/base-files/files/usr/bin; do
+  [ -d "$xd" ] && find "$xd" -type f -exec chmod +x {} + 2>/dev/null || true
+done
+for d in files/etc files/usr package/base-files/files/etc/uci-defaults package/base-files/files/usr/bin \
+         package/luci-app-doanduy-modem/root target/linux/mediatek/filogic/base-files/lib/upgrade; do
   [ -d "$d" ] || continue
-  find "$d" -type f -exec chmod +x {} + 2>/dev/null || true
-  for sf in "$d"/*; do
+  while IFS= read -r sf; do
     [ -f "$sf" ] || continue
-    case "$sf" in *.enc|*.json|*.conf) continue ;; esac
+    case "$sf" in *.enc|*.json|*.conf|*.lua|*.js|*.css|*.htm*|*.dat|*.svg|*.png) continue ;; esac
     if head -n 1 "$sf" | grep -qE '^#!/(usr/)?bin/(ba)?sh'; then
       sh -n "$sf"
-    elif [ "${d%uci-defaults}" != "$d" ] || [ "${sf%platform.sh}" != "$sf" ]; then
+    elif echo "$sf" | grep -qE '/(uci-defaults|init\.d|hotplug\.d)/|platform\.sh
+# [/VERIFIED-GOLDEN]
+; then
       sh -n "$sf"
     fi
-  done
+  done << EOF_SF
+$(find "$d" -type f | sort)
+EOF_SF
 done
-echo "   [PASS] All uci-defaults, upgrade platform.sh & custom shell scripts passed sh -n gate"
+echo "   [PASS] All uci-defaults, hotplug, embedded modem scripts & platform.sh passed recursive sh -n gate"
 # [/VERIFIED-GOLDEN]
