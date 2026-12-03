@@ -1,8 +1,5 @@
 #!/bin/sh
-# [VERIFIED-GOLDEN: part2-soc-offload-defaults | 2026-11-26 | DO NOT MODIFY UNLESS TARGETED]
-[ -x /etc/init.d/network_optimizer ] && /etc/init.d/network_optimizer enable
-[ -x /etc/init.d/network_optimizer ] && /etc/init.d/network_optimizer start
-
+# [VERIFIED-GOLDEN: part2-soc-offload-defaults | 2026-12-03 | DO NOT MODIFY UNLESS TARGETED]
 # 1. Tang toc phan cung theo kien truc (tach biet Qualcomm NSS, MediaTek mt_wifi+HNAT, va mt76 PPE/WED)
 if grep -qiE "mediatek|mt798" /proc/cpuinfo /sys/firmware/devicetree/base/compatible 2>/dev/null; then
     if [ -d /sys/module/mt_wifi ] || ls /etc/modules.d/*mt_wifi* /etc/modules.d/*hnat* >/dev/null 2>&1; then
@@ -50,10 +47,12 @@ else
 fi
 uci -q commit network
 
-# DuyDoan 5G Cellular WAN Firewall Integration (IPv4 + IPv6, idempotent)
+# DuyDoan 5G Cellular WAN Firewall Integration (lookup wan zone by name, idempotent)
+wan_zone=$(uci show firewall 2>/dev/null | sed -n "s/^firewall\.\([^.=]*\)\.name='wan'$/\1/p" | head -n 1)
+[ -n "$wan_zone" ] || wan_zone="@zone[1]"
 for iface in duydoan_5g duydoan_5g_6; do
-    uci -q del_list firewall.@zone[1].network="$iface"
-    uci -q add_list firewall.@zone[1].network="$iface"
+    uci -q del_list "firewall.${wan_zone}.network=$iface"
+    uci -q add_list "firewall.${wan_zone}.network=$iface"
 done
 uci -q commit firewall
 if [ -r /sys/block/zram0/comp_algorithm ]; then
@@ -65,5 +64,7 @@ if [ -r /sys/block/zram0/comp_algorithm ]; then
     fi
     [ -n "$zalgo" ] && { uci -q set "system.@system[0].zram_comp_algo=$zalgo"; uci -q commit system; }
 fi
+[ -x /etc/init.d/network_optimizer ] && /etc/init.d/network_optimizer enable
+[ -x /etc/init.d/network_optimizer ] && /etc/init.d/network_optimizer start
 exit 0
 # [/VERIFIED-GOLDEN]
