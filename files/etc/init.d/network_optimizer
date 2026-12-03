@@ -5,12 +5,14 @@ START=94
 USE_PROCD=1
 
 start_service() {
-    if [ -f /etc/sysctl.d/99-doanduy-opt.conf ]; then
+    if [ -f /etc/sysctl.d/99-zz-doanduy-opt.conf ]; then
+        sysctl -p /etc/sysctl.d/99-zz-doanduy-opt.conf >/dev/null 2>&1
+    elif [ -f /etc/sysctl.d/99-doanduy-opt.conf ]; then
         sysctl -p /etc/sysctl.d/99-doanduy-opt.conf >/dev/null 2>&1
     else
         [ -f /etc/sysctl.d/99-performance.conf ] && sysctl -p /etc/sysctl.d/99-performance.conf >/dev/null 2>&1
 
-        # RAM-adaptive conntrack & socket buffers fallback when 99-doanduy-opt.conf is not yet generated
+        # RAM-adaptive conntrack & socket buffers fallback when 99-zz-doanduy-opt.conf is not yet generated
         local ram_kb
         ram_kb=$(awk '/MemTotal/ {print $2}' /proc/meminfo 2>/dev/null || echo 524288)
         if [ "${ram_kb:-0}" -le 280000 ]; then
@@ -34,37 +36,88 @@ start_service() {
         fi
     fi
 
-    # Dynamic multi-core RPS mask across LAN/Wi-Fi interfaces (skip if NSS/mtk-smp manages RPS, and skip WWAN for 30-ext-devices-rps-setting)
+    # Dynamic multi-core RPS & IRQ affinity (avoid IPI storms on 2-core MT7981 WED, target BIG cores on big.LITTLE & single-queue NICs)
     if [ ! -x /etc/init.d/qca-nss-ecm ] && [ ! -x /etc/init.d/mtk_smp ] && [ ! -x /etc/init.d/mtk-smp ]; then
-        local nprocs rps_hex q ifpath ifn
+        local nprocs ifpath ifn q irq_line irq_id
         nprocs=$(grep -c '^processor' /proc/cpuinfo 2>/dev/null || echo 1)
         [ "$nprocs" -lt 1 ] 2>/dev/null && nprocs=1
         [ "$nprocs" -gt 16 ] 2>/dev/null && nprocs=16
-        rps_hex=$(printf '%x' $(( (1 << nprocs) - 1 )))
-        for ifpath in /sys/class/net/*; do
-            ifn="${ifpath##*/}"
-            case "$ifn" in
-                lo|wwan*|usb*|rmnet*|mhi*|eth2) continue ;;
-            esac
-            for q in "${ifpath}"/queues/rx-*/rps_cpus; do
-                [ -f "$q" ] && echo "$rps_hex" > "$q" 2>/dev/null
-            done
-            for q in "${ifpath}"/queues/rx-*/rps_flow_cnt; do
-                [ -f "$q" ] && echo 4096 > "$q" 2>/dev/null
-            done
-        done
 
-        # Pin Wi-Fi (CPU0) vs 5G USB/PCIe + Ethernet (CPU1) IRQs on dual-core MediaTek Filogic
-        if [ "$nprocs" -eq 2 ] && [ -r /proc/interrupts ]; then
-            local irq_line irq_id
-            while IFS= read -r irq_line; do
-                irq_id=$(printf '%s' "$irq_line" | sed -n 's/^[[:space:]]*\([0-9][0-9]*\):.*/\1/p')
-                [ -n "$irq_id" ] && [ -w "/proc/irq/$irq_id/smp_affinity" ] || continue
-                case "$irq_line" in
-                    *mt7915e*) echo 1 > "/proc/irq/$irq_id/smp_affinity" 2>/dev/null ;;
-                    *15100000.ethernet*|*xhci-hcd*|*mtk_eth*|*mhi*) echo 2 > "/proc/irq/$irq_id/smp_affinity" 2>/dev/null ;;
+        if [ "$nprocs" -eq 2 ] && { [ -d /sys/module/mt7915e ] || [ -d /sys/kernel/debug/mtk_ppe ]; }; then
+            for ifpath in /sys/class/net/*; do
+                ifn="${ifpath##*/}"
+                case "$ifn" in
+                    br-*|lan*|wan*|eth0|eth1|phy*|dummy*|gre*|sit*|tunl*|erspan*)
+                        for q in "${ifpath}"/queues/rx-*/rps_cpus; do
+                            [ -f "$q" ] && echo 0 > "$q" 2>/dev/null
+                        done
+                        ;;
+                    r1lan_tun)
+                        for q in "${ifpath}"/queues/rx-*/rps_cpus; do
+                            [ -f "$q" ] && echo 2 > "$q" 2>/dev/null
+                        done
+                        ;;
                 esac
-            done < /proc/interrupts
+            done
+            if [ -r /proc/interrupts ]; then
+                while IFS= read -r irq_line; do
+                    irq_id=$(printf '%s' "$irq_line" | sed -n 's/^[[:space:]]*\([0-9][0-9]*\):.*/\1/p')
+                    [ -n "$irq_id" ] && [ -w "/proc/irq/$irq_id/smp_affinity" ] || continue
+                    case "$irq_line" in
+                        *mt7915e*) echo 1 > "/proc/irq/$irq_id/smp_affinity" 2>/dev/null ;;
+                        *15100000.ethernet*|*xhci-hcd*|*mtk_eth*|*mhi*) echo 2 > "/proc/irq/$irq_id/smp_affinity" 2>/dev/null ;;
+                    esac
+                done < /proc/interrupts
+            fi
+        elif [ "$nprocs" -ge 2 ]; then
+            local max_f=0 min_f=999999999 rps_dec=0 c=0 f avail_mask rps_hex arch
+            arch=$(uname -m 2>/dev/null)
+            while [ "$c" -lt "$nprocs" ]; do
+                f=$(cat "/sys/devices/system/cpu/cpu${c}/cpufreq/cpuinfo_max_freq" 2>/dev/null || echo 0)
+                [ "$f" -gt 0 ] 2>/dev/null && {
+                    [ "$f" -gt "$max_f" ] && max_f="$f"
+                    [ "$f" -lt "$min_f" ] && min_f="$f"
+                }
+                c=$((c + 1))
+            done
+            if [ "$max_f" -gt "$min_f" ] && [ "$min_f" -lt 999999999 ]; then
+                c=0
+                while [ "$c" -lt "$nprocs" ]; do
+                    f=$(cat "/sys/devices/system/cpu/cpu${c}/cpufreq/cpuinfo_max_freq" 2>/dev/null || echo 0)
+                    [ "$f" -eq "$max_f" ] 2>/dev/null && rps_dec=$((rps_dec | (1 << c)))
+                    c=$((c + 1))
+                done
+            else
+                avail_mask=$(( (1 << nprocs) - 1 ))
+                rps_dec=$((avail_mask & ~1))
+                [ "$rps_dec" -eq 0 ] && rps_dec="$avail_mask"
+            fi
+            rps_hex=$(printf '%x' "$rps_dec")
+            for ifpath in /sys/class/net/*; do
+                ifn="${ifpath##*/}"
+                case "$ifn" in
+                    lo|wwan*|usb*|rmnet*|mhi*|eth2|tailscale*) continue ;;
+                    br-*|phy*|wlan*|ra*|dummy*|gre*|sit*|tunl*|erspan*)
+                        for q in "${ifpath}"/queues/rx-*/rps_cpus; do
+                            [ -f "$q" ] && echo 0 > "$q" 2>/dev/null
+                        done
+                        ;;
+                    eth*|wan*)
+                        if [ "$arch" = "x86_64" ] && [ -d "${ifpath}/queues/rx-1" ]; then
+                            for q in "${ifpath}"/queues/rx-*/rps_cpus; do
+                                [ -f "$q" ] && echo 0 > "$q" 2>/dev/null
+                            done
+                        else
+                            for q in "${ifpath}"/queues/rx-*/rps_cpus; do
+                                [ -f "$q" ] && echo "$rps_hex" > "$q" 2>/dev/null
+                            done
+                            for q in "${ifpath}"/queues/rx-*/rps_flow_cnt; do
+                                [ -f "$q" ] && echo 4096 > "$q" 2>/dev/null
+                            done
+                        fi
+                        ;;
+                esac
+            done
         fi
     fi
 
@@ -74,5 +127,7 @@ start_service() {
                  wwan0 mhi_hwip0 rmnet_mhi0 rmnet_mhi0.1; do
         [ -d "/sys/class/net/$iface" ] && ip link set "$iface" txqueuelen 2048 2>/dev/null
     done
+    [ -f /etc/hotplug.d/iface/98-doanduy-wwan-rps ] && ifstatus duydoan_5g 2>/dev/null | grep -q '"up": true' && \
+        ACTION=ifup INTERFACE=duydoan_5g sh /etc/hotplug.d/iface/98-doanduy-wwan-rps >/dev/null 2>&1 || true
 }
 # [/VERIFIED-GOLDEN]
