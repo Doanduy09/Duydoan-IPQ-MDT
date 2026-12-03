@@ -145,6 +145,7 @@ uci -q set fstab.@global[0].anon_mount='1'
 uci -q set fstab.@global[0].auto_mount='1'
 uci -q commit fstab 2>/dev/null || true
 
+if [ "$(uname -m 2>/dev/null)" != "x86_64" ] && ! grep -qi rockchip /proc/device-tree/compatible /sys/firmware/devicetree/base/compatible 2>/dev/null; then
 for blk in /sys/class/block/mmcblk*p* /sys/class/block/nvme*p*; do
     [ -d "$blk" ] || continue
     part="${blk##*/}"
@@ -162,7 +163,7 @@ for blk in /sys/class/block/mmcblk*p* /sys/class/block/nvme*p*; do
         0:*|rootfs*|*boot*|kernel*|art*|cdt*|log|swap|plugin|recovery*|misc*|persist*) continue ;;
     esac
     grep -qE "^${dev}[[:space:]]+(/|/rom|/overlay|/boot)[[:space:]]" /proc/mounts 2>/dev/null && continue
-    losetup -a 2>/dev/null | grep -q "/${part})" && continue
+    losetup -a 2>/dev/null | grep -qE "(^|[[:space:]]|/)${part}([[:space:])]|$)" && continue
 
     binfo=$(block info "$dev" 2>/dev/null || true)
     fstype=$(printf '%s' "$binfo" | sed -n 's/.*TYPE="\([^"]*\)".*/\1/p')
@@ -191,6 +192,7 @@ for blk in /sys/class/block/mmcblk*p* /sys/class/block/nvme*p*; do
         uci -q commit fstab 2>/dev/null || true
     fi
 done
+fi
 command -v block >/dev/null 2>&1 && block mount >/dev/null 2>&1 || true
 
 exit 0
