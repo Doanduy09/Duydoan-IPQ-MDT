@@ -4,6 +4,9 @@ name: "[master] Build IPQ (Không NSS) + Filogic (PPE HNAT/WED) (K6.18) [Không 
 run-name: "[master] Build ${{ inputs.target || 'all (IPQ Không NSS + Filogic PPE HNAT/WED)' }} (SNAPSHOT K6.18) [Không PassWall]"
 
 on:
+  schedule:
+    # 00:35 AM ICT hàng ngày (17:35 UTC) — chạy sau sync-immortalwrt (00:17 ICT)
+    - cron: '35 17 * * *'
   workflow_dispatch:
     inputs:
       target:

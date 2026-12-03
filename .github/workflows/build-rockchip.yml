@@ -15,8 +15,8 @@ on:
       - '.github/workflows/build-*.yml'
       - '!.github/workflows/build-rockchip.yml'
   schedule:
-    # 00:31 AM ICT hàng ngày (17:31 UTC) — ImmortalWrt Master K6.18 Rockchip ARMv8
-    - cron: '31 17 * * *'
+    # 00:55 AM ICT hàng ngày (17:55 UTC) — chạy sau sync-immortalwrt (00:17 ICT)
+    - cron: '55 17 * * *'
   workflow_dispatch:
     inputs:
       passwall:

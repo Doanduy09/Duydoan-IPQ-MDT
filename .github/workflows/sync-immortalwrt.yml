@@ -139,9 +139,15 @@ jobs:
           git commit -m "sync($BRANCH): merge upstream immortalwrt:$UP_REF ($UPSTREAM_SHA) [skip ci]"
           git push origin "$BRANCH"
 
-      - name: Trigger Master Build (When Requested Manually)
+      - name: Trigger All Builds (When Requested Manually)
         if: matrix.branch == 'master' && inputs.force_build == true && !cancelled()
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: gh workflow run "build-master.yml" --repo "${{ github.repository }}" -r master -f target=all || true
+        run: |
+          gh workflow run "build-master.yml" --repo "${{ github.repository }}" -r master -f target=all || true
+          gh workflow run "build-master-passwall.yml" --repo "${{ github.repository }}" -r master-passwall || true
+          gh workflow run "build-qualcomm-nss-25.12.yml" --repo "${{ github.repository }}" -r qualcomm-nss-25.12 || true
+          gh workflow run "build-filogic-wed-25.12.yml" --repo "${{ github.repository }}" -r filogic-wed-25.12 || true
+          gh workflow run "build-rockchip.yml" --repo "${{ github.repository }}" -r rockchip || true
+          gh workflow run "build-x86-64.yml" --repo "${{ github.repository }}" -r master || true
 # [/VERIFIED-GOLDEN]
