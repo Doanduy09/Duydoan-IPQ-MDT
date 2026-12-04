@@ -16,8 +16,8 @@ on:
       - '.github/workflows/build-*.yml'
       - '!.github/workflows/build-qualcomm-nss-25.12.yml'
   schedule:
-    # 00:43 AM ICT hàng ngày (17:43 UTC) — Qualcomm IPQ K6.12 Full-NSS (hoàn tất trước 08:00 AM ICT)
-    - cron: '43 17 * * *'
+    # 02:00 AM ICT hàng ngày (19:00 UTC) — Qualcomm IPQ K6.12 Full-NSS (giãn cách 45p sau filogic-wed)
+    - cron: '0 19 * * *'
   workflow_dispatch:
     inputs:
       target:
@@ -653,7 +653,7 @@ jobs:
               fi
               echo "Delete superseded cache: $ckey (id=$cid)"
               gh cache delete "$cid" --repo "$GH_REPO" || echo "warn: delete failed for $cid"
-            done < <(gh cache list --repo "$GH_REPO" --key "$prefix" --sort created_at --order desc --limit 50 --json id,key --jq '.[] | [.id, .key] | @tsv')
+            done < <(gh cache list --repo "$GH_REPO" --ref "$GITHUB_REF" --key "$prefix" --sort created_at --order desc --limit 50 --json id,key --jq '.[] | [.id, .key] | @tsv')
           done
 
   hermes_audit:
