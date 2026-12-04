@@ -36,6 +36,8 @@ jobs:
             upstream_ref: master
           - branch: master-passwall
             upstream_ref: master
+          - branch: rockchip
+            upstream_ref: master
     steps:
       - name: Checkout Source Branch ${{ matrix.branch }}
         uses: actions/checkout@v5
@@ -70,6 +72,9 @@ jobs:
             "mediatek_filogic_all.config"
             "qualcomm_ipq60xx_all.config"
             "qualcomm_ipq807x_all.config"
+            "ramips_mt7621.config"
+            "x86_64.config"
+            "rockchip_armv8_all.config"
             "feeds.conf.default"
             "include/feeds.mk"
             "scripts/ci-prepare.sh"
@@ -88,11 +93,14 @@ jobs:
             "target/linux/mediatek/dts/mt7981b-wirelesstag-zx7981pd-stock.dts"
             "target/linux/mediatek/dts/mt7981b-wirelesstag-zx7981pd-ubootmod.dts"
             "target/linux/mediatek/dts/mt7981b-viettel-nr3053.dts"
+            "target/linux/mediatek/dts/mt7981b-viettel-32x6.dts"
             "target/linux/mediatek/dts/mt7981b-sdmc-mt3053.dts"
+            "target/linux/ramips/dts/mt7621_viettel_vap-120wd.dts"
             ".github/assets"
             ".github/workflows"
             ".github/scripts"
             "files"
+            "docs/VIETTEL_AND_XIAOMI_DEVICES.md"
             "README.md"
           )
 
@@ -135,9 +143,14 @@ jobs:
           git commit -m "sync($BRANCH): merge upstream immortalwrt:$UP_REF ($UPSTREAM_SHA) [skip ci]"
           git push origin "$BRANCH"
 
-      - name: Trigger Master Build (When Requested Manually)
+      - name: Trigger All Builds (When Requested Manually)
         if: matrix.branch == 'master' && inputs.force_build == true && !cancelled()
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: gh workflow run "build-master.yml" --repo "${{ github.repository }}" -r master -f target=all || true
+        run: |
+          gh workflow run "build-master.yml" --repo "${{ github.repository }}" -r master -f target=all -f release=true || true
+          gh workflow run "build-master-passwall.yml" --repo "${{ github.repository }}" -r master-passwall -f target=all -f release=true || true
+          gh workflow run "build-qualcomm-nss-25.12.yml" --repo "${{ github.repository }}" -r qualcomm-nss-25.12 || true
+          gh workflow run "build-filogic-wed-25.12.yml" --repo "${{ github.repository }}" -r filogic-wed-25.12 || true
+          gh workflow run "build-rockchip.yml" --repo "${{ github.repository }}" -r rockchip || true
 # [/VERIFIED-GOLDEN]

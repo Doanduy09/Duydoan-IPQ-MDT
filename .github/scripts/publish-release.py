@@ -411,6 +411,25 @@ def collect_assets(fw_dir: str):
     return meta_first + fw_files
 
 
+def reconcile_draft_assets(repo: str, tag: str, expected_names: set[str]) -> None:
+    res = run_gh(["release", "view", tag, "--repo", repo, "--json", "assets"], timeout=60)
+    if res.returncode != 0:
+        raise RuntimeError(f"Could not inspect remote draft assets for {tag}: {res.stderr.strip()}")
+    remote_assets = [a["name"] for a in json.loads(res.stdout).get("assets", [])]
+    remote_set = set(remote_assets)
+    stale = sorted(remote_set - expected_names)
+    for name in stale:
+        print(f">> Pruning stale draft asset before publish: {name}", flush=True)
+        run_with_backoff(
+            f"delete stale asset {name}",
+            ["release", "delete-asset", tag, name, "--repo", repo, "--yes"],
+            timeout=120,
+        )
+    missing = sorted(expected_names - remote_set)
+    if missing:
+        raise RuntimeError(f"[ROM GATE] Remote draft {tag} missing expected asset(s): {', '.join(missing)}")
+
+
 def upload_batch(repo: str, tag: str, batch_paths, batch_idx: int, total_batches: int) -> None:
     desc = f"upload batch {batch_idx}/{total_batches} ({len(batch_paths)} files)"
     args = ["release", "upload", tag, *batch_paths, "--clobber", "--repo", repo]
@@ -566,6 +585,7 @@ def main() -> int:
         if idx + 1 < total_batches:
             time.sleep(PACE_SECONDS)
 
+    reconcile_draft_assets(repo, tag, {os.path.basename(p) for p in assets})
     run_with_backoff(
         f"publish release {tag}",
         ["release", "edit", tag, "--repo", repo, "--draft=false"],
