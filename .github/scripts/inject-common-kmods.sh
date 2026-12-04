@@ -109,7 +109,7 @@ CONFIG_PACKAGE_socat=y
 CONFIG_PACKAGE_etherwake=y
 CONFIG_PACKAGE_zoneinfo-core=y
 CONFIG_PACKAGE_zoneinfo-asia=y
-CONFIG_PACKAGE_autocore=y
+# CONFIG_PACKAGE_autocore is not set
 CONFIG_PACKAGE_ttyd=y
 CONFIG_PACKAGE_luci-app-ttyd=y
 CONFIG_PACKAGE_luci-compat=y
