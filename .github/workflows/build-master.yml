@@ -1,7 +1,7 @@
 # [VERIFIED-GOLDEN: workflow-master-v2 | 2026-11-26 | DO NOT MODIFY UNLESS TARGETED]
-name: "[master] Build Filogic (PPE HNAT/WED) + x86-64 (K6.18) [Không PassWall]"
+name: "[master] Build Filogic + MT7621 (Xiaomi 3G/3Pro, Viettel) + x86-64 (K6.18) [Không PassWall]"
 
-run-name: "[master] Build ${{ inputs.target || 'all (Filogic PPE HNAT/WED + x86-64)' }} (SNAPSHOT K6.18) [Không PassWall]"
+run-name: "[master] Build ${{ inputs.target || 'all (Filogic + MT7621 + x86-64)' }} (SNAPSHOT K6.18) [Không PassWall]"
 
 on:
   schedule:
@@ -17,6 +17,7 @@ on:
         options:
           - all
           - mediatek-filogic
+          - ramips-mt7621
           - x86-64
       modem_revision:
         description: 'Commit modem để build thử (40 ký tự, yêu cầu release=false)'
@@ -98,6 +99,17 @@ jobs:
               },
               {
                   "ref": branch_ref,
+                  "id": "ramips-mt7621",
+                  "title": f"MediaTek MT7621 (Xiaomi Mi Router 3G / 3 Pro + Viettel vAP-120WD | K6.18){badge}",
+                  "job_title": f"[master] Ramips MT7621 (Xiaomi 3G/3Pro + vAP-120WD | K6.18){badge}",
+                  "config": "ramips_mt7621.config",
+                  "target_dir": "bin/targets/ramips/mt7621",
+                  "tag_prefix": f"{prefix}-Ramips-MT7621",
+                  "release_title": f"[master] Duydoan-SNAPSHOT-K6.18 Ramips MT7621 [Xiaomi 3G / 3 Pro + Viettel vAP-120WD]{badge} Release",
+                  "copy_itb_to_bin": False
+              },
+              {
+                  "ref": branch_ref,
                   "id": "x86-64",
                   "title": f"x86/64 Soft-Router & VM (K6.18 | UEFI+BIOS | Intel/Realtek/VirtIO/NVMe){badge}",
                   "job_title": f"[master] x86/64 (K6.18){badge}",
@@ -115,7 +127,7 @@ jobs:
               selected = [t for t in items if t["id"] == target]
 
           if not selected:
-              raise SystemExit(f"Target {target!r} is unavailable on {branch_ref}; choose all, mediatek-filogic, or x86-64")
+              raise SystemExit(f"Target {target!r} is unavailable on {branch_ref}; choose all, mediatek-filogic, ramips-mt7621, or x86-64")
 
           print(json.dumps({"include": selected}))
           PYEOF
@@ -154,7 +166,7 @@ jobs:
 
     env:
       EXPECTED_BUILD_TARGET: ${{ matrix.target_dir }}
-      REQUIRED_DEVICE_PROFILE: ${{ matrix.id == 'mediatek-filogic' && 'asus_tuf-ax6000' || '' }}
+      REQUIRED_DEVICE_PROFILE: ${{ matrix.id == 'mediatek-filogic' && 'asus_tuf-ax6000' || (matrix.id == 'ramips-mt7621' && 'xiaomi_mi-router-3-pro' || '') }}
 
     steps:
       - name: Checkout Branch (master)
@@ -291,6 +303,13 @@ jobs:
             echo "CONFIG_PACKAGE_bridger=y" >> .config
             echo "CONFIG_PACKAGE_luci-app-turboacc=y" >> .config
             echo "CONFIG_PACKAGE_luci-i18n-turboacc-vi=y" >> .config
+          elif [ "${{ matrix.id }}" = "ramips-mt7621" ]; then
+            sed -i '/CONFIG_PACKAGE_athena-led/d; /CONFIG_PACKAGE_luci-app-athena-led/d' .config
+            echo "# CONFIG_PACKAGE_athena-led is not set" >> .config
+            echo "# CONFIG_PACKAGE_luci-app-athena-led is not set" >> .config
+            echo "CONFIG_PACKAGE_bridger=y" >> .config
+            echo "CONFIG_PACKAGE_luci-app-turboacc=y" >> .config
+            echo "CONFIG_PACKAGE_luci-i18n-turboacc-vi=y" >> .config
           elif [ "${{ matrix.id }}" = "x86-64" ]; then
             sed -i '/CONFIG_PACKAGE_athena-led/d; /CONFIG_PACKAGE_luci-app-athena-led/d' .config
             echo "# CONFIG_PACKAGE_athena-led is not set" >> .config
@@ -375,7 +394,7 @@ jobs:
           if [ "${{ matrix.copy_itb_to_bin }}" = "true" ]; then
             for itb in *sysupgrade.itb; do
               case "$itb" in
-                *viettel_nr3053*|*-ubootmod*) continue ;;
+                *viettel_nr3053*|*viettel_32x6*|*-ubootmod*) continue ;;
               esac
               [ -f "$itb" ] && [ ! -f "${itb%.itb}.bin" ] && cp -f "$itb" "${itb%.itb}.bin"
             done
@@ -478,7 +497,8 @@ jobs:
           lines.extend([
               "",
               "#### ⚠️ Lưu Ý Flash An Toàn:",
-              "- **Viettel / SDMC NR3053 (MT3053 U-Boot gốc `ubi_kernel` + `ubi`)**: Khi nạp từ màn hình cứu hộ **U-Boot (`192.168.1.1`)**, bắt buộc chọn file **`*-sdmc_mt3053-factory.ubi`**; sau khi máy khởi động vào LuCI, nạp tiếp **`*-sdmc_mt3053-squashfs-sysupgrade.bin`** để lưu vĩnh viễn vào NAND.",
+              "- **Viettel / SDMC NR3053**: Bản U-Boot gốc chọn `sdmc_mt3053` (`factory.ubi` -> `sysupgrade.bin`); bản U-BootMod chọn `viettel_nr3053` (`.itb`). **Viettel 32X6 (256MB/128MB, 1W+2L)** chỉ dùng ảnh `viettel_32x6` (`.itb`) — TUYỆT ĐỐI KHÔNG flash chéo ảnh/FIP giữa NR3053 và 32X6.",
+              "- **Xiaomi Mi Router 3G / 3 Pro & Viettel vAP-120WD (`ramips-mt7621`)**: Mi 3G cài mới nạp `kernel1.bin` + `rootfs0.bin` (nâng cấp dùng `sysupgrade.bin`); Mi 3 Pro & Viettel vAP-120WD cài mới dùng `factory.bin` (nâng cấp dùng `sysupgrade.bin`).",
               "- **Không giữ cấu hình cũ (`Keep settings`)** khi chuyển từ bản **Full-NSS** sang **Không NSS** hoặc đổi giữa các nhánh Kernel khác nhau.",
               "- Đối chiếu mã kiểm tra trong tệp `sha256sums` đi kèm trước khi nạp firmware.",
           ])
@@ -602,7 +622,7 @@ jobs:
       - name: Prune Superseded Caches for master
         run: |
           set -euo pipefail
-          for tid in qualcomm-ipq60xx qualcomm-ipq807x mediatek-filogic x86-64; do
+          for tid in qualcomm-ipq60xx qualcomm-ipq807x mediatek-filogic ramips-mt7621 x86-64; do
             prefix="wrt-master-${tid}-"
             kept=0
             while IFS=$'\t' read -r cid ckey; do
@@ -612,7 +632,7 @@ jobs:
                 continue
               fi
               gh cache delete "$cid" --repo "$GH_REPO" || true
-            done < <(gh cache list --repo "$GH_REPO" --key "$prefix" --sort created_at --order desc --limit 50 --json id,key --jq '.[] | [.id, .key] | @tsv')
+            done < <(gh cache list --repo "$GH_REPO" --ref "$GITHUB_REF" --key "$prefix" --sort created_at --order desc --limit 50 --json id,key --jq '.[] | [.id, .key] | @tsv')
           done
 
   hermes_audit:

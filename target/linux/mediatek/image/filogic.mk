@@ -4770,6 +4770,29 @@ endif
 endef
 TARGET_DEVICES += zyxel_wx5600-t0-ubootmod
 
+define Device/viettel_32x6
+  DEVICE_VENDOR := Viettel
+  DEVICE_MODEL := 32X6
+  DEVICE_DTS := mt7981b-viettel-32x6
+  DEVICE_DTS_DIR := ../dts
+  SUPPORTED_DEVICES := viettel,32x6
+  UBINIZE_OPTS := -E 5
+  BLOCKSIZE := 128k
+  PAGESIZE := 2048
+  IMAGE_SIZE := 114688k
+  DEVICE_PACKAGES := kmod-mt7915e kmod-mt7981-firmware mt7981-wo-firmware
+  KERNEL_IN_UBI := 1
+  UBOOTENV_IN_UBI := 1
+  IMAGES := sysupgrade.itb
+  KERNEL_INITRAMFS_SUFFIX := -recovery.itb
+  KERNEL := kernel-bin | gzip
+  KERNEL_INITRAMFS := kernel-bin | lzma | \
+	fit lzma $$(KDIR)/image-$$(firstword $$(DEVICE_DTS)).dtb with-initrd | pad-to 64k
+  IMAGE/sysupgrade.itb := append-kernel | \
+	fit gzip $$(KDIR)/image-$$(firstword $$(DEVICE_DTS)).dtb external-static-with-rootfs | append-metadata
+endef
+TARGET_DEVICES += viettel_32x6
+
 define Device/viettel_nr3053
   DEVICE_VENDOR := Viettel
   DEVICE_MODEL := NR3053
@@ -4798,7 +4821,7 @@ define Device/sdmc_mt3053
   DEVICE_MODEL := MT3053 / Viettel NR3053 (Stock UBI/BIN/ITB)
   DEVICE_DTS := mt7981b-sdmc-mt3053
   DEVICE_DTS_DIR := ../dts
-  SUPPORTED_DEVICES := sdmc,mt3053 viettel,nr3053
+  SUPPORTED_DEVICES := sdmc,mt3053
   UBINIZE_OPTS := -E 5
   BLOCKSIZE := 128k
   PAGESIZE := 2048

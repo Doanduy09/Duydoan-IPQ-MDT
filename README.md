@@ -16,18 +16,26 @@ gói đã dùng để build.
 
 ---
 
-## 🗂️ Bảng Ánh Xạ Chuẩn 1-1: 4 Nhánh Chiến Lược ↔ 6 Kịch Bản GitHub Actions
+## 🗂️ Bảng Ánh Xạ 5 Nhánh Chiến Lược ↔ 7 Kịch Bản & Lịch Build Tự Động Hàng Đêm (ICT / GMT+7)
 
-| STT | Nhánh Mã Nguồn | Nền Tảng & Kernel | Tăng Tốc Phần Cứng | Dòng Máy Build | PassWall | Kịch Bản GitHub Actions |
-| :-: | :--- | :--- | :--- | :--- | :--- | :--- |
-| **1** | **`qualcomm-nss-25.12`** | **ImmortalWrt `25.12`** (`Kernel 6.12`, `apk`) | **Full-NSS 12.5** (`NSS-LibWrt` + `sqm-scripts-nss`) | **Chỉ Qualcomm IPQ:** `IPQ60xx` + `IPQ807x` (`ALL_PROFILES`) | ⚙️ Chọn `false` / `true` / `both` | `[qualcomm-nss-25.12] Build Qualcomm IPQ60xx + IPQ807x (Kernel 6.12 \| Full-NSS 12.5)` |
-| **2** | **`filogic-wed-25.12`** | **ImmortalWrt `25.12`** (`Kernel 6.12`, `apk`) | **`mt_wifi` + HNAT/WED** (`kmod-mediatek_hnat` + `warp`) | **Chỉ MediaTek Filogic:** `MT7981 AX3000` (97 máy) + `MT7986 AX6000` (25 máy) | ⚙️ Chọn `false` / `true` / `both` | `[filogic-wed-25.12] Build MediaTek MT7981 + MT7986 (Kernel 6.12 \| mt_wifi + HNAT/WED)` |
-| **3** | **`master`** *(default)* | **ImmortalWrt `SNAPSHOT`** (`Kernel 6.18`, `apk`) | `mt76` + **PPE HNAT/WED** | `Filogic (MT7981/7986/7987/7988)` | ❌ `[Không PassWall]` | `[master] Build IPQ (Không NSS) + Filogic (PPE HNAT/WED) (K6.18) [Không PassWall]` |
-| **4** | **`master-passwall`** | **ImmortalWrt `SNAPSHOT`** (`Kernel 6.18`, `apk`) | `mt76` + **PPE HNAT/WED** | `Filogic (MT7981/7986/7987/7988)` | ✅ `[Có PassWall 2]` (`sing-box`, `nftables`, `chinadns-ng`, `geoview`, `Tiếng Việt`) | `[master-passwall] Build IPQ (Không NSS) + Filogic (PPE HNAT/WED) (K6.18) [Có PassWall]` |
-| **5** | *(Hệ thống)* | Dọn rác tự động `00:30` hằng ngày | Giữ 2 release đã phát hành mỗi nhóm chip và biến thể; giữ 1 cache mới nhất; bảo vệ run đang chạy | — | — | `Auto-Clean & Release Purge` |
-| **6** | *(Hệ thống)* | Đồng bộ tự động `01:00` & `13:00` hằng ngày | `master` & `master-passwall` ← `immortalwrt:master` | — | — | `Sync Upstream ImmortalWrt (master->SNAPSHOT)` |
+> **Tất cả lịch cron đều đặt giãn cách 40–45 phút trên nhánh mặc định `master`** để không bao giờ đụng trần 20 job đồng thời của GitHub Actions và hoàn tất sạch trước 05:30 sáng mỗi ngày:
 
-Khi chạy thủ công workflow Snapshot trên chính nhánh `master` hoặc `master-passwall`, ma trận hiện build MediaTek Filogic. Để build thủ công Qualcomm IPQ60xx/IPQ807x, dùng workflow trên `qualcomm-nss-25.12`.
+| STT | Lịch Tự Động (ICT) | Cron (UTC) | Nhánh Nguồn | Nền Tảng & Kernel | Tăng Tốc Phần Cứng | Dòng Máy Build | PassWall | Kịch Bản GitHub Actions |
+| :-: | :-: | :-: | :--- | :--- | :--- | :--- | :--- | :--- |
+| **1** | **00:07** | `7 17 * * *` | *(Hệ thống)* | Auto-Clean | Giữ 1 release/nhóm & cache mới nhất, bảo vệ run đang chạy | — | — | `Auto-Clean & Release Purge` |
+| **2** | **00:17** | `17 17 * * *` | `master`, `master-passwall`, `rockchip` | Sync Upstream | Đồng bộ `immortalwrt:master` (bảo toàn config & DTS DOANDUY) | — | — | `Sync Upstream ImmortalWrt (master->SNAPSHOT)` |
+| **3** | **00:35** | `35 17 * * *` | **`master`** *(default)* | **ImmortalWrt `SNAPSHOT`** (`Kernel 6.18`, `apk`) | `mt76` + **PPE HNAT/WED** + `bridger` | **Filogic** (`NR3053`, `32X6`, TUF-AX6000, AX3000T...) + **Ramips MT7621** (**Xiaomi 3G**, **Xiaomi 3 Pro**, **Viettel vAP-120WD**) + **x86-64** | ❌ `[Không PassWall]` | `[master] Build Filogic + MT7621 (Xiaomi 3G/3Pro, Viettel) + x86-64 (K6.18) [Không PassWall]` |
+| **4** | **01:15** | `15 18 * * *` | **`filogic-wed-25.12`** | **ImmortalWrt `25.12`** (`Kernel 6.12`, `apk`) | **`mt_wifi` + HNAT/WED** (`kmod-mediatek_hnat` + `warp`) | **MediaTek Filogic:** `MT7981` (**Viettel NR3053**, **Viettel 32X6**, 98 máy) + `MT7986` (25 máy) | ⚙️ `false` / `true` / `both` | `[filogic-wed-25.12] Build MediaTek MT7981 + MT7986 (Kernel 6.12 \| mt_wifi + HNAT/WED)` |
+| **5** | **02:00** | `0 19 * * *` | **`qualcomm-nss-25.12`** | **ImmortalWrt `25.12`** (`Kernel 6.12`, `apk`) | **Full-NSS 12.5** (`NSS-LibWrt` + `sqm-scripts-nss`) | **Qualcomm IPQ:** `IPQ60xx` (AX6600...) + `IPQ807x` (`ALL_PROFILES`) | ⚙️ `false` / `true` / `both` | `[qualcomm-nss-25.12] Build Qualcomm IPQ60xx + IPQ807x (Kernel 6.12 \| Full-NSS 12.5)` |
+| **6** | **02:45** | `45 19 * * *` | **`master-passwall`** | **ImmortalWrt `SNAPSHOT`** (`Kernel 6.18`, `apk`) | `mt76` + **PPE HNAT/WED** + `bridger` | **Filogic** (`NR3053`, `32X6`, ...) + **Ramips MT7621** (**Xiaomi 3G**, **Xiaomi 3 Pro**) + **x86-64** | ✅ `[Có PassWall 2]` (`sing-box`, `nftables`, `chinadns-ng`, `geoview`, `Tiếng Việt`) | `[master-passwall] Build Filogic + MT7621 (Xiaomi 3G/3Pro) + x86-64 (K6.18) [Có PassWall]` |
+| **7** | **03:30** | `30 20 * * *` | **`rockchip`** | **ImmortalWrt `SNAPSHOT`** (`Kernel 6.18`, `apk`) | Mainline NFTables Flow Offload + BBR | **Rockchip ARMv8:** `NanoPi R2S..R6S`, `R66S/R68S`, `T68M`, `OPi5+` | ⚙️ `false` / `true` / `both` | `[rockchip] Build Rockchip ARMv8 (R2S..R6S, R66S/R68S, T68M, OPi5+) (K6.18)` |
+
+> **Lưu ý thiết bị Viettel & Xiaomi MT7621:**
+> - **Viettel SDMC NR3053** (`512MB RAM / 256MB NAND / 1W+3L`): `sdmc_mt3053` (U-Boot gốc `.bin`/`factory.ubi`) và `viettel_nr3053` (U-BootMod `.itb`) có trên `filogic-wed-25.12`, `master`, `master-passwall`.
+> - **Viettel 32X6** (`256MB RAM / 128MB NAND / 1W+2L`): `viettel_32x6` (U-BootMod `.itb`) có trên `filogic-wed-25.12`, `master`, `master-passwall` — **TUYỆT ĐỐI KHÔNG flash chéo ảnh/FIP với NR3053**.
+> - **Viettel vAP-120WD** (`MT7621AT`, `128MB RAM / 128MB NAND`): có trên `master` (`ramips-mt7621`, **Không PassWall** để tránh OOM trên RAM 128MB).
+> - **Xiaomi Mi Router 3G** (`256MB RAM / 128MB NAND`) & **Xiaomi Mi Router 3 Pro** (`512MB RAM / 256MB NAND`): có trên cả `master` (`[Không PassWall]`) và `master-passwall` (`[Có PassWall 2]`).
+> - Tra cứu toàn bộ 14 dòng router/mesh/ONT Viettel (gồm Wi-Fi 7 F8705/H6705): [`Doanduy09/viettel-router-hub`](https://github.com/Doanduy09/viettel-router-hub).
 
 > **Lưu ý kỹ thuật:** Bộ driver Qualcomm NSS 12.5 hiện mới nhất trên thế giới là **Kernel 6.12 (`qualcomm-nss-25.12`)**, chưa có bản port cho Kernel 6.18. Trong khi đó MediaTek Filogic có đầy đủ **HNAT + WED** trên cả `filogic-wed-25.12` (`mt_wifi` đóng) lẫn `master` Kernel 6.18 (`mt76` + PPE HNAT mở, sẵn sàng cho Wi-Fi 7).
 

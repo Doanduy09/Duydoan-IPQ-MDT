@@ -25,7 +25,7 @@ SKIP_NAMES = {"release_notes.md", "release-fallback.json"}
 FALLBACK_META_NAME = "release-fallback.json"
 FALLBACK_KEYS = ("GH_REPO", "RELEASE_TAG", "RELEASE_TITLE", "RELEASE_SOURCE_SHA", "RELEASE_BRANCH", "RELEASE_PASSWALL", "EXPECTED_BUILD_TARGET", "REQUIRED_DEVICE_PROFILE", "EXPECTED_MODEM_VERSION")
 SOURCE_SHA_RE = re.compile(r"[0-9a-f]{40}")
-TARGET_TAIL_RE = re.compile(r"((?:qualcommax-ipq60xx|qualcommax-ipq807x|mediatek-filogic|x86-64|rockchip-armv8).*)$")
+TARGET_TAIL_RE = re.compile(r"((?:qualcommax-ipq60xx|qualcommax-ipq807x|mediatek-filogic|x86-64|rockchip-armv8|ramips-mt7621).*)$")
 
 
 def compute_doanduy_prefix(tag: str, has_pw: bool) -> str:
@@ -130,7 +130,7 @@ def verify_rom_release_gate(assets: list[str], has_pw: bool) -> dict[str, str]:
     if not manifests:
         raise RuntimeError("[ROM GATE] No package manifest")
 
-    required_pkgs = (
+    required_pkgs = [
         "luci-app-doanduy-modem",
         "atinout",
         "usbutils",
@@ -140,16 +140,19 @@ def verify_rom_release_gate(assets: list[str], has_pw: bool) -> dict[str, str]:
         "zoneinfo-asia",
         "uqmi",
         "umbim",
-        "kmod-wwan",
-        "kmod-mhi-bus",
-        "kmod-mhi-pci-generic",
-        "kmod-mhi-net",
-        "kmod-mhi-wwan-ctrl",
-        "kmod-mhi-wwan-mbim",
         "kmod-usb-net-qmi-wwan",
         "kmod-usb-net-cdc-mbim",
         "kmod-usb-serial-option",
-    )
+    ]
+    if target != "ramips-mt7621":
+        required_pkgs.extend([
+            "kmod-wwan",
+            "kmod-mhi-bus",
+            "kmod-mhi-pci-generic",
+            "kmod-mhi-net",
+            "kmod-mhi-wwan-ctrl",
+            "kmod-mhi-wwan-mbim",
+        ])
     legacy_package = re.compile(r"(?:qmodem(?:[-_][a-z0-9_.+-]*)?|luci-(?:app|i18n)-qmodem(?:[-_][a-z0-9_.+-]*)?|quectel[-_]cm(?:[-_][a-z0-9_.+-]*)?|modem[-_]scand|ubus[-_]at[-_]daemon|tom[-_]modem)", re.IGNORECASE)
     for name, packages in manifests.items():
         legacy = {package for package in packages if legacy_package.fullmatch(package)}
@@ -327,6 +330,8 @@ def ensure_draft_release(repo: str, tag: str, title: str, notes_file: str, sourc
 
 
 MIN_FW_IMAGE_BYTES = 4 * 1024 * 1024
+MIN_KERNEL_IMAGE_BYTES = 1 * 1024 * 1024
+SPLIT_KERNEL_RE = re.compile(r"-squashfs-kernel\d*\.bin$", re.I)
 FW_IMAGE_RE = re.compile(
     r"(?:-squashfs-[^/]+|-(?:factory|sysupgrade|initramfs[^/]*)\.(?:bin|itb|ubi|trx|img))$",
     re.I,
@@ -335,6 +340,8 @@ FW_IMAGE_RE = re.compile(
 
 def is_corrupt_tiny_firmware(path: str) -> bool:
     name = os.path.basename(path)
+    if SPLIT_KERNEL_RE.search(name):
+        return os.path.getsize(path) < MIN_KERNEL_IMAGE_BYTES
     return bool(FW_IMAGE_RE.search(name)) and os.path.getsize(path) < MIN_FW_IMAGE_BYTES
 
 
