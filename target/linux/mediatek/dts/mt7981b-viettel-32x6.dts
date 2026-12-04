@@ -36,7 +36,7 @@
 		button-mesh {
 			label = "mesh";
 			gpios = <&pio 0 GPIO_ACTIVE_LOW>;
-			linux,code = <KEY_RFKILL>;
+			linux,code = <BTN_9>;
 			debounce-interval = <60>;
 		};
 

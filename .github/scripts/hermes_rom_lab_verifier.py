@@ -14,6 +14,7 @@ Performs 4 Real Hardware/Emulation QA Gates in RAM (/dev/shm) without disk thras
 
 import argparse
 import fcntl
+import gzip
 import hashlib
 import html
 import json
@@ -257,15 +258,20 @@ def verify_single_release(repo: str, tag: str) -> dict:
             result["ok"] = False
             result["errors"].append("Thiếu gói luci-app-doanduy-modem trong manifest!")
 
-        # Gate 2: Download 1 representative sysupgrade ROM (.itb preferred on Filogic, else squashfs-sysupgrade.bin)
+        # Gate 2: Download 1 representative sysupgrade ROM (.itb preferred on Filogic, else .bin / .img.gz)
         candidates = [
             n for n in sorted(asset_map)
-            if ("squashfs-sysupgrade.itb" in n or "squashfs-sysupgrade.bin" in n) and asset_map[n] > 4 * 1024 * 1024
+            if (
+                "squashfs-sysupgrade.itb" in n
+                or "squashfs-sysupgrade.bin" in n
+                or "squashfs-sysupgrade.img.gz" in n
+                or "squashfs-combined-efi.img.gz" in n
+            ) and asset_map[n] > 4 * 1024 * 1024
         ]
         if not candidates:
             candidates = [
                 n for n in sorted(asset_map)
-                if ("sysupgrade.itb" in n or "sysupgrade.bin" in n or n.endswith(".ubi")) and asset_map[n] > 4 * 1024 * 1024
+                if ("sysupgrade.itb" in n or "sysupgrade.bin" in n or "sysupgrade.img.gz" in n or n.endswith(".ubi")) and asset_map[n] > 4 * 1024 * 1024
             ]
         if not candidates:
             result["ok"] = False
@@ -299,8 +305,12 @@ def verify_single_release(repo: str, tag: str) -> dict:
         else:
             result["sha256_ok"] = True
 
-        with open(rom_path, "rb") as rf:
-            rom_bytes = rf.read()
+        if sample_name.endswith(".img.gz"):
+            with gzip.open(rom_path, "rb") as gzf:
+                rom_bytes = gzf.read()
+        else:
+            with open(rom_path, "rb") as rf:
+                rom_bytes = rf.read()
 
         # Check FIT vs sysupgrade-tar vs raw kernel+squashfs
         sqsh_path = os.path.join(work, "rootfs.sqsh")
@@ -387,10 +397,25 @@ def verify_single_release(repo: str, tag: str) -> dict:
                 result["ok"] = False
                 result["errors"].append(f"RootFS SquashFS thiếu file cốt lõi: {missing_rf}")
 
-            # Gate 4A: Execute real ARM64 binaries inside extracted ROM via qemu-aarch64-static
-            qemu_user = shutil.which("qemu-aarch64-static")
+            # Gate 4A: Execute real target binaries inside extracted ROM via matching QEMU user-mode emulator
             bb_bin = os.path.join(sqroot, "bin/busybox")
-            if qemu_user and os.path.exists(bb_bin):
+            qemu_prefix = None
+            if os.path.exists(bb_bin):
+                with open(bb_bin, "rb") as bbf:
+                    elf_hdr = bbf.read(20)
+                if len(elf_hdr) >= 20 and elf_hdr[:4] == b"\x7fELF":
+                    e_data = elf_hdr[5]
+                    endian = "<" if e_data == 1 else ">"
+                    e_machine = int.from_bytes(elf_hdr[18:20], "little" if endian == "<" else "big")
+                    if e_machine == 183:  # EM_AARCH64
+                        q = shutil.which("qemu-aarch64-static")
+                        qemu_prefix = [q, "-L", sqroot] if q else None
+                    elif e_machine == 8:  # EM_MIPS
+                        q = shutil.which("qemu-mipsel-static" if e_data == 1 else "qemu-mips-static")
+                        qemu_prefix = [q, "-L", sqroot] if q else None
+                    elif e_machine == 62:  # EM_X86_64
+                        qemu_prefix = []
+            if qemu_prefix is not None and os.path.exists(bb_bin):
                 scripts_to_check = [
                     os.path.join(sqroot, "lib/netifd/proto/duydoan5g.sh"),
                     os.path.join(sqroot, "usr/bin/duydoan5g_dialer.sh"),
@@ -400,17 +425,17 @@ def verify_single_release(repo: str, tag: str) -> dict:
                 qemu_ok = True
                 for sc in scripts_to_check:
                     if os.path.isfile(sc):
-                        chk = run_cmd([qemu_user, "-L", sqroot, bb_bin, "sh", "-n", sc], timeout=20)
+                        chk = run_cmd([*qemu_prefix, bb_bin, "sh", "-n", sc], timeout=20)
                         if chk.returncode != 0:
                             qemu_ok = False
-                            result["errors"].append(f"Lỗi cú pháp sh aarch64 trong {os.path.basename(sc)}: {chk.stderr.strip()}")
+                            result["errors"].append(f"Lỗi cú pháp sh trong {os.path.basename(sc)}: {chk.stderr.strip()}")
                 lua_bin = os.path.join(sqroot, "usr/bin/lua")
                 sms_lua = os.path.join(sqroot, "usr/bin/read_pcie_sms.lua")
                 if os.path.exists(lua_bin) and os.path.isfile(sms_lua):
-                    lchk = run_cmd([qemu_user, "-L", sqroot, lua_bin, "-e", f"assert(loadfile({sms_lua!r}))"], timeout=20)
+                    lchk = run_cmd([*qemu_prefix, lua_bin, "-e", f"assert(loadfile({sms_lua!r}))"], timeout=20)
                     if lchk.returncode != 0:
                         qemu_ok = False
-                        result["errors"].append(f"Lỗi Lua aarch64 trên read_pcie_sms.lua: {lchk.stderr.strip()}")
+                        result["errors"].append(f"Lỗi Lua trên read_pcie_sms.lua: {lchk.stderr.strip()}")
                 result["qemu_aarch64_ok"] = qemu_ok
                 if not qemu_ok:
                     result["ok"] = False
