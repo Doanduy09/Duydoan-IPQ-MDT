@@ -18,7 +18,7 @@ import re
 import subprocess
 import sys
 
-ACTIVE_STATUSES = {"in_progress", "queued", "pending", "waiting"}
+ACTIVE_STATUSES = {"in_progress", "queued", "pending", "waiting", "requested"}
 GENERATED_TAG_RE = re.compile(r"(.+-)\d{4}\.\d{2}\.\d{2}-\d{4}(?:-r\d+-a\d+)?")
 RUN_IN_TAG_RE = re.compile(r"-r(\d+)-a\d+$")
 
@@ -67,16 +67,17 @@ def gh_paginated(endpoint: str, key: str, timeout=60):
     return items
 
 
-def get_active_run_ids(repo: str, cur_run_id: int) -> set[int]:
+def get_active_run_ids(repo: str, cur_run_id: int) -> tuple[set[int], bool]:
     active = {cur_run_id} if cur_run_id > 0 else set()
-    try:
-        runs = gh_json(["run", "list", "--repo", repo, "--limit", "100", "--json", "databaseId,status"])
-        for r in runs:
-            if r.get("status") in ACTIVE_STATUSES:
+    for status in ("in_progress", "queued", "waiting", "pending", "requested"):
+        try:
+            runs = gh_json(["run", "list", "--repo", repo, "--status", status, "--limit", "100", "--json", "databaseId"])
+            for r in runs:
                 active.add(int(r["databaseId"]))
-    except Exception as exc:
-        print(f"[WARN] active run lookup failed: {exc}", flush=True)
-    return active
+        except Exception as exc:
+            print(f"[WARN] active run lookup failed (status={status}): {exc}", flush=True)
+            return active, False
+    return active, True
 
 
 def purge_old_workflow_runs(repo: str, wf_name: str, cur_run_id: int, keep_success: int = 1) -> None:
@@ -108,7 +109,22 @@ def purge_old_workflow_runs(repo: str, wf_name: str, cur_run_id: int, keep_succe
     print(f">> [PRE-CLEAN] Purged {deleted} old run(s) for '{wf_name}' (kept {kept_success} recent success).", flush=True)
 
 
-def purge_completed_artifacts(repo: str, active_ids: set[int]) -> None:
+def is_run_completed(repo: str, run_id: int, cache: dict[int, bool]) -> bool:
+    if run_id <= 0:
+        return False
+    if run_id in cache:
+        return cache[run_id]
+    try:
+        info = gh_json(["api", f"repos/{repo}/actions/runs/{run_id}"])
+        done = isinstance(info, dict) and info.get("status") == "completed"
+    except Exception as exc:
+        print(f"[WARN] run {run_id} status check failed (fail-closed): {exc}", flush=True)
+        done = False
+    cache[run_id] = done
+    return done
+
+
+def purge_completed_artifacts(repo: str, active_ids: set[int], run_cache: dict[int, bool]) -> None:
     try:
         artifacts = gh_paginated(f"repos/{repo}/actions/artifacts?per_page=100", "artifacts")
     except Exception as exc:
@@ -119,7 +135,9 @@ def purge_completed_artifacts(repo: str, active_ids: set[int]) -> None:
     for art in artifacts:
         aid = art.get("id")
         wf_run_id = int((art.get("workflow_run") or {}).get("id") or 0)
-        if not aid or wf_run_id in active_ids:
+        if not aid or wf_run_id <= 0 or wf_run_id in active_ids:
+            continue
+        if not is_run_completed(repo, wf_run_id, run_cache):
             continue
         res = subprocess.run(["gh", "api", "-X", "DELETE", f"repos/{repo}/actions/artifacts/{aid}"], capture_output=True, text=True)
         if res.returncode == 0:
@@ -127,7 +145,7 @@ def purge_completed_artifacts(repo: str, active_ids: set[int]) -> None:
     print(f">> [PRE-CLEAN] Purged {deleted} completed-run artifact(s).", flush=True)
 
 
-def purge_orphan_drafts(repo: str, tag_prefixes: list[str], active_ids: set[int]) -> None:
+def purge_orphan_drafts(repo: str, tag_prefixes: list[str], active_ids: set[int], run_cache: dict[int, bool]) -> None:
     if not tag_prefixes:
         return
     try:
@@ -144,7 +162,10 @@ def purge_orphan_drafts(repo: str, tag_prefixes: list[str], active_ids: set[int]
         if not any(tag.startswith(f"{p}-") for p in tag_prefixes):
             continue
         m = RUN_IN_TAG_RE.search(tag)
-        if m and int(m.group(1)) in active_ids:
+        if not m:
+            continue
+        owner_run_id = int(m.group(1))
+        if owner_run_id in active_ids or not is_run_completed(repo, owner_run_id, run_cache):
             continue
         res = subprocess.run(
             ["gh", "release", "delete", tag, "--repo", repo, "--yes", "--cleanup-tag"],
@@ -263,10 +284,14 @@ def main() -> int:
             prefixes = [str(item["tag_prefix"]) for item in json.loads(matrix_raw).get("include", []) if item.get("tag_prefix")]
         except Exception:
             prefixes = []
-        active_ids = get_active_run_ids(repo, cur_run_id)
-        purge_old_workflow_runs(repo, wf_name, cur_run_id, keep_success=1)
-        purge_completed_artifacts(repo, active_ids)
-        purge_orphan_drafts(repo, prefixes, active_ids)
+        active_ids, active_ok = get_active_run_ids(repo, cur_run_id)
+        run_cache: dict[int, bool] = {}
+        if active_ok:
+            purge_old_workflow_runs(repo, wf_name, cur_run_id, keep_success=1)
+            purge_completed_artifacts(repo, active_ids, run_cache)
+            purge_orphan_drafts(repo, prefixes, active_ids, run_cache)
+        else:
+            print(">> [PRE-CLEAN] Skipping run/artifact/draft purge (fail-closed: active run lookup failed).", flush=True)
         purge_superseded_caches(repo)
         return 0
 
