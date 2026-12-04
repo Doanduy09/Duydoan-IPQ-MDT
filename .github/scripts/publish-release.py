@@ -411,13 +411,28 @@ def collect_assets(fw_dir: str):
     return meta_first + fw_files
 
 
-def reconcile_draft_assets(repo: str, tag: str, expected_names: set[str]) -> None:
-    res = run_gh(["release", "view", tag, "--repo", repo, "--json", "assets"], timeout=60)
-    if res.returncode != 0:
-        raise RuntimeError(f"Could not inspect remote draft assets for {tag}: {res.stderr.strip()}")
-    remote_assets = [a["name"] for a in json.loads(res.stdout).get("assets", [])]
-    remote_set = set(remote_assets)
-    stale = sorted(remote_set - expected_names)
+def reconcile_draft_assets(repo: str, tag: str, expected_sizes: dict[str, int]) -> None:
+    max_attempts = len(BACKOFF_SCHEDULE) + 1
+    res = None
+    err = ""
+    for attempt in range(1, max_attempts + 1):
+        try:
+            res = run_gh(["release", "view", tag, "--repo", repo, "--json", "assets"], timeout=60)
+        except subprocess.TimeoutExpired:
+            res = None
+            err = "Timeout after 60s"
+        else:
+            if res.returncode == 0:
+                break
+            err = (res.stderr or res.stdout or "").strip()
+        if attempt < max_attempts and (res is None or is_retryable(err)):
+            time.sleep(BACKOFF_SCHEDULE[attempt - 1])
+            continue
+        raise RuntimeError(f"Could not inspect remote draft assets for {tag}: {err}")
+
+    remote_map = {a["name"]: int(a.get("size", -1)) for a in json.loads(res.stdout).get("assets", [])}
+    expected_names = set(expected_sizes)
+    stale = sorted(set(remote_map) - expected_names)
     for name in stale:
         print(f">> Pruning stale draft asset before publish: {name}", flush=True)
         run_with_backoff(
@@ -425,9 +440,12 @@ def reconcile_draft_assets(repo: str, tag: str, expected_names: set[str]) -> Non
             ["release", "delete-asset", tag, name, "--repo", repo, "--yes"],
             timeout=120,
         )
-    missing = sorted(expected_names - remote_set)
+    missing = sorted(expected_names - set(remote_map))
     if missing:
         raise RuntimeError(f"[ROM GATE] Remote draft {tag} missing expected asset(s): {', '.join(missing)}")
+    size_mismatch = [n for n, sz in expected_sizes.items() if remote_map.get(n) != sz]
+    if size_mismatch:
+        raise RuntimeError(f"[ROM GATE] Remote draft {tag} asset size mismatch: {', '.join(sorted(size_mismatch))}")
 
 
 def upload_batch(repo: str, tag: str, batch_paths, batch_idx: int, total_batches: int) -> None:
@@ -585,7 +603,7 @@ def main() -> int:
         if idx + 1 < total_batches:
             time.sleep(PACE_SECONDS)
 
-    reconcile_draft_assets(repo, tag, {os.path.basename(p) for p in assets})
+    reconcile_draft_assets(repo, tag, {os.path.basename(p): os.path.getsize(p) for p in assets})
     run_with_backoff(
         f"publish release {tag}",
         ["release", "edit", tag, "--repo", repo, "--draft=false"],

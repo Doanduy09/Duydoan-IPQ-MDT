@@ -14,7 +14,6 @@ Performs 4 Real Hardware/Emulation QA Gates in RAM (/dev/shm) without disk thras
 
 import argparse
 import fcntl
-import gzip
 import hashlib
 import html
 import json
@@ -26,6 +25,7 @@ import sys
 import tarfile
 import tempfile
 import time
+import zlib
 from datetime import datetime, timezone
 
 
@@ -302,12 +302,17 @@ def verify_single_release(repo: str, tag: str) -> dict:
             if not result["sha256_ok"]:
                 result["ok"] = False
                 result["errors"].append(f"Lệch SHA-256 trên {sample_name}!")
+        elif sha_map:
+            result["sha256_ok"] = False
+            result["ok"] = False
+            result["errors"].append(f"Thiếu mã SHA-256 cho {sample_name} trong sha256sums!")
         else:
-            result["sha256_ok"] = True
+            result["sha256_ok"] = False
 
         if sample_name.endswith(".img.gz"):
-            with gzip.open(rom_path, "rb") as gzf:
-                rom_bytes = gzf.read()
+            with open(rom_path, "rb") as rf:
+                # Stream-tolerant gzip decompression ignores appended fwtool metadata bytes after gzip EOF
+                rom_bytes = zlib.decompressobj(16 + zlib.MAX_WBITS).decompress(rf.read())
         else:
             with open(rom_path, "rb") as rf:
                 rom_bytes = rf.read()
@@ -414,7 +419,8 @@ def verify_single_release(repo: str, tag: str) -> dict:
                         q = shutil.which("qemu-mipsel-static" if e_data == 1 else "qemu-mips-static")
                         qemu_prefix = [q, "-L", sqroot] if q else None
                     elif e_machine == 62:  # EM_X86_64
-                        qemu_prefix = []
+                        q = shutil.which("qemu-x86_64-static")
+                        qemu_prefix = [q, "-L", sqroot] if q else None
             if qemu_prefix is not None and os.path.exists(bb_bin):
                 scripts_to_check = [
                     os.path.join(sqroot, "lib/netifd/proto/duydoan5g.sh"),

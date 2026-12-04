@@ -5,7 +5,7 @@
 # ==============================================================================
 
 case "$(cat /tmp/sysinfo/board_name 2>/dev/null)" in
-    wirelesstag,zx7981pd|wirelesstag,zx7981pd-ubootmod) ;;
+    wirelesstag,zx7981pd|wirelesstag,zx7981pd-stock|wirelesstag,zx7981pd-ubootmod) ;;
     *) exit 0 ;;
 esac
 
