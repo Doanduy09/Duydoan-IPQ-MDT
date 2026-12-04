@@ -597,8 +597,8 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           ATTEMPT_SUFFIX="-r${GITHUB_RUN_ID}-a${GITHUB_RUN_ATTEMPT}"
-          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts?per_page=100" \
-            --jq --arg suf "$ATTEMPT_SUFFIX" '.artifacts[] | select((.name | startswith("release-fallback-")) and (.name | endswith($suf)) and (.expired | not)) | [.id, .name] | @tsv' > /tmp/fallback_artifacts.tsv
+          gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts?per_page=100" > /tmp/run_artifacts.json
+          jq -r --arg suf "$ATTEMPT_SUFFIX" '.artifacts[] | select((.name | startswith("release-fallback-")) and (.name | endswith($suf)) and (.expired | not)) | [.id, .name] | @tsv' /tmp/run_artifacts.json > /tmp/fallback_artifacts.tsv
           if [ -s /tmp/fallback_artifacts.tsv ]; then
             echo "has_fallback=true" >> "$GITHUB_OUTPUT"
             cp -f /tmp/fallback_artifacts.tsv "${{ runner.temp }}/fallback_artifacts.tsv"
