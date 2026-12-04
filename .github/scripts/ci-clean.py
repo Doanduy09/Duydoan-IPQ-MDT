@@ -22,6 +22,7 @@ import sys
 ACTIVE_STATUSES = {"in_progress", "queued", "pending", "waiting", "requested"}
 FAILED_GRACE_HOURS = 6.0
 ARTIFACT_GRACE_HOURS = 48.0
+FALLBACK_ARTIFACT_GRACE_HOURS = 24.0
 GENERATED_TAG_RE = re.compile(r"(.+-)\d{4}\.\d{2}\.\d{2}-\d{4}(?:-r\d+-a\d+)?")
 RUN_IN_TAG_RE = re.compile(r"-r(\d+)-a\d+$")
 
@@ -93,7 +94,13 @@ def age_hours_utc(iso_ts: str, now_utc: datetime) -> float | None:
         return None
 
 
-def purge_old_workflow_runs(repo: str, wf_name: str, cur_run_id: int, keep_success: int = 1) -> None:
+def purge_old_workflow_runs(
+    repo: str,
+    wf_name: str,
+    cur_run_id: int,
+    keep_success: int = 1,
+    protected_run_ids: set[int] | None = None,
+) -> None:
     if not wf_name:
         return
     try:
@@ -106,13 +113,14 @@ def purge_old_workflow_runs(repo: str, wf_name: str, cur_run_id: int, keep_succe
         return
 
     now_utc = datetime.now(timezone.utc)
+    protected = protected_run_ids or set()
     kept_success = 0
     deleted = 0
     for r in runs:
         rid = int(r["databaseId"])
         st = r.get("status", "")
         con = r.get("conclusion", "")
-        if rid == cur_run_id or st in ACTIVE_STATUSES:
+        if rid == cur_run_id or st in ACTIVE_STATUSES or rid in protected:
             continue
         if con == "success" and kept_success < keep_success:
             kept_success += 1
@@ -143,31 +151,41 @@ def is_run_completed(repo: str, run_id: int, cache: dict[int, bool]) -> bool:
     return done
 
 
-def purge_completed_artifacts(repo: str, active_ids: set[int], run_cache: dict[int, bool]) -> None:
+def purge_completed_artifacts(repo: str, active_ids: set[int], run_cache: dict[int, bool]) -> tuple[set[int], bool]:
     try:
         artifacts = gh_paginated(f"repos/{repo}/actions/artifacts?per_page=100", "artifacts")
     except Exception as exc:
         print(f"[WARN] artifact list failed: {exc}", flush=True)
-        return
+        return set(), False
 
     now_utc = datetime.now(timezone.utc)
+    protected_runs: set[int] = set()
     deleted = 0
     for art in artifacts:
+        if art.get("expired"):
+            continue
         aid = art.get("id")
         aname = str(art.get("name") or "")
         wf_run_id = int((art.get("workflow_run") or {}).get("id") or 0)
         if not aid or wf_run_id <= 0 or wf_run_id in active_ids:
+            if wf_run_id > 0:
+                protected_runs.add(wf_run_id)
             continue
-        if not aname.startswith("release-fallback-"):
-            age_h = age_hours_utc(str(art.get("created_at") or ""), now_utc)
-            if age_h is None or age_h < ARTIFACT_GRACE_HOURS:
-                continue
+        grace_h = FALLBACK_ARTIFACT_GRACE_HOURS if aname.startswith("release-fallback-") else ARTIFACT_GRACE_HOURS
+        age_h = age_hours_utc(str(art.get("created_at") or ""), now_utc)
+        if age_h is None or age_h < grace_h:
+            protected_runs.add(wf_run_id)
+            continue
         if not is_run_completed(repo, wf_run_id, run_cache):
+            protected_runs.add(wf_run_id)
             continue
         res = subprocess.run(["gh", "api", "-X", "DELETE", f"repos/{repo}/actions/artifacts/{aid}"], capture_output=True, text=True)
         if res.returncode == 0:
             deleted += 1
-    print(f">> [PRE-CLEAN] Purged {deleted} completed-run artifact(s).", flush=True)
+        else:
+            protected_runs.add(wf_run_id)
+    print(f">> [PRE-CLEAN] Purged {deleted} completed-run artifact(s) (protected {len(protected_runs)} run(s) with retained artifacts).", flush=True)
+    return protected_runs, True
 
 
 def purge_orphan_drafts(repo: str, tag_prefixes: list[str], active_ids: set[int], run_cache: dict[int, bool]) -> None:
@@ -320,8 +338,11 @@ def main() -> int:
         run_cache: dict[int, bool] = {}
         if active_ok:
             purge_orphan_drafts(repo, prefixes, active_ids, run_cache)
-            purge_completed_artifacts(repo, active_ids, run_cache)
-            purge_old_workflow_runs(repo, wf_name, cur_run_id, keep_success=1)
+            protected_runs, art_ok = purge_completed_artifacts(repo, active_ids, run_cache)
+            if art_ok:
+                purge_old_workflow_runs(repo, wf_name, cur_run_id, keep_success=1, protected_run_ids=protected_runs)
+            else:
+                print(">> [PRE-CLEAN] Skipping run purge (fail-closed: artifact lookup failed).", flush=True)
         else:
             print(">> [PRE-CLEAN] Skipping run/artifact/draft purge (fail-closed: active run lookup failed).", flush=True)
         purge_superseded_caches(repo)

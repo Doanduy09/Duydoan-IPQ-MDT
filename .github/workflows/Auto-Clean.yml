@@ -44,8 +44,44 @@ jobs:
 
           repo = os.environ.get("REPO", "")
           current_run_id = int(os.environ.get("CURRENT_RUN_ID", "0"))
-          keep_success = max(1, int(os.environ.get("KEEP_SUCCESS", "1")))
+          raw_keep = os.environ.get("KEEP_SUCCESS", "1").strip()
+          try:
+              keep_success = max(1, int(raw_keep))
+          except ValueError:
+              raise SystemExit(f"Invalid keep_success_runs input: {raw_keep!r}")
           now_utc = datetime.now(timezone.utc)
+
+          protected_artifact_runs = set()
+          try:
+              art_raw = subprocess.check_output(
+                  ["gh", "api", f"repos/{repo}/actions/artifacts?per_page=100", "--paginate"],
+                  text=True,
+              ).strip()
+              dec = json.JSONDecoder()
+              aidx = 0
+              while aidx < len(art_raw):
+                  aobj, aidx = dec.raw_decode(art_raw, aidx)
+                  for art in aobj.get("artifacts", []):
+                      if art.get("expired"):
+                          continue
+                      wr_id = int((art.get("workflow_run") or {}).get("id") or 0)
+                      if wr_id <= 0:
+                          continue
+                      aname = str(art.get("name") or "")
+                      grace_h = 24.0 if aname.startswith("release-fallback-") else 48.0
+                      age_h = 0.0
+                      if art.get("created_at"):
+                          try:
+                              age_h = (now_utc - datetime.fromisoformat(art["created_at"].replace("Z", "+00:00"))).total_seconds() / 3600.0
+                          except Exception:
+                              age_h = 0.0
+                      if age_h < grace_h:
+                          protected_artifact_runs.add(wr_id)
+                  while aidx < len(art_raw) and art_raw[aidx].isspace():
+                      aidx += 1
+          except Exception as e:
+              print(f"Artifact lookup failed (skipping run purge to protect retained artifacts): {e}")
+              exit(0)
 
           try:
               out = subprocess.check_output(
@@ -74,8 +110,8 @@ jobs:
                   print(f"🛡️ [GIỮ LẠI - ĐANG BUILD] Run {rid} ({name} - {branch})")
                   continue
 
-              # Bỏ qua chính bản thân job Auto-Clean này nếu nó đang chạy
-              if rid == current_run_id:
+              # Bỏ qua chính bản thân job Auto-Clean này hoặc run đang sở hữu artifact còn thời hạn bảo vệ
+              if rid == current_run_id or rid in protected_artifact_runs:
                   continue
 
               # Bảo vệ run lỗi mới trong 6 giờ (tính từ updatedAt) để Hermes Sentinel kịp tải log & auto-fix
@@ -91,8 +127,9 @@ jobs:
                       print(f"🛡️ [GIỮ LOG CHO HERMES] Run {rid} ({conclusion}, {age_hours:.1f}h < 6h)")
                       continue
                   print(f"🗑️ [XÓA LỖI/HỦY] Run {rid} ({conclusion})")
-                  subprocess.run(["gh", "run", "delete", str(rid), "--repo", repo], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-                  deleted_count += 1
+                  res = subprocess.run(["gh", "run", "delete", str(rid), "--repo", repo], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                  if res.returncode == 0:
+                      deleted_count += 1
                   continue
 
               # Các run thành công: giữ lại theo từng (workflow, branch) để không xóa nhầm workflow khác
@@ -104,8 +141,9 @@ jobs:
                       print(f"✅ [GIỮ THÀNH CÔNG GẦN NHẤT] Run {rid} ({name} - {branch})")
                   else:
                       print(f"🗑️ [XÓA RUN CŨ] Run {rid} ({name} - {branch})")
-                      subprocess.run(["gh", "run", "delete", str(rid), "--repo", repo], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-                      deleted_count += 1
+                      res = subprocess.run(["gh", "run", "delete", str(rid), "--repo", repo], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                      if res.returncode == 0:
+                          deleted_count += 1
 
           print(f"Hoàn tất dọn dẹp workflow runs! Đã xóa: {deleted_count} runs.")
           PYEOF
@@ -182,12 +220,12 @@ jobs:
                   rm = run_in_tag.search(tag)
                   if rm and int(rm.group(1)) in active_ids:
                       continue
-                  age_h = 999.0
+                  age_h = 0.0
                   if release.get("createdAt"):
                       try:
                           age_h = (now_utc - datetime.fromisoformat(release["createdAt"].replace("Z", "+00:00"))).total_seconds() / 3600.0
                       except Exception:
-                          pass
+                          age_h = 0.0
                   if age_h >= 2.0:
                       print(f"Deleting orphan draft release {tag}", flush=True)
                       res = subprocess.run(["gh", "release", "delete", tag, "--repo", repo, "--yes", "--cleanup-tag"])
@@ -330,29 +368,32 @@ jobs:
 
           deleted = 0
           for art in artifacts:
+              if art.get("expired"):
+                  continue
               wr_id = int((art.get("workflow_run") or {}).get("id") or 0)
               aname = str(art.get("name") or "")
               if wr_id <= 0 or wr_id in active_ids:
                   print(f"🛡️ [GIỮ ARTIFACT ĐANG BUILD] {aname} (run {wr_id})")
                   continue
-              if not aname.startswith("release-fallback-"):
-                  age_h = 0.0
-                  if art.get("created_at"):
-                      try:
-                          age_h = (now_utc - datetime.fromisoformat(art["created_at"].replace("Z", "+00:00"))).total_seconds() / 3600.0
-                      except Exception:
-                          age_h = 0.0
-                  if age_h < 48.0:
-                      print(f"🛡️ [GIỮ ARTIFACT THỬ NGHIỆM <48H] {aname} ({age_h:.1f}h)")
-                      continue
+              grace_h = 24.0 if aname.startswith("release-fallback-") else 48.0
+              age_h = 0.0
+              if art.get("created_at"):
+                  try:
+                      age_h = (now_utc - datetime.fromisoformat(art["created_at"].replace("Z", "+00:00"))).total_seconds() / 3600.0
+                  except Exception:
+                      age_h = 0.0
+              if age_h < grace_h:
+                  print(f"🛡️ [GIỮ ARTIFACT <{int(grace_h)}H] {aname} ({age_h:.1f}h)")
+                  continue
               aid = art.get("id")
               print(f"🗑️ [XÓA ARTIFACT ĐÃ HOÀN TẤT] {aname} (id={aid}, run={wr_id})")
-              subprocess.run(
+              res = subprocess.run(
                   ["gh", "api", "-X", "DELETE", f"repos/{repo}/actions/artifacts/{aid}"],
                   stdout=subprocess.DEVNULL,
                   stderr=subprocess.DEVNULL,
               )
-              deleted += 1
+              if res.returncode == 0:
+                  deleted += 1
 
           print(f"Hoàn tất dọn Artifacts! Đã xóa: {deleted} artifact.")
           PYEOF

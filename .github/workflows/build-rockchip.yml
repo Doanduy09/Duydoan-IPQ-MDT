@@ -1,0 +1,705 @@
+name: "[rockchip] Build Rockchip ARMv8 (R2S..R6S, R66S/R68S, T68M, OPi5+) (K6.18)"
+
+run-name: "[rockchip] Build rockchip/armv8 (SNAPSHOT K6.18 | PassWall=${{ inputs.passwall || 'both' }})"
+
+on:
+  push:
+    branches:
+      - rockchip
+    paths-ignore:
+      - '**.md'
+      - 'docs/**'
+      - '.github/ISSUE_TEMPLATE/**'
+      - '.github/workflows/Auto-Clean.yml'
+      - '.github/workflows/sync-immortalwrt.yml'
+      - '.github/workflows/build-*.yml'
+      - '!.github/workflows/build-rockchip.yml'
+  schedule:
+    # 03:30 AM ICT hàng ngày (20:30 UTC) — Rockchip ARMv8 K6.18 (giãn cách 45p sau master-passwall)
+    - cron: '30 20 * * *'
+  workflow_dispatch:
+    inputs:
+      passwall:
+        description: 'Biến thể PassWall (both = Cả hai, false = Không PassWall, true = Có PassWall)'
+        required: true
+        default: 'both'
+        type: choice
+        options:
+          - 'both'
+          - 'false'
+          - 'true'
+      modem_revision:
+        description: 'Commit modem để build thử (40 ký tự, yêu cầu release=false)'
+        required: false
+        type: string
+      release:
+        description: 'Xuất bản lên GitHub Releases'
+        required: false
+        default: true
+        type: boolean
+
+concurrency:
+  group: duydoan-wrt-rockchip
+  cancel-in-progress: ${{ github.event_name == 'push' }}
+
+permissions:
+  contents: write
+  actions: write
+
+jobs:
+  plan:
+    name: "Plan [rockchip] Matrix (PassWall=${{ inputs.passwall || 'both' }})"
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    outputs:
+      matrix: ${{ steps.set-matrix.outputs.matrix }}
+      source_sha: ${{ steps.source.outputs.sha }}
+    steps:
+      - name: Validate trial modem revision
+        if: github.event_name == 'workflow_dispatch' && inputs.modem_revision != ''
+        env:
+          DOANDUY_MODEM_REVISION: ${{ inputs.modem_revision }}
+          RELEASE: ${{ inputs.release }}
+        run: |
+          if [[ ! "$DOANDUY_MODEM_REVISION" =~ ^[0-9a-f]{40}$ || "$RELEASE" != false ]]; then
+            echo "::error::A trial modem revision requires a full lowercase Git SHA and release=false"
+            exit 1
+          fi
+
+      - name: Resolve firmware source commit
+        id: source
+        env:
+          SOURCE_BRANCH: rockchip
+          EVENT_REF: ${{ github.ref }}
+          EVENT_SHA: ${{ github.sha }}
+        run: |
+          if [[ "$EVENT_REF" == "refs/heads/$SOURCE_BRANCH" ]]; then
+            sha="$EVENT_SHA"
+          else
+            repo_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git"
+            result=$(git ls-remote --exit-code "$repo_url" "refs/heads/$SOURCE_BRANCH")
+            sha=${result%%$'\t'*}
+          fi
+          [[ "$sha" =~ ^[0-9a-f]{40}$ ]]
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+
+      - name: Generate Build Matrix for rockchip
+        id: set-matrix
+        env:
+          PW_OPT: ${{ inputs.passwall || 'both' }}
+        run: |
+          python3 - << 'PYEOF' > matrix.json
+          import json, os
+
+          pw_opt = os.environ.get("PW_OPT", "both")
+          pw_modes = [False, True] if pw_opt == "both" else [pw_opt == "true"]
+          include = []
+          for pw in pw_modes:
+              badge = "[Có PassWall]" if pw else "[Không PassWall]"
+              tag_prefix = "Duydoan-Master-Passwall-Rockchip-ARMv8-All" if pw else "Duydoan-Master-Rockchip-ARMv8-All"
+              include.append({
+                  "id": "rockchip-armv8",
+                  "ref": "rockchip",
+                  "config": "rockchip_armv8_all.config",
+                  "target_dir": "bin/targets/rockchip/armv8",
+                  "passwall": pw,
+                  "title": f"Rockchip ARMv8 (K6.18 | mac80211 | R2S..R6S, R66S/R68S, T68M, OPi5+) {badge}",
+                  "job_title": f"[rockchip] Rockchip ARMv8 (K6.18) {badge}",
+                  "tag_prefix": tag_prefix,
+                  "release_title": f"[rockchip] Duydoan-SNAPSHOT-K6.18 Rockchip ARMv8 [mac80211] {badge} Unified All-Devices Release",
+              })
+          print(json.dumps({"include": include}))
+          PYEOF
+          MATRIX=$(cat matrix.json)
+          echo "matrix=$MATRIX" >> "$GITHUB_OUTPUT"
+          echo "Matrix (rockchip): $MATRIX"
+
+      - name: Checkout Cleanup Script
+        if: always()
+        uses: actions/checkout@v5
+        with:
+          ref: ${{ steps.source.outputs.sha }}
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+
+      - name: Pre-Build GitHub Clean (Purge Old Runs, Drafts, Artifacts & Caches)
+        if: always()
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          CUR_RUN_ID: ${{ github.run_id }}
+          WF_NAME: ${{ github.workflow }}
+          MATRIX_JSON: ${{ steps.set-matrix.outputs.matrix }}
+        run: python3 "$GITHUB_WORKSPACE/.github/scripts/ci-clean.py" --pre-build
+
+  build:
+    name: "Build ${{ matrix.job_title }}"
+    needs: plan
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJson(needs.plan.outputs.matrix) }}
+
+    env:
+      EXPECTED_BUILD_TARGET: ${{ matrix.target_dir }}
+      REQUIRED_DEVICE_PROFILE: friendlyarm_nanopi-r5s
+
+    steps:
+      - name: Checkout Branch (rockchip)
+        uses: actions/checkout@v5
+        with:
+          ref: ${{ needs.plan.outputs.source_sha }}
+          persist-credentials: false
+
+      - name: Record checked-out source commit
+        env:
+          SOURCE_BRANCH: rockchip
+        run: |
+          sha=$(git rev-parse HEAD)
+          git update-ref "refs/remotes/origin/$SOURCE_BRANCH" "$sha"
+          git switch -C "$SOURCE_BRANCH" --track "origin/$SOURCE_BRANCH"
+          echo "RELEASE_SOURCE_SHA=$sha" >> "$GITHUB_ENV"
+
+      - name: Free Disk, Mount /mnt SSD & Install Build Dependencies
+        env:
+          DEBIAN_FRONTEND: noninteractive
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup
+          sudo docker system prune -af --volumes || true
+          sudo -E apt-get -qq update
+          sudo -E apt-get -qq install -y --no-install-recommends \
+            autoconf automake autopoint bc binutils bison build-essential bzip2 ca-certificates \
+            ccache clang cmake cpio curl device-tree-compiler dos2unix file flex gawk gettext \
+            gcc-multilib g++-multilib genisoimage git gperf help2man intltool jq \
+            libbpf-dev libc6-dev-i386 libclang-dev libdw-dev libelf-dev libglib2.0-dev \
+            libgmp3-dev libgnutls28-dev libltdl-dev libmpc-dev libmpfr-dev libncurses-dev libreadline-dev \
+            libssl-dev libtool lld llvm ninja-build p7zip p7zip-full patch perl pkgconf \
+            python3 python3-cryptography python3-dev python3-docutils python3-packaging \
+            python3-pip python3-ply python3-pyelftools python3-setuptools qemu-utils re2c \
+            rsync squashfs-tools subversion swig texinfo u-boot-tools unzip wget xmlto xxd xz-utils \
+            zlib1g-dev zstd
+          sudo timedatectl set-timezone "Asia/Ho_Chi_Minh"
+
+          sudo mkdir -p /mnt/build_wrt/.ccache /mnt/build_wrt/build_dir /mnt/build_wrt/staging_dir /mnt/build_wrt/dl
+          sudo chown -R "$USER:$USER" /mnt/build_wrt
+          for d in .ccache build_dir staging_dir dl; do
+            rm -rf "$GITHUB_WORKSPACE/$d"
+            ln -sfn "/mnt/build_wrt/$d" "$GITHUB_WORKSPACE/$d"
+          done
+          df -h / /mnt/build_wrt && free -h
+          AVAIL_GB=$(df -BG --output=avail /mnt/build_wrt | tail -n1 | tr -dc '0-9')
+          if [ "${AVAIL_GB:-0}" -lt 15 ]; then
+            echo "::error::Insufficient disk space on /mnt/build_wrt (${AVAIL_GB}GB < 15GB)"
+            exit 1
+          fi
+
+          python3 - << 'PYEOF'
+          import json, os, re
+          mf = "scripts/projectsmirrors.json"
+          if os.path.isfile(mf):
+              with open(mf, "r", encoding="utf-8") as f:
+                  data = json.load(f)
+              bad = re.compile(r"(\.cn/|tencent|aliyun)", re.I)
+              for k, v in list(data.items()):
+                  if isinstance(v, list):
+                      filtered = [u for u in v if not bad.search(str(u))]
+                      if filtered:
+                          data[k] = filtered
+              with open(mf, "w", encoding="utf-8") as f:
+                  json.dump(data, f, indent="\t")
+                  f.write("\n")
+          PYEOF
+          df -h
+
+      - name: Restore Build Cache (rockchip / ${{ matrix.id }})
+        id: cache-restore
+        uses: actions/cache/restore@v5
+        with:
+          path: |
+            /mnt/build_wrt/.ccache
+            /mnt/build_wrt/staging_dir/host*
+            /mnt/build_wrt/staging_dir/tool*
+          key: wrt-rockchip-${{ matrix.id }}-${{ hashFiles('tools/**', 'toolchain/**', 'feeds.conf.default', matrix.config) }}
+          restore-keys: |
+            wrt-rockchip-${{ matrix.id }}-
+
+      - name: Prepare Restored Build Cache
+        if: steps.cache-restore.outputs.cache-matched-key != ''
+        run: |
+          if [ "${{ steps.cache-restore.outputs.cache-hit }}" = "true" ]; then
+            echo ">> [CACHE EXACT HIT] Restoring host/toolchain timestamps cleanly."
+            find /mnt/build_wrt/staging_dir -type d -name "stamp" -not -path "*target*" | while read -r DIR; do
+              find "$DIR" -type f -exec touch {} +
+            done
+            mkdir -p tmp
+            echo "1" > tmp/.build
+          else
+            echo ">> [CACHE FALLBACK] Pruning stale host*/tool* (keeping .ccache only) to avoid toolchain drift."
+            rm -rf /mnt/build_wrt/staging_dir/host* /mnt/build_wrt/staging_dir/tool* \
+                   /mnt/build_wrt/build_dir/host* /mnt/build_wrt/build_dir/toolchain-*
+          fi
+
+      - name: Prepare Feeds & Driver Compatibility Patches
+        env:
+          DOANDUY_MODEM_REVISION: ${{ inputs.modem_revision }}
+        run: |
+          chmod +x scripts/ci-prepare.sh .github/scripts/*.sh
+          ./scripts/ci-prepare.sh
+          for link in package/feeds/video/qt5base package/feeds/luci/luci-app-fwknopd; do
+            if [ -L "$link" ]; then
+              unlink "$link"
+            fi
+          done
+          rm -f tmp/.packageinfo tmp/.config-package.in
+
+      - name: Configure Seed & PassWall Toggle (rockchip / passwall=${{ matrix.passwall }})
+        run: |
+          cp "${{ matrix.config }}" .config
+          sed -i '/luci-app-passwall/d; /CONFIG_PACKAGE_xray-core/d; /CONFIG_PACKAGE_haproxy/d; /CONFIG_PACKAGE_athena-led/d; /CONFIG_PACKAGE_luci-app-athena-led/d' .config
+          echo "CONFIG_CCACHE=y" >> .config
+          echo "# CONFIG_PACKAGE_athena-led is not set" >> .config
+          echo "# CONFIG_PACKAGE_luci-app-athena-led is not set" >> .config
+          echo "# CONFIG_TARGET_ROOTFS_EXT4FS is not set" >> .config
+          echo "# CONFIG_TARGET_ROOTFS_INITRAMFS is not set" >> .config
+
+          if [ "${{ matrix.passwall }}" = "true" ]; then
+            echo ">> [PASSWALL 2] Bật PassWall 2 (Sing-Box + Nftables + Tiếng Việt) cho Rockchip ARMv8..."
+            cat << 'EOF' >> .config
+          # CONFIG_PACKAGE_luci-app-passwall is not set
+          CONFIG_LUCI_LANG_vi=y
+          CONFIG_PACKAGE_luci-app-passwall2=y
+          CONFIG_PACKAGE_luci-i18n-passwall2-vi=y
+          CONFIG_PACKAGE_luci-app-passwall2_Basic_Core_SingBox=y
+          # CONFIG_PACKAGE_luci-app-passwall2_Basic_Core_All is not set
+          # CONFIG_PACKAGE_luci-app-passwall2_Basic_Core_Xray is not set
+          CONFIG_PACKAGE_luci-app-passwall2_Nftables_Transparent_Proxy=y
+          # CONFIG_PACKAGE_luci-app-passwall2_Iptables_Transparent_Proxy is not set
+          # CONFIG_PACKAGE_luci-app-passwall2_INCLUDE_Haproxy is not set
+          # CONFIG_PACKAGE_luci-app-passwall2_INCLUDE_Shadowsocks_Rust_Client is not set
+          # CONFIG_PACKAGE_luci-app-passwall2_INCLUDE_Shadowsocks_Rust_Server is not set
+          # CONFIG_PACKAGE_luci-app-passwall2_INCLUDE_ShadowsocksR_Libev_Client is not set
+          # CONFIG_PACKAGE_luci-app-passwall2_INCLUDE_ShadowsocksR_Libev_Server is not set
+          # CONFIG_PACKAGE_luci-app-passwall2_INCLUDE_Simple_Obfs is not set
+          # CONFIG_PACKAGE_luci-app-passwall2_INCLUDE_V2ray_Plugin is not set
+          # CONFIG_PACKAGE_xray-core is not set
+          # CONFIG_PACKAGE_v2ray-plugin is not set
+          # CONFIG_PACKAGE_shadowsocks-rust-sslocal is not set
+          # CONFIG_PACKAGE_shadowsocks-rust-ssserver is not set
+          # CONFIG_PACKAGE_shadowsocksr-libev-ssr-local is not set
+          # CONFIG_PACKAGE_shadowsocksr-libev-ssr-redir is not set
+          # CONFIG_PACKAGE_simple-obfs-client is not set
+          # CONFIG_PACKAGE_haproxy is not set
+          CONFIG_PACKAGE_sing-box=y
+          CONFIG_SING_BOX_BUILD_QUIC=y
+          CONFIG_SING_BOX_BUILD_UTLS=y
+          CONFIG_SING_BOX_BUILD_WIREGUARD=y
+          CONFIG_SING_BOX_BUILD_GVISOR=y
+          CONFIG_SING_BOX_BUILD_CLASH_API=y
+          # CONFIG_SING_BOX_BUILD_TAILSCALE is not set
+          # CONFIG_SING_BOX_BUILD_ACME is not set
+          CONFIG_PACKAGE_chinadns-ng=y
+          CONFIG_PACKAGE_geoview=y
+          CONFIG_PACKAGE_v2ray-geoip=y
+          CONFIG_PACKAGE_v2ray-geosite=y
+          EOF
+          else
+            echo "# CONFIG_PACKAGE_luci-app-passwall is not set" >> .config
+            echo "# CONFIG_PACKAGE_luci-app-passwall2 is not set" >> .config
+            echo "# CONFIG_PACKAGE_sing-box is not set" >> .config
+          fi
+
+          echo "CONFIG_PACKAGE_luci-app-doanduy-modem=y" >> .config
+          echo "# CONFIG_LUCI_LANG_zh_Hans is not set" >> .config
+          echo "# CONFIG_PACKAGE_default-settings-chn is not set" >> .config
+          echo "CONFIG_PACKAGE_default-settings=y" >> .config
+          echo "CONFIG_LUCI_LANG_vi=y" >> .config
+          echo "CONFIG_PACKAGE_luci-i18n-base-vi=y" >> .config
+          echo "CONFIG_PACKAGE_luci-i18n-firewall-vi=y" >> .config
+          echo "CONFIG_PACKAGE_luci-i18n-package-manager-vi=y" >> .config
+          echo "CONFIG_PACKAGE_curl=y" >> .config
+          echo "CONFIG_PACKAGE_wget-ssl=y" >> .config
+
+          bash .github/scripts/prepare-build-host.sh
+          bash .github/scripts/inject-common-kmods.sh
+          if grep -q '^define Package/input-support$' package/system/hardware-support/Makefile; then
+            sed -i '/^CONFIG_PACKAGE_input-support=/d; /^# CONFIG_PACKAGE_input-support is not set$/d' .config
+            echo 'CONFIG_PACKAGE_input-support=y' >> .config
+          fi
+          make defconfig
+          bash .github/scripts/inject-common-kmods.sh .config --check
+          if ! grep -q '^CONFIG_PACKAGE_luci-app-doanduy-modem=y$' .config; then
+            echo "::error::CRITICAL — luci-app-doanduy-modem=y dropped by make defconfig!" >&2
+            exit 1
+          fi
+          if [ "${{ matrix.passwall }}" = "true" ]; then
+            for req_pw in CONFIG_PACKAGE_luci-app-passwall2=y CONFIG_PACKAGE_luci-i18n-passwall2-vi=y CONFIG_PACKAGE_sing-box=y; do
+              if ! grep -q "^${req_pw}$" .config; then
+                echo "::error::CRITICAL — ${req_pw} dropped by make defconfig!" >&2
+                exit 1
+              fi
+            done
+            if grep -q '^CONFIG_PACKAGE_xray-core=y$' .config; then
+              echo "::error::CRITICAL — bloat xray-core=y still active in PassWall 2 Sing-Box build!" >&2
+              exit 1
+            fi
+          fi
+          if grep -q '^CONFIG_USE_LLVM_BUILD=y$' .config; then
+            echo "ERROR: CONFIG_USE_LLVM_BUILD=y still active — host LLVM BPF override failed!" >&2
+            exit 1
+          fi
+          bash .github/scripts/prepare-rust.sh
+          echo ">> [rockchip] Active target devices count: $(grep -c '^CONFIG_TARGET_DEVICE_.*=y$' .config || echo 0)"
+
+      - name: Download Package Sources
+        run: |
+          make download -j$(nproc) || make download -j4
+          find dl/ -size -1024c -exec ls -l {} \;
+          find dl/ -size -1024c -exec rm -f {} \;
+
+      - name: Compile Firmware (rockchip / passwall=${{ matrix.passwall }})
+        id: compile
+        env:
+          CCACHE_DIR: /mnt/build_wrt/.ccache
+          CCACHE_MAXSIZE: 1.5G
+          CCACHE_COMPRESS: 1
+          CMAKE_POLICY_VERSION_MINIMUM: "3.5"
+        run: |
+          echo -e "$(nproc) thread compile for [rockchip] ${{ matrix.title }}"
+          make -j$(nproc) || make -j1 V=s
+          ccache -s || true
+          echo "status=success" >> "$GITHUB_OUTPUT"
+
+      - name: Save Build Cache (rockchip / ${{ matrix.id }})
+        if: success() && inputs.modem_revision == '' && steps.cache-restore.outputs.cache-hit != 'true' && (matrix.passwall == false || inputs.passwall == 'true')
+        uses: actions/cache/save@v5
+        with:
+          key: wrt-rockchip-${{ matrix.id }}-${{ hashFiles('tools/**', 'toolchain/**', 'feeds.conf.default', matrix.config) }}
+          path: |
+            /mnt/build_wrt/.ccache
+            /mnt/build_wrt/staging_dir/host*
+            /mnt/build_wrt/staging_dir/tool*
+
+      - name: Prepare & Clean Firmware Artifacts
+        id: organize
+        if: steps.compile.outputs.status == 'success'
+        run: |
+          cd "${{ matrix.target_dir }}"
+          rm -rf packages kernel-debug.tar.zst
+          echo "FIRMWARE=$PWD" >> "$GITHUB_ENV"
+          echo "BUILD_DATE=$(date +'%Y.%m.%d-%H%M')" >> "$GITHUB_ENV"
+          echo "status=success" >> "$GITHUB_OUTPUT"
+
+      - name: Validate and prepare firmware assets
+        id: prepare
+        if: steps.organize.outputs.status == 'success'
+        env:
+          RELEASE_TAG: ${{ matrix.tag_prefix }}-${{ env.BUILD_DATE }}-r${{ github.run_id }}-a${{ github.run_attempt }}
+          RELEASE_BRANCH: rockchip
+          RELEASE_PASSWALL: ${{ matrix.passwall }}
+        run: python3 "$GITHUB_WORKSPACE/.github/scripts/publish-release.py" --prepare
+
+      - name: Generate Dynamic Release Notes (Rockchip ARMv8)
+        if: steps.organize.outputs.status == 'success' && (github.event_name != 'workflow_dispatch' || inputs.release != false)
+        env:
+          MATRIX_TITLE: ${{ matrix.title }}
+          MATRIX_RELEASE_TITLE: ${{ matrix.release_title }}
+        run: |
+          python3 - << 'PYEOF'
+          import glob, json, os, re
+
+          fw_dir = os.environ["FIRMWARE"]
+          rel_title = os.environ.get("MATRIX_RELEASE_TITLE", os.environ["MATRIX_TITLE"])
+          build_date = os.environ["BUILD_DATE"]
+          profiles = []
+          profiles_path = os.path.join(fw_dir, "profiles.json")
+          if os.path.isfile(profiles_path):
+              with open(profiles_path, "r", encoding="utf-8") as f:
+                  profiles = sorted(json.load(f).get("profiles", {}).keys())
+
+          mf_pkgs = set()
+          kernel_ver = ""
+          for mf in glob.glob(os.path.join(fw_dir, "*.manifest")):
+              with open(mf, "r", encoding="utf-8", errors="replace") as f:
+                  for ln in f:
+                      pkg, _, ver = ln.partition(" - ")
+                      pkg = pkg.strip()
+                      if pkg:
+                          mf_pkgs.add(pkg)
+                          if pkg == "kernel" and ver.strip() and not kernel_ver:
+                              m_k = re.match(r"(\d+\.\d+\.\d+)", ver.strip())
+                              if m_k:
+                                  kernel_ver = m_k.group(1)
+
+          core_pkgs = ("luci-app-passwall2", "luci-i18n-passwall2-vi", "sing-box", "chinadns-ng", "geoview")
+          has_pw = ("luci-app-passwall" in mf_pkgs) or ("luci-app-passwall2" in mf_pkgs)
+          has_modem = "luci-app-doanduy-modem" in mf_pkgs
+          found_cores = [p for p in core_pkgs if p in mf_pkgs]
+          pw_line = (
+              f"✅ **CÓ tích hợp PassWall 2 (Sing-Box + Nftables + Tiếng Việt)** (`{', '.join(found_cores)}`)"
+              if has_pw
+              else "❌ **KHÔNG tích hợp PassWall** (Bản Thuần / No-PassWall)"
+          )
+          k_label = f"Kernel {kernel_ver}" if kernel_ver else "SNAPSHOT Kernel 6.18"
+          modem_line = "✅ `luci-app-doanduy-modem` + `uqmi` + `umbim` + `atinout` + USB/M.2 PCIe 5G + Tailscale Auto-Key (tích hợp sẵn trong ROM)" if has_modem else "⚠️ Chưa phát hiện trong manifest"
+
+          lines = [
+              f"### 🚀 {rel_title} ({build_date})",
+              "",
+              f"* **Source Branch**: `rockchip`",
+              f"* **Source Commit**: `{os.environ['RELEASE_SOURCE_SHA']}`",
+              f"* **Base Version**: ImmortalWrt Master SNAPSHOT (APK) ({k_label}, chuẩn `mac80211`)",
+              f"* **PassWall**: {pw_line}",
+              f"* **Modem 5G & SmartHome Suite**: {modem_line}",
+              "* **Default Theme**: LuCI Argon (Tiếng Việt + Argon Config đầy đủ)",
+              "",
+              f"#### 📦 Danh Sách {len(profiles)} Thiết Bị Rockchip ARMv8 Trong Bản Phát Hành Này:",
+          ]
+          for p in profiles:
+              lines.append(f"- `{p}`")
+          lines.extend([
+              "",
+              "#### ⚠️ Lưu Ý Nạp Firmware Rockchip:",
+              "- Giải nén file `*-squashfs-sysupgrade.img.gz` ra `.img` để ghi trực tiếp lên thẻ nhớ TF / eMMC (hoặc nâng cấp trong LuCI với các máy đang chạy ImmortalWrt).",
+              "- Đối chiếu mã kiểm tra trong tệp `sha256sums` đi kèm trước khi nạp firmware.",
+          ])
+
+          with open("release_notes.md", "w", encoding="utf-8") as out:
+              out.write("\n".join(lines) + "\n")
+          PYEOF
+
+      - name: Upload Firmware to Actions Artifacts
+        uses: actions/upload-artifact@v6
+        if: steps.organize.outputs.status == 'success' && github.event_name == 'workflow_dispatch' && inputs.release == false
+        with:
+          name: ${{ matrix.tag_prefix }}_${{ env.BUILD_DATE }}
+          path: ${{ steps.prepare.outputs.asset_paths }}
+          if-no-files-found: error
+          retention-days: 3
+
+      - name: Create GitHub Release (Batched & Rate-Limit Resilient)
+        id: publish
+        continue-on-error: true
+        if: steps.organize.outputs.status == 'success' && (github.event_name != 'workflow_dispatch' || inputs.release != false)
+        env:
+          GH_TOKEN: ${{ secrets.RELEASE_TOKEN || secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          RELEASE_TAG: ${{ matrix.tag_prefix }}-${{ env.BUILD_DATE }}-r${{ github.run_id }}-a${{ github.run_attempt }}
+          RELEASE_BRANCH: rockchip
+          RELEASE_PASSWALL: ${{ matrix.passwall }}
+          RELEASE_TITLE: "${{ matrix.release_title }} (${{ env.BUILD_DATE }})"
+          RELEASE_NOTES_FILE: release_notes.md
+          FIRMWARE_DIR: ${{ env.FIRMWARE }}
+        run: python3 "$GITHUB_WORKSPACE/.github/scripts/publish-release.py"
+
+      - name: Stage Fallback Release Payload
+        if: steps.publish.outcome == 'failure'
+        env:
+          GH_REPO: ${{ github.repository }}
+          RELEASE_BRANCH: rockchip
+          RELEASE_TAG: ${{ matrix.tag_prefix }}-${{ env.BUILD_DATE }}-r${{ github.run_id }}-a${{ github.run_attempt }}
+          RELEASE_PASSWALL: ${{ matrix.passwall }}
+          RELEASE_TITLE: "${{ matrix.release_title }} (${{ env.BUILD_DATE }})"
+          RELEASE_NOTES_FILE: release_notes.md
+          FIRMWARE_DIR: ${{ env.FIRMWARE }}
+        run: python3 "$GITHUB_WORKSPACE/.github/scripts/publish-release.py" --stage-fallback
+
+      - name: Upload Fallback Release Artifact
+        if: steps.publish.outcome == 'failure'
+        uses: actions/upload-artifact@v6
+        with:
+          name: release-fallback-${{ matrix.tag_prefix }}-r${{ github.run_id }}-a${{ github.run_attempt }}
+          path: |
+            ${{ steps.prepare.outputs.asset_paths }}
+            ${{ env.FIRMWARE }}/release_notes.md
+            ${{ env.FIRMWARE }}/release-fallback.json
+          if-no-files-found: error
+          retention-days: 1
+
+  release-fallback:
+    name: "Publish Fallback Releases [rockchip]"
+    needs: [plan, build]
+    if: ${{ !cancelled() && (needs.build.result == 'success' || needs.build.result == 'failure') && (github.event_name != 'workflow_dispatch' || inputs.release != false) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: write
+      actions: write
+    steps:
+      - name: Check Pending Fallback Releases
+        id: check
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          ATTEMPT_SUFFIX="-r${GITHUB_RUN_ID}-a${GITHUB_RUN_ATTEMPT}"
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts?per_page=100" \
+            --jq --arg suf "$ATTEMPT_SUFFIX" '.artifacts[] | select((.name | startswith("release-fallback-")) and (.name | endswith($suf)) and (.expired | not)) | [.id, .name] | @tsv' > /tmp/fallback_artifacts.tsv
+          if [ -s /tmp/fallback_artifacts.tsv ]; then
+            echo "has_fallback=true" >> "$GITHUB_OUTPUT"
+            cp -f /tmp/fallback_artifacts.tsv "${{ runner.temp }}/fallback_artifacts.tsv"
+          else
+            echo "has_fallback=false" >> "$GITHUB_OUTPUT"
+            echo "No pending fallback releases."
+          fi
+
+      - name: Checkout Publisher Script
+        if: steps.check.outputs.has_fallback == 'true'
+        uses: actions/checkout@v5
+        with:
+          ref: ${{ needs.plan.outputs.source_sha }}
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+
+      - name: Publish Fallback Releases (Fresh Token)
+        if: steps.check.outputs.has_fallback == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.RELEASE_TOKEN || secrets.GITHUB_TOKEN }}
+          EXPECTED_RELEASE_SOURCE_SHA: ${{ needs.plan.outputs.source_sha }}
+        run: |
+          set -euo pipefail
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup || true
+          failed=0
+          while IFS=$'\t' read -r aid aname; do
+            [ -n "$aid" ] || continue
+            dir="${{ runner.temp }}/fb_${aid}"
+            rm -rf "$dir" && mkdir -p "$dir"
+            if ! (gh run download "$GITHUB_RUN_ID" -R "$GITHUB_REPOSITORY" -n "$aname" -D "$dir" || {
+              gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$aid/zip" > "${{ runner.temp }}/fb_${aid}.zip"
+              unzip -q "${{ runner.temp }}/fb_${aid}.zip" -d "$dir"
+              rm -f "${{ runner.temp }}/fb_${aid}.zip"
+            }); then
+              echo "::error::Failed to download fallback artifact $aname ($aid)" >&2
+              rm -rf "$dir"
+              failed=$((failed + 1))
+              continue
+            fi
+            if python3 "$GITHUB_WORKSPACE/.github/scripts/publish-release.py" --publish-fallback "$dir"; then
+              gh api -X DELETE "repos/$GITHUB_REPOSITORY/actions/artifacts/$aid" || true
+            else
+              echo "::error::Fallback publish failed for $aname ($aid)" >&2
+              failed=$((failed + 1))
+            fi
+            rm -rf "$dir"
+          done < "${{ runner.temp }}/fallback_artifacts.tsv"
+          if [ "$failed" -gt 0 ]; then
+            exit 1
+          fi
+
+  cache-rollover:
+    name: "Roll Old [rockchip] Caches"
+    needs: [plan, build, release-fallback]
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: Prune Superseded Caches for rockchip
+        run: |
+          set -euo pipefail
+          for tid in rockchip-armv8; do
+            prefix="wrt-rockchip-${tid}-"
+            kept=0
+            while IFS=$'\t' read -r cid ckey; do
+              [ -n "$cid" ] || continue
+              if [ "$kept" -eq 0 ]; then
+                kept=1
+                continue
+              fi
+              gh cache delete "$cid" --repo "$GH_REPO" || true
+            done < <(gh cache list --repo "$GH_REPO" --ref "$GITHUB_REF" --key "$prefix" --sort created_at --order desc --limit 50 --json id,key --jq '.[] | [.id, .key] | @tsv')
+          done
+
+  hermes_audit:
+    name: "Hermes Sentinel Report [rockchip]"
+    needs: [plan, build, release-fallback]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Signal Debian VM Hermes Sentinel (Build Completed)
+        id: vm_signal
+        env:
+          BUILD_RESULT: ${{ (needs.build.result == 'success' && (needs.release-fallback.result == 'success' || needs.release-fallback.result == 'skipped')) && 'success' || needs.build.result == 'cancelled' && 'cancelled' || 'failure' }}
+          REPO: ${{ github.repository }}
+          RUN_ID: ${{ github.run_id }}
+          BRANCH: "rockchip"
+          WORKFLOW_NAME: ${{ github.workflow }}
+          VM_WEBHOOK_URL: ${{ secrets.VM_WEBHOOK_URL }}
+          VM_WEBHOOK_SECRET: ${{ secrets.VM_WEBHOOK_SECRET }}
+        run: |
+          python3 - << 'PYEOF'
+          import hashlib, hmac, json, os, time, urllib.request
+          out_path = os.environ.get("GITHUB_OUTPUT", "")
+          def set_out(k, v):
+              if out_path:
+                  with open(out_path, "a", encoding="utf-8") as f:
+                      f.write(f"{k}={v}\n")
+          url = os.environ.get("VM_WEBHOOK_URL", "").strip()
+          if not url:
+              set_out("delivered", "false")
+              raise SystemExit(0)
+          secret = os.environ.get("VM_WEBHOOK_SECRET", "").strip().encode("utf-8")
+          repo = os.environ.get("REPO", "")
+          run_id = os.environ.get("RUN_ID", "")
+          delivered = False
+          for attempt in range(1, 4):
+              payload = {
+                  "event": "build_completed",
+                  "repo": repo,
+                  "run_id": run_id,
+                  "branch": "rockchip",
+                  "workflow": os.environ.get("WORKFLOW_NAME", ""),
+                  "result": os.environ.get("BUILD_RESULT", "unknown"),
+                  "run_url": f"https://github.com/{repo}/actions/runs/{run_id}",
+                  "ts": int(time.time()),
+              }
+              body = json.dumps(payload, separators=(",", ":")).encode("utf-8")
+              headers = {"Content-Type": "application/json"}
+              if secret:
+                  sig = hmac.new(secret, body, hashlib.sha256).hexdigest()
+                  headers["X-Sentinel-Signature"] = f"sha256={sig}"
+              try:
+                  req = urllib.request.Request(url, data=body, headers=headers, method="POST")
+                  with urllib.request.urlopen(req, timeout=15) as resp:
+                      if 200 <= resp.status < 300:
+                          delivered = True
+                          break
+              except Exception:
+                  if attempt < 3:
+                      time.sleep(5)
+          set_out("delivered", "true" if delivered else "false")
+          PYEOF
+
+      - name: Fallback Direct Telegram (Only if VM Webhook Unreachable)
+        if: steps.vm_signal.outputs.delivered != 'true'
+        env:
+          BUILD_RESULT: ${{ (needs.build.result == 'success' && (needs.release-fallback.result == 'success' || needs.release-fallback.result == 'skipped')) && 'success' || needs.build.result == 'cancelled' && 'cancelled' || 'failure' }}
+          REPO: ${{ github.repository }}
+          RUN_ID: ${{ github.run_id }}
+          TG_BOT_TOKEN: ${{ secrets.TG_BOT_TOKEN }}
+          TG_CHAT_ID: ${{ secrets.TG_CHAT_ID }}
+        run: |
+          python3 - << 'PYEOF'
+          import os, json, urllib.request
+          tg_token = os.environ.get("TG_BOT_TOKEN", "").strip()
+          tg_chat_id = os.environ.get("TG_CHAT_ID", "").strip()
+          if not tg_token or not tg_chat_id:
+              raise SystemExit(0)
+          result = os.environ.get("BUILD_RESULT", "unknown")
+          run_id = os.environ.get("RUN_ID", "")
+          repo = os.environ.get("REPO", "")
+          emoji = "✅" if result == "success" else "⚠️"
+          msg = f"{emoji} <b>[rockchip] BUILD {result.upper()} (SNAPSHOT Kernel 6.18)</b>\n📌 <a href='https://github.com/{repo}/actions/runs/{run_id}'>{run_id}</a>"
+          try:
+              req = urllib.request.Request(
+                  f"https://api.telegram.org/bot{tg_token}/sendMessage",
+                  data=json.dumps({"chat_id": tg_chat_id, "text": msg, "parse_mode": "HTML"}).encode("utf-8"),
+                  headers={"Content-Type": "application/json"}
+              )
+              urllib.request.urlopen(req, timeout=10)
+          except Exception:
+              pass
+          PYEOF
