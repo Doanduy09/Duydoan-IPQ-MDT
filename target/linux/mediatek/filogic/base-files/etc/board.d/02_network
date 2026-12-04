@@ -12,6 +12,7 @@ mediatek_setup_interfaces()
 	viettel,nr3053)
 		ucidef_set_interfaces_lan_wan "lan1 lan2 lan3" wan
 		;;
+	viettel,32x6|\
 	wirelesstag,zx7981pd|\
 	wirelesstag,zx7981pd-stock|\
 	wirelesstag,zx7981pd-ubootmod)
