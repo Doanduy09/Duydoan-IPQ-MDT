@@ -1,7 +1,7 @@
 # [VERIFIED-GOLDEN: workflow-master-passwall2-lean-vi | 2026-11-27 | DO NOT MODIFY UNLESS TARGETED]
-name: "[master-passwall] Build IPQ (Không NSS) + Filogic (PPE HNAT/WED) (K6.18) [Có PassWall]"
+name: "[master-passwall] Build IPQ (Không NSS) + Filogic (PPE HNAT/WED) + x86-64 (K6.18) [Có PassWall]"
 
-run-name: "[master-passwall] Build ${{ inputs.target || 'all (IPQ Không NSS + Filogic PPE HNAT/WED)' }} (SNAPSHOT K6.18) [Có PassWall]"
+run-name: "[master-passwall] Build ${{ inputs.target || 'all (IPQ Không NSS + Filogic PPE HNAT/WED + x86-64)' }} (SNAPSHOT K6.18) [Có PassWall]"
 
 on:
   workflow_dispatch:
