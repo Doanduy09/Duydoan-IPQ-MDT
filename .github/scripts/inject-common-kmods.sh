@@ -20,7 +20,7 @@ if [ "${2:-}" = "--check" ]; then
     fi
     exit 0
 fi
-[ -f "$CFG" ] || exit 0
+[ -f "$CFG" ] || { echo "Missing config file: $CFG" >&2; exit 1; }
 sed -i -E '/^(# )?CONFIG_PACKAGE_(qmodem([-_].*)?|luci-(app|i18n)-qmodem([-_].*)?|quectel[-_]cm([-_].*)?|modem[-_]scand|ubus[-_]at[-_]daemon|tom[-_]modem)(=| is not set)/Id' "$CFG"
 
 if grep -q '^CONFIG_TARGET_ramips_mt7621=y$' "$CFG"; then

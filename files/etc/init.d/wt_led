@@ -15,8 +15,4 @@ start_service() {
     procd_set_param respawn 3600 5 0
     procd_close_instance
 }
-
-stop_service() {
-    killall wt_led_sync.sh 2>/dev/null
-}
 # [/VERIFIED-GOLDEN]

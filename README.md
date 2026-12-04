@@ -18,7 +18,7 @@ gói đã dùng để build.
 
 ## 🗂️ Bảng Ánh Xạ 5 Nhánh Chiến Lược ↔ 7 Kịch Bản & Lịch Build Tự Động Hàng Đêm (ICT / GMT+7)
 
-> **Tất cả lịch cron đều đặt giãn cách 40–45 phút trên nhánh mặc định `master`** để không bao giờ đụng trần 20 job đồng thời của GitHub Actions và hoàn tất sạch trước 05:30 sáng mỗi ngày:
+> **Lịch cron đặt trên nhánh mặc định `master`:** 2 tác vụ hệ thống (`00:07` Auto-Clean, `00:17` Sync) chạy trước 28 phút; 5 pipeline build chính giãn cách đều **40–45 phút** (`00:45`, `01:25`, `02:05`, `02:45`, `03:30`) để không bao giờ đụng trần 20 job đồng thời của GitHub Actions và hoàn tất sạch trước 05:30 sáng mỗi ngày:
 
 | STT | Lịch Tự Động (ICT) | Cron (UTC) | Nhánh Nguồn | Nền Tảng & Kernel | Tăng Tốc Phần Cứng | Dòng Máy Build | PassWall | Kịch Bản GitHub Actions |
 | :-: | :-: | :-: | :--- | :--- | :--- | :--- | :--- | :--- |
@@ -44,8 +44,7 @@ gói đã dùng để build.
 ## 🧭 Chọn Nhanh Bản ROM Phù Hợp
 
 - **Router Qualcomm IPQ60xx / IPQ807x (JDC AX6600, Swaiot S10-SKY, Xiaomi AX3600/AX6/AX9000...):**
-  - Muốn **Full-NSS 12.5** (nhẹ CPU, NAT/PPPoE tốc độ cao) 👉 chọn **`qualcomm-nss-25.12`** (Kernel 6.12).
-  - Muốn **Kernel 6.18 mới nhất / không dùng NSS** 👉 chọn **`master`** hoặc **`master-passwall`**.
+  - Chọn nhánh **`qualcomm-nss-25.12`** (Kernel 6.12 + **Full-NSS 12.5**, nhẹ CPU, NAT/PPPoE tốc độ cao, hỗ trợ cả biến thể `Không PassWall` và `Có PassWall 2`). *(Hai nhánh `master` / `master-passwall` hiện build ma trận Filogic + MT7621 + x86-64).*
 - **Router MediaTek Filogic (ASUS TUF-AX4200/AX6000, Viettel NR3053, Cudy, Xiaomi AX3000T/AX6000...):**
   - Muốn **`mt_wifi` + HNAT/WED** (sóng Wi-Fi khỏe từ driver hãng MediaTek + HNAT/WED phần cứng) 👉 chọn **`filogic-wed-25.12`** (Kernel 6.12).
   - Muốn **`mt76` + PPE HNAT/WED / MT7988 / Wi-Fi 7 / Kernel 6.18** 👉 chọn **`master`** hoặc **`master-passwall`**.
@@ -53,4 +52,4 @@ gói đã dùng để build.
 ## ⚠️ Quy Tắc Flash An Toàn
 1. **Không tích *Keep settings*** khi chuyển giữa bản **Full-NSS** ↔ **Không NSS**, giữa **`mt_wifi`** ↔ **`mt76`**, hoặc giữa các thế hệ Kernel (`6.12` ↔ `6.18`).
 2. Kiểm tra mã toàn vẹn **`sha256sums`** kèm trong Release trước khi nạp firmware.
-3. Tên file chuẩn hóa sẵn theo cấu trúc: `Doanduy-<PhiênBản>-<PassWall|NoPassWall>-<target>-<model>-<sysupgrade|factory>.bin`.
+3. Tên file chuẩn hóa sẵn theo cấu trúc: `Doanduy-<PhiênBản>-<PassWall|NoPassWall>-<target>-<model>-<sysupgrade|factory>.<bin|itb|ubi|img.gz>`.
