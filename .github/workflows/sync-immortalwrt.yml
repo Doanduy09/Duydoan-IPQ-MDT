@@ -144,8 +144,8 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          gh workflow run "build-master.yml" --repo "${{ github.repository }}" -r master -f target=all || true
-          gh workflow run "build-master-passwall.yml" --repo "${{ github.repository }}" -r master-passwall || true
+          gh workflow run "build-master.yml" --repo "${{ github.repository }}" -r master -f target=all -f release=true || true
+          gh workflow run "build-master-passwall.yml" --repo "${{ github.repository }}" -r master-passwall -f target=all -f release=true || true
           gh workflow run "build-qualcomm-nss-25.12.yml" --repo "${{ github.repository }}" -r qualcomm-nss-25.12 || true
           gh workflow run "build-filogic-wed-25.12.yml" --repo "${{ github.repository }}" -r filogic-wed-25.12 || true
           gh workflow run "build-rockchip.yml" --repo "${{ github.repository }}" -r rockchip || true

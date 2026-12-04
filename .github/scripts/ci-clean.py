@@ -27,14 +27,15 @@ ACTIVE_CACHE_PREFIXES = sorted(
         "wrt-master-qualcomm-ipq60xx-",
         "wrt-master-qualcomm-ipq807x-",
         "wrt-master-mediatek-filogic-",
+        "wrt-master-x86-64-",
         "wrt-master-passwall-qualcomm-ipq60xx-",
         "wrt-master-passwall-qualcomm-ipq807x-",
         "wrt-master-passwall-mediatek-filogic-",
+        "wrt-master-passwall-x86-64-",
         "wrt612-qualcomm-nss-25.12-qualcomm-ipq60xx-",
         "wrt612-qualcomm-nss-25.12-qualcomm-ipq807x-",
         "wrt612-filogic-wed-25.12-mediatek-filogic-mt7981-",
         "wrt612-filogic-wed-25.12-mediatek-filogic-mt7986-",
-        "wrt-x86-64-x86-64-",
         "wrt-rockchip-rockchip-armv8-",
     ],
     key=len,
@@ -156,7 +157,7 @@ def purge_orphan_drafts(repo: str, tag_prefixes: list[str], active_ids: set[int]
 def purge_superseded_caches(repo: str) -> None:
     try:
         caches = gh_json(
-            ["cache", "list", "--repo", repo, "--sort", "created_at", "--order", "desc", "--limit", "100", "--json", "id,key"]
+            ["cache", "list", "--repo", repo, "--sort", "created_at", "--order", "desc", "--limit", "100", "--json", "id,key,ref"]
         )
     except Exception as exc:
         print(f"[WARN] cache list failed: {exc}", flush=True)
@@ -167,20 +168,22 @@ def purge_superseded_caches(repo: str) -> None:
     for c in caches:
         cid = str(c.get("id", ""))
         ckey = c.get("key", "")
+        cref = c.get("ref", "")
         if not cid:
             continue
         is_obsolete_612 = ckey.startswith("wrt612-filogic-wed-25.12-mediatek-filogic-") and not (
             ckey.startswith("wrt612-filogic-wed-25.12-mediatek-filogic-mt7981-")
             or ckey.startswith("wrt612-filogic-wed-25.12-mediatek-filogic-mt7986-")
         )
-        if ckey.startswith("ccache-25-") or is_obsolete_612:
+        if ckey.startswith("ccache-25-") or ckey.startswith("wrt-x86-64-") or is_obsolete_612:
             if subprocess.run(["gh", "cache", "delete", cid, "--repo", repo], capture_output=True).returncode == 0:
                 deleted += 1
             continue
         matched = next((p for p in ACTIVE_CACHE_PREFIXES if ckey.startswith(p)), None)
         if matched:
-            if matched not in kept:
-                kept.add(matched)
+            scope_key = (cref, matched)
+            if scope_key not in kept:
+                kept.add(scope_key)
             elif subprocess.run(["gh", "cache", "delete", cid, "--repo", repo], capture_output=True).returncode == 0:
                 deleted += 1
     print(f">> [PRE-CLEAN] Purged {deleted} stale/superseded cache(s); kept {len(kept)} active cache(s).", flush=True)

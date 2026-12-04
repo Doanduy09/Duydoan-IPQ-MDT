@@ -1,7 +1,7 @@
 # [VERIFIED-GOLDEN: workflow-master-v2 | 2026-11-26 | DO NOT MODIFY UNLESS TARGETED]
-name: "[master] Build IPQ (Không NSS) + Filogic (PPE HNAT/WED) + x86-64 (K6.18) [Không PassWall]"
+name: "[master] Build Filogic (PPE HNAT/WED) + x86-64 (K6.18) [Không PassWall]"
 
-run-name: "[master] Build ${{ inputs.target || 'all (IPQ Không NSS + Filogic PPE HNAT/WED + x86-64)' }} (SNAPSHOT K6.18) [Không PassWall]"
+run-name: "[master] Build ${{ inputs.target || 'all (Filogic PPE HNAT/WED + x86-64)' }} (SNAPSHOT K6.18) [Không PassWall]"
 
 on:
   schedule:
