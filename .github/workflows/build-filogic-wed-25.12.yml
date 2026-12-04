@@ -16,8 +16,8 @@ on:
       - '.github/workflows/build-*.yml'
       - '!.github/workflows/build-filogic-wed-25.12.yml'
   schedule:
-    # 00:37 AM ICT hàng ngày (17:37 UTC) — MediaTek Filogic K6.12 WED (hoàn tất trước 08:00 AM ICT)
-    - cron: '37 17 * * *'
+    # 01:15 AM ICT hàng ngày (18:15 UTC) — MediaTek Filogic K6.12 WED (giãn cách 40p sau master, tránh chạm trần 20 job)
+    - cron: '15 18 * * *'
   workflow_dispatch:
     inputs:
       target:
@@ -659,7 +659,7 @@ jobs:
               fi
               echo "Delete superseded cache: $ckey (id=$cid)"
               gh cache delete "$cid" --repo "$GH_REPO" || echo "warn: delete failed for $cid"
-            done < <(gh cache list --repo "$GH_REPO" --key "$prefix" --sort created_at --order desc --limit 50 --json id,key --jq '.[] | [.id, .key] | @tsv')
+            done < <(gh cache list --repo "$GH_REPO" --ref "$GITHUB_REF" --key "$prefix" --sort created_at --order desc --limit 50 --json id,key --jq '.[] | [.id, .key] | @tsv')
           done
 
   hermes_audit:

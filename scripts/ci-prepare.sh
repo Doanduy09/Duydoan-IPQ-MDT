@@ -216,13 +216,12 @@ if has_sdmc_mt3053 and os.path.isfile(plat_sh):
     with open(plat_sh, "r", encoding="utf-8") as f:
         s = f.read()
     orig = s
-    # Hook 1: xiaomi_initial_setup fw_setenv mtdparts
-    m_mtd = re.search(r"([ \t]*xiaomi,mi-router-ax3000t\|\\\n(?:.*\n){0,4}?[ \t]*fw_setenv mtdparts)", s)
-    if m_mtd:
-        window_start = max(0, m_mtd.start() - 120)
-        if "sdmc,mt3053" not in s[window_start:m_mtd.end()]:
-            s = s[:m_mtd.start()] + "\tsdmc,mt3053|\\\n" + s[m_mtd.start():]
-            print("  [FIXED] Restored sdmc,mt3053 -> fw_setenv mtdparts in platform.sh")
+    # Hook 1 (REMOVED): Never attach sdmc,mt3053 to Xiaomi 128MB nmbm0 fw_setenv mtdparts!
+    s = re.sub(
+        r"[ \t]*sdmc,mt3053\|\\\n(?=[ \t]*xiaomi,mi-router-ax3000t\|\\\n(?:.*\n){0,4}?[ \t]*fw_setenv mtdparts)",
+        "",
+        s,
+    )
     # Hook 2: platform_do_upgrade CI_KERN_UBIPART
     m_upg = re.search(r"([ \t]*xiaomi,mi-router-ax3000t\|\\\n(?:.*\n){0,4}?[ \t]*CI_KERN_UBIPART=)", s)
     if m_upg:
@@ -240,8 +239,8 @@ if has_sdmc_mt3053 and os.path.isfile(plat_sh):
     if s != orig:
         with open(plat_sh, "w", encoding="utf-8", newline="\n") as f:
             f.write(s)
-    if s.count("sdmc,mt3053") < 3:
-        print(f"[FATAL] sdmc,mt3053 appears only {s.count('sdmc,mt3053')} time(s) in {plat_sh} (expected >= 3)!", file=sys.stderr)
+    if s.count("sdmc,mt3053") < 2:
+        print(f"[FATAL] sdmc,mt3053 appears only {s.count('sdmc,mt3053')} time(s) in {plat_sh} (expected >= 2)!", file=sys.stderr)
         sys.exit(1)
     print(f"  [PASS] {plat_sh}: sdmc,mt3053 verified in all 3 NAND upgrade hooks.")
 else:

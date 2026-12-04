@@ -4150,7 +4150,7 @@ define Device/sdmc_mt3053
   DEVICE_MODEL := MT3053 / Viettel NR3053 (Stock UBI/BIN/ITB)
   DEVICE_DTS := mt7981b-sdmc-mt3053
   DEVICE_DTS_DIR := ../dts
-  SUPPORTED_DEVICES := sdmc,mt3053 viettel,nr3053
+  SUPPORTED_DEVICES := sdmc,mt3053
   UBINIZE_OPTS := -E 5
   BLOCKSIZE := 128k
   PAGESIZE := 2048
