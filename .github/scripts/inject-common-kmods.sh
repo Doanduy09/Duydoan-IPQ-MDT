@@ -20,9 +20,125 @@ if [ "${2:-}" = "--check" ]; then
     fi
     exit 0
 fi
-[ -f "$CFG" ] || exit 0
+[ -f "$CFG" ] || { echo "Missing config file: $CFG" >&2; exit 1; }
 sed -i -E '/^(# )?CONFIG_PACKAGE_(qmodem([-_].*)?|luci-(app|i18n)-qmodem([-_].*)?|quectel[-_]cm([-_].*)?|modem[-_]scand|ubus[-_]at[-_]daemon|tom[-_]modem)(=| is not set)/Id' "$CFG"
 
+if grep -q '^CONFIG_TARGET_ramips_mt7621=y$' "$CFG"; then
+  cat << 'EOF' >> "$CFG"
+# ==============================================================================
+# [A-MT7621] LEAN RAMIPS MT7621 HARDWARE, PPE OFFLOAD & USB 4G/5G MODEM STANDARD
+# (Omits PCIe MHI/T7xx/QRTR/NTFS3/batman-adv/vxlan/adb bloat to protect 128-512MB RAM & 4MB Kernel)
+# ==============================================================================
+CONFIG_PACKAGE_kmod-usb2=y
+CONFIG_PACKAGE_kmod-usb3=y
+CONFIG_PACKAGE_kmod-usb-hid=y
+CONFIG_PACKAGE_kmod-usb-ledtrig-usbport=y
+CONFIG_PACKAGE_usb-modeswitch=y
+CONFIG_PACKAGE_usbutils=y
+CONFIG_PACKAGE_kmod-usb-net-qmi-wwan=y
+CONFIG_PACKAGE_kmod-usb-net-cdc-mbim=y
+CONFIG_PACKAGE_kmod-usb-net-cdc-ncm=y
+CONFIG_PACKAGE_kmod-usb-net-huawei-cdc-ncm=y
+CONFIG_PACKAGE_kmod-usb-net-cdc-ether=y
+CONFIG_PACKAGE_kmod-usb-net-rndis=y
+CONFIG_PACKAGE_kmod-usb-net-ipheth=y
+CONFIG_PACKAGE_kmod-usb-net-rtl8152=y
+CONFIG_PACKAGE_kmod-usb-serial-option=y
+CONFIG_PACKAGE_kmod-usb-serial-wwan=y
+CONFIG_PACKAGE_kmod-usb-serial-cp210x=y
+CONFIG_PACKAGE_kmod-usb-serial-ch341=y
+CONFIG_PACKAGE_kmod-usb-serial-ftdi=y
+CONFIG_PACKAGE_kmod-usb-serial-pl2303=y
+CONFIG_PACKAGE_kmod-usb-acm=y
+CONFIG_PACKAGE_kmod-usb-wdm=y
+CONFIG_PACKAGE_kmod-usb-storage=y
+CONFIG_PACKAGE_kmod-usb-storage-uas=y
+CONFIG_PACKAGE_kmod-fs-ext4=y
+CONFIG_PACKAGE_kmod-fs-exfat=y
+CONFIG_PACKAGE_kmod-fs-vfat=y
+CONFIG_PACKAGE_kmod-fs-f2fs=y
+CONFIG_PACKAGE_kmod-zram=y
+CONFIG_PACKAGE_zram-swap=y
+CONFIG_PACKAGE_block-mount=y
+CONFIG_PACKAGE_e2fsprogs=y
+CONFIG_PACKAGE_mkf2fs=y
+CONFIG_PACKAGE_f2fsck=y
+CONFIG_PACKAGE_kmod-gpio-button-hotplug=y
+CONFIG_PACKAGE_kmod-input-core=y
+CONFIG_PACKAGE_kmod-input-evdev=y
+CONFIG_PACKAGE_kmod-leds-gpio=y
+CONFIG_PACKAGE_kmod-crypto-hw-eip93=y
+CONFIG_PACKAGE_kmod-nft-offload=y
+CONFIG_PACKAGE_kmod-nf-flow=y
+CONFIG_PACKAGE_kmod-nft-compat=y
+CONFIG_PACKAGE_kmod-nft-fullcone=y
+CONFIG_PACKAGE_kmod-nft-socket=y
+CONFIG_PACKAGE_kmod-nft-tproxy=y
+CONFIG_PACKAGE_kmod-tcp-bbr=y
+CONFIG_PACKAGE_kmod-ifb=y
+CONFIG_PACKAGE_kmod-sched-cake=y
+CONFIG_PACKAGE_kmod-ppp=y
+CONFIG_PACKAGE_kmod-pppoe=y
+CONFIG_PACKAGE_kmod-wireguard=y
+CONFIG_PACKAGE_kmod-tun=y
+CONFIG_PACKAGE_iwinfo=y
+CONFIG_PACKAGE_bridger=y
+CONFIG_PACKAGE_luci-app-turboacc=y
+CONFIG_PACKAGE_luci-i18n-turboacc-vi=y
+CONFIG_PACKAGE_atinout=y
+CONFIG_PACKAGE_umbim=y
+CONFIG_PACKAGE_uqmi=y
+CONFIG_PACKAGE_sms-tool=y
+CONFIG_PACKAGE_picocom=y
+CONFIG_PACKAGE_comgt=y
+CONFIG_PACKAGE_comgt-ncm=y
+CONFIG_PACKAGE_chat=y
+CONFIG_PACKAGE_wwan=y
+CONFIG_PACKAGE_luci-proto-qmi=y
+CONFIG_PACKAGE_luci-proto-mbim=y
+CONFIG_PACKAGE_luci-proto-ncm=y
+CONFIG_PACKAGE_luci-proto-wireguard=y
+CONFIG_PACKAGE_wireguard-tools=y
+CONFIG_PACKAGE_iw=y
+CONFIG_PACKAGE_wireless-regdb=y
+CONFIG_PACKAGE_coreutils-timeout=y
+CONFIG_PACKAGE_coreutils-base64=y
+CONFIG_PACKAGE_coreutils-nohup=y
+CONFIG_PACKAGE_coreutils-sort=y
+CONFIG_PACKAGE_coreutils-stat=y
+CONFIG_PACKAGE_flock=y
+CONFIG_PACKAGE_curl=y
+CONFIG_PACKAGE_wget-ssl=y
+CONFIG_PACKAGE_jq=y
+CONFIG_PACKAGE_xxd=y
+CONFIG_PACKAGE_socat=y
+CONFIG_PACKAGE_etherwake=y
+CONFIG_PACKAGE_zoneinfo-core=y
+CONFIG_PACKAGE_zoneinfo-asia=y
+# CONFIG_PACKAGE_autocore is not set
+CONFIG_PACKAGE_ttyd=y
+CONFIG_PACKAGE_luci-app-ttyd=y
+CONFIG_PACKAGE_luci-compat=y
+CONFIG_PACKAGE_luci-lua-runtime=y
+CONFIG_PACKAGE_ucode-mod-lua=y
+# CONFIG_LUCI_LANG_zh_Hans is not set
+# CONFIG_LUCI_LANG_zh_Hant is not set
+# CONFIG_PACKAGE_default-settings-chn is not set
+CONFIG_PACKAGE_default-settings=y
+CONFIG_LUCI_LANG_vi=y
+CONFIG_PACKAGE_luci-i18n-base-vi=y
+CONFIG_PACKAGE_luci-i18n-firewall-vi=y
+CONFIG_PACKAGE_luci-i18n-package-manager-vi=y
+CONFIG_PACKAGE_luci-i18n-argon-config-vi=y
+CONFIG_PACKAGE_luci-i18n-ttyd-vi=y
+CONFIG_PACKAGE_htop=y
+CONFIG_PACKAGE_iperf3=y
+CONFIG_PACKAGE_ethtool=y
+CONFIG_PACKAGE_nano=y
+CONFIG_VERSIONOPT=y
+CONFIG_VERSION_DIST="Doanduy"
+EOF
+else
 cat << 'EOF' >> "$CFG"
 # ==============================================================================
 # [A] COMMON MANDATORY KMODS & TOOLS (SHARED 1:1 ACROSS ALL IPQ & MTK ROUTERS)
@@ -271,6 +387,7 @@ CONFIG_PACKAGE_nano=y
 CONFIG_VERSIONOPT=y
 CONFIG_VERSION_DIST="Doanduy"
 EOF
+fi
 
 # PassWall extra legacy iptables TProxy kmod if available
 if grep -q '^CONFIG_PACKAGE_luci-app-passwall=y$' "$CFG"; then
@@ -374,8 +491,6 @@ CONFIG_PACKAGE_kmod-conninfra=y
 CONFIG_PACKAGE_kmod-mt_wifi=y
 CONFIG_PACKAGE_kmod-warp=y
 CONFIG_PACKAGE_kmod-mediatek_hnat=y
-CONFIG_PACKAGE_hnat-detect=y
-CONFIG_PACKAGE_mtk-smp=y
 # CONFIG_PACKAGE_iwinfo is not set
 CONFIG_PACKAGE_iwinfo-ucode=y
 CONFIG_PACKAGE_mtwifi-cfg-ucode=y
@@ -387,6 +502,8 @@ EOF
     cat << 'EOF' >> "$CFG"
 CONFIG_PACKAGE_iwinfo=y
 CONFIG_PACKAGE_bridger=y
+CONFIG_PACKAGE_luci-app-turboacc=y
+CONFIG_PACKAGE_luci-i18n-turboacc-vi=y
 CONFIG_PACKAGE_kmod-phy-mediatek-2p5g=y
 CONFIG_PACKAGE_kmod-phy-mtk-tphy=y
 EOF
