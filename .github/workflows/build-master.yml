@@ -1,23 +1,12 @@
 # [VERIFIED-GOLDEN: workflow-master-v2 | 2026-11-26 | DO NOT MODIFY UNLESS TARGETED]
-name: "[master] Build IPQ (Không NSS) + Filogic (PPE HNAT/WED) (K6.18) [Không PassWall]"
+name: "[master] Build Filogic + MT7621 (Xiaomi 3G/3Pro, Viettel) + x86-64 (K6.18) [Không PassWall]"
 
-run-name: "[master] Build ${{ inputs.target || 'all (IPQ Không NSS + Filogic PPE HNAT/WED)' }} (SNAPSHOT K6.18) [Không PassWall]"
+run-name: "[master] Build ${{ inputs.target || 'all (Filogic + MT7621 + x86-64)' }} (SNAPSHOT K6.18) [Không PassWall]"
 
 on:
-  push:
-    branches:
-      - master
-    paths-ignore:
-      - '**.md'
-      - 'docs/**'
-      - '.github/ISSUE_TEMPLATE/**'
-      - '.github/workflows/Auto-Clean.yml'
-      - '.github/workflows/sync-immortalwrt.yml'
-      - '.github/workflows/build-*.yml'
-      - '!.github/workflows/build-master.yml'
   schedule:
-    # 01:30 AM Thứ 2 & Thứ 5 ICT — ImmortalWrt Master SNAPSHOT (Kernel 6.18) Không PassWall
-    - cron: '30 18 * * 1,4'
+    # 00:45 AM ICT hàng ngày (17:45 UTC) — chạy sau sync-immortalwrt (00:17 ICT, dư 28p đệm an toàn)
+    - cron: '45 17 * * *'
   workflow_dispatch:
     inputs:
       target:
@@ -27,14 +16,17 @@ on:
         type: choice
         options:
           - all
-          - qualcomm-ipq
-          - qualcomm-ipq60xx
-          - qualcomm-ipq807x
           - mediatek-filogic
+          - ramips-mt7621
+          - x86-64
+      modem_revision:
+        description: 'Commit modem để build thử (40 ký tự, yêu cầu release=false)'
+        required: false
+        type: string
       release:
         description: 'Xuất bản lên GitHub Releases'
         required: false
-        default: true
+        default: false
         type: boolean
 
 concurrency:
@@ -52,7 +44,34 @@ jobs:
     timeout-minutes: 15
     outputs:
       matrix: ${{ steps.set-matrix.outputs.matrix }}
+      source_sha: ${{ steps.source.outputs.sha }}
     steps:
+      - name: Validate trial modem revision
+        if: github.event_name == 'workflow_dispatch' && inputs.modem_revision != ''
+        env:
+          DOANDUY_MODEM_REVISION: ${{ inputs.modem_revision }}
+          RELEASE: ${{ inputs.release }}
+        run: |
+          if [[ ! "$DOANDUY_MODEM_REVISION" =~ ^[0-9a-f]{40}$ || "$RELEASE" != false ]]; then
+            echo "::error::A trial modem revision requires a full lowercase Git SHA and release=false"
+            exit 1
+          fi
+      - name: Resolve firmware source commit
+        id: source
+        env:
+          SOURCE_BRANCH: master
+          EVENT_REF: ${{ github.ref }}
+          EVENT_SHA: ${{ github.sha }}
+        run: |
+          if [[ "$EVENT_REF" == "refs/heads/$SOURCE_BRANCH" ]]; then
+            sha="$EVENT_SHA"
+          else
+            repo_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git"
+            result=$(git ls-remote --exit-code "$repo_url" "refs/heads/$SOURCE_BRANCH")
+            sha=${result%%$'\t'*}
+          fi
+          [[ "$sha" =~ ^[0-9a-f]{40}$ ]]
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
       - name: Generate Build Matrix for master
         id: set-matrix
         env:
@@ -69,28 +88,6 @@ jobs:
           items = [
               {
                   "ref": branch_ref,
-                  "id": "qualcomm-ipq60xx",
-                  "title": f"Qualcomm IPQ60xx (K6.18 | Không NSS | nft-offload){badge}",
-                  "job_title": f"[master] Qualcomm IPQ60xx (K6.18 | Không NSS | nft-offload){badge}",
-                  "config": "qualcomm_ipq60xx_all.config",
-                  "target_dir": "bin/targets/qualcommax/ipq60xx",
-                  "tag_prefix": f"{prefix}-Qualcomm-IPQ60xx-All",
-                  "release_title": f"[master] Duydoan-SNAPSHOT-K6.18 Qualcomm IPQ60xx [Không NSS | nft-offload]{badge} Unified All-Devices Release",
-                  "copy_itb_to_bin": False
-              },
-              {
-                  "ref": branch_ref,
-                  "id": "qualcomm-ipq807x",
-                  "title": f"Qualcomm IPQ807x (K6.18 | Không NSS | nft-offload){badge}",
-                  "job_title": f"[master] Qualcomm IPQ807x (K6.18 | Không NSS | nft-offload){badge}",
-                  "config": "qualcomm_ipq807x_all.config",
-                  "target_dir": "bin/targets/qualcommax/ipq807x",
-                  "tag_prefix": f"{prefix}-Qualcomm-IPQ807x-All",
-                  "release_title": f"[master] Duydoan-SNAPSHOT-K6.18 Qualcomm IPQ807x [Không NSS | nft-offload]{badge} Unified All-Devices Release",
-                  "copy_itb_to_bin": False
-              },
-              {
-                  "ref": branch_ref,
                   "id": "mediatek-filogic",
                   "title": f"MediaTek Filogic (K6.18 | mt76 + PPE HNAT/WED){badge}",
                   "job_title": f"[master] MediaTek Filogic (K6.18 | mt76 + PPE HNAT/WED){badge}",
@@ -99,21 +96,64 @@ jobs:
                   "tag_prefix": f"{prefix}-MediaTek-Filogic-All",
                   "release_title": f"[master] Duydoan-SNAPSHOT-K6.18 MediaTek Filogic [mt76 + PPE HNAT/WED]{badge} Unified All-Devices Release",
                   "copy_itb_to_bin": True
+              },
+              {
+                  "ref": branch_ref,
+                  "id": "ramips-mt7621",
+                  "title": f"MediaTek MT7621 (Xiaomi Mi Router 3G / 3 Pro + Viettel vAP-120WD | K6.18){badge}",
+                  "job_title": f"[master] Ramips MT7621 (Xiaomi 3G/3Pro + vAP-120WD | K6.18){badge}",
+                  "config": "ramips_mt7621.config",
+                  "target_dir": "bin/targets/ramips/mt7621",
+                  "tag_prefix": f"{prefix}-Ramips-MT7621",
+                  "release_title": f"[master] Duydoan-SNAPSHOT-K6.18 Ramips MT7621 [Xiaomi 3G / 3 Pro + Viettel vAP-120WD]{badge} Release",
+                  "copy_itb_to_bin": False
+              },
+              {
+                  "ref": branch_ref,
+                  "id": "x86-64",
+                  "title": f"x86/64 Soft-Router & VM (K6.18 | UEFI+BIOS | Intel/Realtek/VirtIO/NVMe){badge}",
+                  "job_title": f"[master] x86/64 (K6.18){badge}",
+                  "config": "x86_64.config",
+                  "target_dir": "bin/targets/x86/64",
+                  "tag_prefix": f"{prefix}-x86-64",
+                  "release_title": f"[master] Duydoan-SNAPSHOT-K6.18 x86/64 [UEFI+BIOS]{badge} Release",
+                  "copy_itb_to_bin": False
               }
           ]
 
           if target == "all":
               selected = items
-          elif target == "qualcomm-ipq":
-              selected = [t for t in items if t["id"].startswith("qualcomm-")]
           else:
               selected = [t for t in items if t["id"] == target]
+
+          if not selected:
+              raise SystemExit(f"Target {target!r} is unavailable on {branch_ref}; choose all, mediatek-filogic, ramips-mt7621, or x86-64")
 
           print(json.dumps({"include": selected}))
           PYEOF
           MATRIX=$(cat matrix.json)
           echo "matrix=$MATRIX" >> "$GITHUB_OUTPUT"
           echo "Selected branch=master target=$TARGET matrix=$MATRIX"
+
+
+      - name: Checkout Cleanup Script
+        if: always()
+        uses: actions/checkout@v5
+        with:
+          ref: ${{ steps.source.outputs.sha }}
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+
+      - name: Pre-Build GitHub Clean (Purge Old Runs, Drafts, Artifacts & Caches)
+        if: always()
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          CUR_RUN_ID: ${{ github.run_id }}
+          WF_NAME: ${{ github.workflow }}
+          MATRIX_JSON: ${{ steps.set-matrix.outputs.matrix }}
+        run: python3 "$GITHUB_WORKSPACE/.github/scripts/ci-clean.py" --pre-build
 
   build:
     name: "Build ${{ matrix.job_title }}"
@@ -124,11 +164,26 @@ jobs:
       fail-fast: false
       matrix: ${{ fromJson(needs.plan.outputs.matrix) }}
 
+    env:
+      EXPECTED_BUILD_TARGET: ${{ matrix.target_dir }}
+      REQUIRED_DEVICE_PROFILE: ${{ matrix.id == 'mediatek-filogic' && 'asus_tuf-ax6000,viettel_32x6,viettel_nr3053,sdmc_mt3053' || (matrix.id == 'ramips-mt7621' && 'viettel_vap-120wd,xiaomi_mi-router-3g,xiaomi_mi-router-3-pro' || '') }}
+
     steps:
       - name: Checkout Branch (master)
         uses: actions/checkout@v5
         with:
-          ref: master
+          ref: ${{ needs.plan.outputs.source_sha }}
+          persist-credentials: false
+
+      - name: Record checked-out source commit
+        env:
+          SOURCE_BRANCH: master
+        run: |
+          sha=$(git rev-parse HEAD)
+          # OpenWrt getver.sh uses the local tracking branch. Keep it pinned to this SHA.
+          git update-ref "refs/remotes/origin/$SOURCE_BRANCH" "$sha"
+          git switch -C "$SOURCE_BRANCH" --track "origin/$SOURCE_BRANCH"
+          echo "RELEASE_SOURCE_SHA=$sha" >> "$GITHUB_ENV"
 
       - name: Free Disk, Mount /mnt SSD & Install Build Dependencies
         env:
@@ -152,6 +207,10 @@ jobs:
 
           sudo mkdir -p /mnt/build_wrt/.ccache /mnt/build_wrt/build_dir /mnt/build_wrt/staging_dir /mnt/build_wrt/dl
           sudo chown -R "$USER:$USER" /mnt/build_wrt
+          rm -rf "$GITHUB_WORKSPACE/bin" "$GITHUB_WORKSPACE/logs" "$GITHUB_WORKSPACE/tmp" \
+                 "$GITHUB_WORKSPACE/feeds" "$GITHUB_WORKSPACE/package/feeds" \
+                 "$GITHUB_WORKSPACE/release_notes.md" "$GITHUB_WORKSPACE/.config" "$GITHUB_WORKSPACE/.config.old" \
+                 /mnt/build_wrt/build_dir/* /mnt/build_wrt/staging_dir/target-* /mnt/build_wrt/staging_dir/packages
           for d in .ccache build_dir staging_dir dl; do
             rm -rf "$GITHUB_WORKSPACE/$d"
             ln -sfn "/mnt/build_wrt/$d" "$GITHUB_WORKSPACE/$d"
@@ -196,16 +255,32 @@ jobs:
       - name: Prepare Restored Build Cache
         if: steps.cache-restore.outputs.cache-matched-key != ''
         run: |
-          find /mnt/build_wrt/staging_dir -type d -name "stamp" -not -path "*target*" | while read -r DIR; do
-            find "$DIR" -type f -exec touch {} +
-          done
-          mkdir -p tmp
-          echo "1" > tmp/.build
+          if [ "${{ steps.cache-restore.outputs.cache-hit }}" = "true" ]; then
+            echo ">> [CACHE EXACT HIT] Restoring host/toolchain timestamps cleanly."
+            find /mnt/build_wrt/staging_dir -type d -name "stamp" -not -path "*target*" | while read -r DIR; do
+              find "$DIR" -type f -exec touch {} +
+            done
+            mkdir -p tmp
+            echo "1" > tmp/.build
+          else
+            echo ">> [CACHE FALLBACK] Pruning stale host*/tool* (keeping .ccache only) to avoid toolchain drift."
+            rm -rf /mnt/build_wrt/staging_dir/host* /mnt/build_wrt/staging_dir/tool* \
+                   /mnt/build_wrt/build_dir/host* /mnt/build_wrt/build_dir/toolchain-*
+          fi
 
       - name: Prepare Feeds & Driver Compatibility Patches
+        env:
+          DOANDUY_MODEM_REVISION: ${{ inputs.modem_revision }}
         run: |
           chmod +x scripts/ci-prepare.sh .github/scripts/*.sh
           ./scripts/ci-prepare.sh
+          # These optional services have circular Kconfig dependencies in the Snapshot feeds.
+          for link in package/feeds/video/qt5base package/feeds/luci/luci-app-fwknopd; do
+            if [ -L "$link" ]; then
+              unlink "$link"
+            fi
+          done
+          rm -f tmp/.packageinfo tmp/.config-package.in
 
       - name: Load Seed Config & Hardware Offload (master / ${{ matrix.id }})
         run: |
@@ -214,7 +289,7 @@ jobs:
           echo "CONFIG_CCACHE=y" >> .config
 
           # Nhánh master chạy ImmortalWrt Master SNAPSHOT (Kernel 6.18, APK) -> Không NSS; toàn bộ kmod IPQ/MTK thống nhất tại .github/scripts/inject-common-kmods.sh
-          sed -i '/kmod-qca-nss/d; /nss-firmware/d; /nss-utils/d; /pcie_mhi/d; /qmi_wwan_q/d; /fibocom_QMI_WWAN/d; /simcom_QMI_WWAN/d; /quectel_QMI_WWAN/d; /luci-app-turboacc/d' .config
+          sed -i '/kmod-qca-nss/d; /nss-firmware/d; /nss-utils/d; /pcie_mhi/d; /qmi_wwan_q/d; /fibocom_QMI_WWAN/d; /simcom_QMI_WWAN/d; /quectel_QMI_WWAN/d' .config
           cat << 'EOF' >> .config
           # CONFIG_PACKAGE_kmod-qca-nss-drv is not set
           # CONFIG_PACKAGE_kmod-qca-nss-ecm is not set
@@ -226,6 +301,20 @@ jobs:
           EOF
           if [ "${{ matrix.id }}" = "mediatek-filogic" ]; then
             echo "CONFIG_PACKAGE_bridger=y" >> .config
+            echo "CONFIG_PACKAGE_luci-app-turboacc=y" >> .config
+            echo "CONFIG_PACKAGE_luci-i18n-turboacc-vi=y" >> .config
+          elif [ "${{ matrix.id }}" = "ramips-mt7621" ]; then
+            sed -i '/CONFIG_PACKAGE_athena-led/d; /CONFIG_PACKAGE_luci-app-athena-led/d' .config
+            echo "# CONFIG_PACKAGE_athena-led is not set" >> .config
+            echo "# CONFIG_PACKAGE_luci-app-athena-led is not set" >> .config
+            echo "CONFIG_PACKAGE_bridger=y" >> .config
+            echo "CONFIG_PACKAGE_luci-app-turboacc=y" >> .config
+            echo "CONFIG_PACKAGE_luci-i18n-turboacc-vi=y" >> .config
+          elif [ "${{ matrix.id }}" = "x86-64" ]; then
+            sed -i '/CONFIG_PACKAGE_athena-led/d; /CONFIG_PACKAGE_luci-app-athena-led/d' .config
+            echo "# CONFIG_PACKAGE_athena-led is not set" >> .config
+            echo "# CONFIG_PACKAGE_luci-app-athena-led is not set" >> .config
+            echo "# CONFIG_TARGET_ROOTFS_INITRAMFS is not set" >> .config
           fi
 
           echo ">> [NO-PASSWALL] Nhánh master giữ bản thuần sạch (Không PassWall)..."
@@ -234,6 +323,10 @@ jobs:
           echo "# CONFIG_PACKAGE_luci-app-passwall2 is not set" >> .config
 
           echo "CONFIG_PACKAGE_luci-app-doanduy-modem=y" >> .config
+          echo "# CONFIG_LUCI_LANG_zh_Hans is not set" >> .config
+          echo "# CONFIG_PACKAGE_default-settings-chn is not set" >> .config
+          echo "CONFIG_PACKAGE_default-settings=y" >> .config
+          echo "CONFIG_LUCI_LANG_vi=y" >> .config
           echo "CONFIG_PACKAGE_luci-i18n-base-vi=y" >> .config
           echo "CONFIG_PACKAGE_luci-i18n-firewall-vi=y" >> .config
           echo "CONFIG_PACKAGE_luci-i18n-package-manager-vi=y" >> .config
@@ -244,6 +337,11 @@ jobs:
 
           bash .github/scripts/prepare-build-host.sh
           bash .github/scripts/inject-common-kmods.sh
+          # Snapshot gates the evdev kernel package required by the modem app behind input-support.
+          if grep -q '^define Package/input-support$' package/system/hardware-support/Makefile; then
+            sed -i '/^CONFIG_PACKAGE_input-support=/d; /^# CONFIG_PACKAGE_input-support is not set$/d' .config
+            echo 'CONFIG_PACKAGE_input-support=y' >> .config
+          fi
           make defconfig
           bash .github/scripts/inject-common-kmods.sh .config --check
           if ! grep -q '^CONFIG_PACKAGE_luci-app-doanduy-modem=y$' .config; then
@@ -259,6 +357,7 @@ jobs:
 
       - name: Download Package Sources
         run: |
+          find dl/ -size -1024c -delete 2>/dev/null || true
           make download -j$(nproc)
           find dl/ -size -1024c -exec ls -l {} \;
           find dl/ -size -1024c -exec rm -f {} \;
@@ -277,7 +376,7 @@ jobs:
           echo "status=success" >> "$GITHUB_OUTPUT"
 
       - name: Save Build Cache (master / ${{ matrix.id }})
-        if: success() && steps.cache-restore.outputs.cache-hit != 'true'
+        if: success() && inputs.modem_revision == '' && steps.cache-restore.outputs.cache-hit != 'true'
         uses: actions/cache/save@v5
         with:
           key: wrt-master-${{ matrix.id }}-${{ hashFiles('tools/**', 'toolchain/**', 'feeds.conf.default', matrix.config) }}
@@ -294,12 +393,23 @@ jobs:
           rm -rf packages kernel-debug.tar.zst
           if [ "${{ matrix.copy_itb_to_bin }}" = "true" ]; then
             for itb in *sysupgrade.itb; do
+              case "$itb" in
+                *viettel_nr3053*|*viettel_32x6*|*-ubootmod*) continue ;;
+              esac
               [ -f "$itb" ] && [ ! -f "${itb%.itb}.bin" ] && cp -f "$itb" "${itb%.itb}.bin"
             done
           fi
           echo "FIRMWARE=$PWD" >> "$GITHUB_ENV"
           echo "BUILD_DATE=$(date +'%Y.%m.%d-%H%M')" >> "$GITHUB_ENV"
           echo "status=success" >> "$GITHUB_OUTPUT"
+
+      - name: Validate and prepare firmware assets
+        id: prepare
+        if: steps.organize.outputs.status == 'success'
+        env:
+          RELEASE_TAG: ${{ matrix.tag_prefix }}-${{ env.BUILD_DATE }}-r${{ github.run_id }}-a${{ github.run_attempt }}
+          RELEASE_PASSWALL: 'false'
+        run: python3 "$GITHUB_WORKSPACE/.github/scripts/publish-release.py" --prepare
 
       - name: Generate Dynamic Release Notes (Verified from profiles.json & manifest)
         if: steps.organize.outputs.status == 'success' && (github.event_name != 'workflow_dispatch' || inputs.release != false)
@@ -372,6 +482,7 @@ jobs:
               f"### 🚀 [master] {clean_title} {actual_badge} — Duydoan-SNAPSHOT-K6.18 ({build_date})",
               "",
               f"* **Source Branch**: `master`",
+              f"* **Source Commit**: `{os.environ['RELEASE_SOURCE_SHA']}`",
               f"* **Base Version**: ImmortalWrt Master SNAPSHOT (APK) ({k_label})",
               f"* **PassWall**: {pw_line}",
               f"* **Modem 5G & SmartHome Suite**: {modem_line}",
@@ -386,7 +497,8 @@ jobs:
           lines.extend([
               "",
               "#### ⚠️ Lưu Ý Flash An Toàn:",
-              "- **Viettel / SDMC NR3053 (MT3053 U-Boot gốc `ubi_kernel` + `ubi`)**: Khi nạp từ màn hình cứu hộ **U-Boot (`192.168.1.1`)**, bắt buộc chọn file **`*-sdmc_mt3053-factory.ubi`**; sau khi máy khởi động vào LuCI, nạp tiếp **`*-sdmc_mt3053-squashfs-sysupgrade.bin`** để lưu vĩnh viễn vào NAND. (Chỉ dùng `viettel_nr3053` cho máy đã thay bootloader `ubootmod`).",
+              "- **Viettel / SDMC NR3053**: Bản U-Boot gốc chọn `sdmc_mt3053` (`factory.ubi` -> `sysupgrade.bin`); bản U-BootMod chọn `viettel_nr3053` (`.itb`). **Viettel 32X6 (256MB/128MB, 1W+2L)** chỉ dùng ảnh `viettel_32x6` (`.itb`) — TUYỆT ĐỐI KHÔNG flash chéo ảnh/FIP giữa NR3053 và 32X6.",
+              "- **Xiaomi Mi Router 3G / 3 Pro & Viettel vAP-120WD (`ramips-mt7621`)**: Mi 3G cài mới nạp `kernel1.bin` + `rootfs0.bin` (nâng cấp dùng `sysupgrade.bin`); Mi 3 Pro & Viettel vAP-120WD cài mới dùng `factory.bin` (nâng cấp dùng `sysupgrade.bin`).",
               "- **Không giữ cấu hình cũ (`Keep settings`)** khi chuyển từ bản **Full-NSS** sang **Không NSS** hoặc đổi giữa các nhánh Kernel khác nhau.",
               "- Đối chiếu mã kiểm tra trong tệp `sha256sums` đi kèm trước khi nạp firmware.",
           ])
@@ -400,24 +512,122 @@ jobs:
         if: steps.organize.outputs.status == 'success' && github.event_name == 'workflow_dispatch' && inputs.release == false
         with:
           name: ${{ matrix.tag_prefix }}_${{ env.BUILD_DATE }}
-          path: ${{ env.FIRMWARE }}/*
+          path: ${{ steps.prepare.outputs.asset_paths }}
+          if-no-files-found: error
           retention-days: 3
 
       - name: Create GitHub Release (Batched & Rate-Limit Resilient)
+        id: publish
+        continue-on-error: true
         if: steps.organize.outputs.status == 'success' && (github.event_name != 'workflow_dispatch' || inputs.release != false)
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ secrets.RELEASE_TOKEN || secrets.GITHUB_TOKEN }}
           GH_REPO: ${{ github.repository }}
-          RELEASE_TAG: ${{ matrix.tag_prefix }}-${{ env.BUILD_DATE }}
+          RELEASE_BRANCH: master
+          RELEASE_TAG: ${{ matrix.tag_prefix }}-${{ env.BUILD_DATE }}-r${{ github.run_id }}-a${{ github.run_attempt }}
+          RELEASE_PASSWALL: 'false'
           RELEASE_TITLE: ${{ env.FINAL_RELEASE_TITLE }} ${{ env.BUILD_DATE }}
           RELEASE_NOTES_FILE: release_notes.md
           FIRMWARE_DIR: ${{ env.FIRMWARE }}
         run: python3 "$GITHUB_WORKSPACE/.github/scripts/publish-release.py"
 
+      - name: Stage Fallback Release Payload
+        if: steps.publish.outcome == 'failure'
+        env:
+          GH_REPO: ${{ github.repository }}
+          RELEASE_BRANCH: master
+          RELEASE_TAG: ${{ matrix.tag_prefix }}-${{ env.BUILD_DATE }}-r${{ github.run_id }}-a${{ github.run_attempt }}
+          RELEASE_PASSWALL: 'false'
+          RELEASE_TITLE: ${{ env.FINAL_RELEASE_TITLE }} ${{ env.BUILD_DATE }}
+          RELEASE_NOTES_FILE: release_notes.md
+          FIRMWARE_DIR: ${{ env.FIRMWARE }}
+        run: python3 "$GITHUB_WORKSPACE/.github/scripts/publish-release.py" --stage-fallback
+
+      - name: Upload Fallback Release Artifact
+        if: steps.publish.outcome == 'failure'
+        uses: actions/upload-artifact@v6
+        with:
+          name: release-fallback-${{ matrix.tag_prefix }}-r${{ github.run_id }}-a${{ github.run_attempt }}
+          path: |
+            ${{ steps.prepare.outputs.asset_paths }}
+            ${{ env.FIRMWARE }}/release_notes.md
+            ${{ env.FIRMWARE }}/release-fallback.json
+          if-no-files-found: error
+          retention-days: 1
+
+  release-fallback:
+    name: "Publish Fallback Releases [master]"
+    needs: [plan, build]
+    if: ${{ !cancelled() && (needs.build.result == 'success' || needs.build.result == 'failure') && (github.event_name != 'workflow_dispatch' || inputs.release != false) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: write
+      actions: write
+    steps:
+      - name: Check Pending Fallback Releases
+        id: check
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          ATTEMPT_SUFFIX="-r${GITHUB_RUN_ID}-a${GITHUB_RUN_ATTEMPT}"
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts?per_page=100" \
+            --jq --arg suf "$ATTEMPT_SUFFIX" '.artifacts[] | select((.name | startswith("release-fallback-")) and (.name | endswith($suf)) and (.expired | not)) | [.id, .name] | @tsv' > /tmp/fallback_artifacts.tsv
+          if [ -s /tmp/fallback_artifacts.tsv ]; then
+            echo "has_fallback=true" >> "$GITHUB_OUTPUT"
+            cp -f /tmp/fallback_artifacts.tsv "${{ runner.temp }}/fallback_artifacts.tsv"
+          else
+            echo "has_fallback=false" >> "$GITHUB_OUTPUT"
+            echo "No pending fallback releases."
+          fi
+
+      - name: Checkout Publisher Script
+        if: steps.check.outputs.has_fallback == 'true'
+        uses: actions/checkout@v5
+        with:
+          ref: ${{ needs.plan.outputs.source_sha }}
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+
+      - name: Publish Fallback Releases (Fresh Token)
+        if: steps.check.outputs.has_fallback == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.RELEASE_TOKEN || secrets.GITHUB_TOKEN }}
+          EXPECTED_RELEASE_SOURCE_SHA: ${{ needs.plan.outputs.source_sha }}
+        run: |
+          set -euo pipefail
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup || true
+          failed=0
+          while IFS=$'\t' read -r aid aname; do
+            [ -n "$aid" ] || continue
+            dir="${{ runner.temp }}/fb_${aid}"
+            rm -rf "$dir" && mkdir -p "$dir"
+            if ! (gh run download "$GITHUB_RUN_ID" -R "$GITHUB_REPOSITORY" -n "$aname" -D "$dir" || {
+              gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$aid/zip" > "${{ runner.temp }}/fb_${aid}.zip"
+              unzip -q "${{ runner.temp }}/fb_${aid}.zip" -d "$dir"
+              rm -f "${{ runner.temp }}/fb_${aid}.zip"
+            }); then
+              echo "::error::Failed to download fallback artifact $aname ($aid)" >&2
+              rm -rf "$dir"
+              failed=$((failed + 1))
+              continue
+            fi
+            if python3 "$GITHUB_WORKSPACE/.github/scripts/publish-release.py" --publish-fallback "$dir"; then
+              gh api -X DELETE "repos/$GITHUB_REPOSITORY/actions/artifacts/$aid" || true
+            else
+              echo "::error::Fallback publish failed for $aname ($aid)" >&2
+              failed=$((failed + 1))
+            fi
+            rm -rf "$dir"
+          done < "${{ runner.temp }}/fallback_artifacts.tsv"
+          if [ "$failed" -gt 0 ]; then
+            exit 1
+          fi
+
   cache-rollover:
     name: "Roll Old [master] Caches"
-    needs: [plan, build]
-    if: success()
+    needs: [plan, build, release-fallback]
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     env:
@@ -427,7 +637,7 @@ jobs:
       - name: Prune Superseded Caches for master
         run: |
           set -euo pipefail
-          for tid in qualcomm-ipq60xx qualcomm-ipq807x mediatek-filogic; do
+          for tid in qualcomm-ipq60xx qualcomm-ipq807x mediatek-filogic ramips-mt7621 x86-64; do
             prefix="wrt-master-${tid}-"
             kept=0
             while IFS=$'\t' read -r cid ckey; do
@@ -437,12 +647,12 @@ jobs:
                 continue
               fi
               gh cache delete "$cid" --repo "$GH_REPO" || true
-            done < <(gh cache list --repo "$GH_REPO" --key "$prefix" --sort created_at --order desc --limit 50 --json id,key --jq '.[] | [.id, .key] | @tsv')
+            done < <(gh cache list --repo "$GH_REPO" --ref "$GITHUB_REF" --key "$prefix" --sort created_at --order desc --limit 50 --json id,key --jq '.[] | [.id, .key] | @tsv')
           done
 
   hermes_audit:
     name: "Hermes Sentinel Report [master] [Không PassWall]"
-    needs: [plan, build]
+    needs: [plan, build, release-fallback]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -450,7 +660,7 @@ jobs:
       - name: Signal Debian VM Hermes Sentinel (Build Completed)
         id: vm_signal
         env:
-          BUILD_RESULT: ${{ needs.build.result }}
+          BUILD_RESULT: ${{ (needs.build.result == 'success' && (needs.release-fallback.result == 'success' || needs.release-fallback.result == 'skipped')) && 'success' || needs.build.result == 'cancelled' && 'cancelled' || 'failure' }}
           REPO: ${{ github.repository }}
           RUN_ID: ${{ github.run_id }}
           BRANCH: "master"
@@ -504,7 +714,7 @@ jobs:
       - name: Fallback Direct Telegram (Only if VM Webhook Unreachable)
         if: steps.vm_signal.outputs.delivered != 'true'
         env:
-          BUILD_RESULT: ${{ needs.build.result }}
+          BUILD_RESULT: ${{ (needs.build.result == 'success' && (needs.release-fallback.result == 'success' || needs.release-fallback.result == 'skipped')) && 'success' || needs.build.result == 'cancelled' && 'cancelled' || 'failure' }}
           REPO: ${{ github.repository }}
           RUN_ID: ${{ github.run_id }}
           TG_BOT_TOKEN: ${{ secrets.TG_BOT_TOKEN }}

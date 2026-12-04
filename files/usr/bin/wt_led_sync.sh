@@ -17,6 +17,8 @@ LED_5G_Y="/sys/class/leds/wt:5g:yellow"
 [ -d "$LED_4G_B" ] || exit 0
 
 update_leds() {
+    (
+    flock -n 9 || exit 0
     local cell_if=""
     for iface in mhi_hwip0 wwan0 rmnet_mhi0.1 rmnet_mhi0 usb0 eth2; do
         if [ -d "/sys/class/net/$iface" ]; then
@@ -60,8 +62,18 @@ update_leds() {
         for cf in /tmp/duydoan5g_signal_cache_*; do
             [ -f "$cf" ] || continue
             case "$cf" in *.tmp|*_json) continue ;; esac
-            local C_RAT="" C_BAND="" C_PCT=""
-            . "$cf" 2>/dev/null || continue
+            local C_RAT="" C_BAND="" C_PCT="" k="" v=""
+            while IFS='=' read -r k v; do
+                v="${v%\"}"
+                v="${v#\"}"
+                v="${v%\'}"
+                v="${v#\'}"
+                case "$k" in
+                    C_RAT) C_RAT="$v" ;;
+                    C_BAND) C_BAND="$v" ;;
+                    C_PCT) C_PCT="$v" ;;
+                esac
+            done < "$cf"
             case "$C_RAT|$C_BAND" in
                 *5G*|*NR*|*n[0-9]*) has_5g=1 ;;
             esac
@@ -77,11 +89,6 @@ update_leds() {
         done
     fi
 
-    if [ -n "$cell_if" ] && [ $has_5g -eq 0 ] && [ $has_4g -eq 0 ]; then
-        has_5g=1
-        has_4g=1
-    fi
-
     # 1. Dieu khien LED 5G
     if [ $has_5g -eq 1 ]; then
         if [ "$grade_5g" = "weak" ]; then
@@ -92,8 +99,13 @@ update_leds() {
             echo 0 > "$LED_5G_Y/brightness" 2>/dev/null
             if [ -n "$cell_if" ]; then
                 local cur_trig=$(cat "$LED_5G_B/trigger" 2>/dev/null)
+                local cur_dev=$(cat "$LED_5G_B/device_name" 2>/dev/null)
                 case "$cur_trig" in
-                    *"[netdev]"*) ;;
+                    *"[netdev]"*)
+                        if [ "$cur_dev" != "$cell_if" ]; then
+                            echo "$cell_if" > "$LED_5G_B/device_name" 2>/dev/null
+                        fi
+                        ;;
                     *)
                         echo netdev > "$LED_5G_B/trigger" 2>/dev/null
                         echo "$cell_if" > "$LED_5G_B/device_name" 2>/dev/null
@@ -103,6 +115,7 @@ update_leds() {
                         ;;
                 esac
             else
+                echo none > "$LED_5G_B/trigger" 2>/dev/null
                 echo 1 > "$LED_5G_B/brightness" 2>/dev/null
             fi
         fi
@@ -122,8 +135,13 @@ update_leds() {
             echo 0 > "$LED_4G_Y/brightness" 2>/dev/null
             if [ -n "$cell_if" ]; then
                 local cur_trig=$(cat "$LED_4G_B/trigger" 2>/dev/null)
+                local cur_dev=$(cat "$LED_4G_B/device_name" 2>/dev/null)
                 case "$cur_trig" in
-                    *"[netdev]"*) ;;
+                    *"[netdev]"*)
+                        if [ "$cur_dev" != "$cell_if" ]; then
+                            echo "$cell_if" > "$LED_4G_B/device_name" 2>/dev/null
+                        fi
+                        ;;
                     *)
                         echo netdev > "$LED_4G_B/trigger" 2>/dev/null
                         echo "$cell_if" > "$LED_4G_B/device_name" 2>/dev/null
@@ -133,6 +151,7 @@ update_leds() {
                         ;;
                 esac
             else
+                echo none > "$LED_4G_B/trigger" 2>/dev/null
                 echo 1 > "$LED_4G_B/brightness" 2>/dev/null
             fi
         fi
@@ -141,6 +160,7 @@ update_leds() {
         echo 0 > "$LED_4G_B/brightness" 2>/dev/null
         echo 0 > "$LED_4G_Y/brightness" 2>/dev/null
     fi
+    ) 9>/var/lock/wt_led.lock
 }
 
 if [ "$1" = "daemon" ]; then
