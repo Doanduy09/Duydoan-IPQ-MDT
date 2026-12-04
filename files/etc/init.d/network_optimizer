@@ -51,7 +51,7 @@ start_service() {
             for ifpath in /sys/class/net/*; do
                 ifn="${ifpath##*/}"
                 case "$ifn" in
-                    br-*|lan*|wan*|eth0|eth1|phy*|dummy*|gre*|sit*|tunl*|erspan*)
+                    br-*|lan*|wan*|eth0|eth1|phy*|dummy*|gre*|ip6gre*|ip6tnl*|sit*|tunl*|erspan*)
                         for q in "${ifpath}"/queues/rx-*/rps_cpus; do
                             [ -f "$q" ] && echo 0 > "$q" 2>/dev/null
                         done
@@ -74,10 +74,15 @@ start_service() {
                 done < /proc/interrupts
             fi
         elif [ "$nprocs" -ge 2 ]; then
-            local max_f=0 min_f=999999999 rps_dec=0 c=0 f avail_mask rps_hex arch
+            local max_f=0 min_f=999999999 rps_dec=0 c=0 f avail_mask rps_hex arch metric_rel
             arch=$(uname -m 2>/dev/null)
+            metric_rel="cpufreq/cpuinfo_max_freq"
+            [ -r /sys/devices/system/cpu/cpu0/cpu_capacity ] && metric_rel="cpu_capacity"
             while [ "$c" -lt "$nprocs" ]; do
-                f=$(cat "/sys/devices/system/cpu/cpu${c}/cpufreq/cpuinfo_max_freq" 2>/dev/null || echo 0)
+                if [ -r "/sys/devices/system/cpu/cpu${c}/online" ] && [ "$(cat "/sys/devices/system/cpu/cpu${c}/online" 2>/dev/null)" = "0" ]; then
+                    c=$((c + 1)); continue
+                fi
+                f=$(cat "/sys/devices/system/cpu/cpu${c}/${metric_rel}" 2>/dev/null || echo 0)
                 [ "$f" -gt 0 ] 2>/dev/null && {
                     [ "$f" -gt "$max_f" ] && max_f="$f"
                     [ "$f" -lt "$min_f" ] && min_f="$f"
@@ -87,7 +92,10 @@ start_service() {
             if [ "$max_f" -gt "$min_f" ] && [ "$min_f" -lt 999999999 ]; then
                 c=0
                 while [ "$c" -lt "$nprocs" ]; do
-                    f=$(cat "/sys/devices/system/cpu/cpu${c}/cpufreq/cpuinfo_max_freq" 2>/dev/null || echo 0)
+                    if [ -r "/sys/devices/system/cpu/cpu${c}/online" ] && [ "$(cat "/sys/devices/system/cpu/cpu${c}/online" 2>/dev/null)" = "0" ]; then
+                        c=$((c + 1)); continue
+                    fi
+                    f=$(cat "/sys/devices/system/cpu/cpu${c}/${metric_rel}" 2>/dev/null || echo 0)
                     [ "$f" -eq "$max_f" ] 2>/dev/null && rps_dec=$((rps_dec | (1 << c)))
                     c=$((c + 1))
                 done
@@ -101,7 +109,7 @@ start_service() {
                 ifn="${ifpath##*/}"
                 case "$ifn" in
                     lo|wwan*|usb*|rmnet*|mhi*|eth2|tailscale*) continue ;;
-                    br-*|phy*|wlan*|ra*|dummy*|gre*|sit*|tunl*|erspan*)
+                    br-*|phy*|wlan*|ra*|dummy*|gre*|ip6gre*|ip6tnl*|sit*|tunl*|erspan*)
                         for q in "${ifpath}"/queues/rx-*/rps_cpus; do
                             [ -f "$q" ] && echo 0 > "$q" 2>/dev/null
                         done
