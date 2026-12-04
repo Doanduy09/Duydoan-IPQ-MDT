@@ -39,26 +39,6 @@ jobs:
           TARGET_ART_ID: ${{ inputs.artifact_id }}
         run: |
           set -euo pipefail
-          if [ "$TARGET_ART_ID" = "probe" ]; then
-            for case_name in "head:$GITHUB_SHA" "oldsha:e7f4518396d7901057f69c89b7708f803471ef94" "branch:master"; do
-              cname="${case_name%%:*}"
-              ctarget="${case_name#*:}"
-              echo "=== PROBE $cname (target=$ctarget) ==="
-              resp=$(curl -sS -i -X POST \
-                -H "Authorization: Bearer $GH_TOKEN" \
-                -H "Accept: application/vnd.github+json" \
-                -H "X-GitHub-Api-Version: 2022-11-28" \
-                "https://api.github.com/repos/$GITHUB_REPOSITORY/releases" \
-                -d "{\"tag_name\":\"tmp-probe-${cname}-$$\",\"target_commitish\":\"${ctarget}\",\"name\":\"probe\",\"body\":\"probe\",\"draft\":true}")
-              echo "$resp" | head -n 40
-              rid=$(echo "$resp" | sed -n '/^\r*$/,$p' | jq -r '.id // empty' 2>/dev/null || true)
-              if [ -n "$rid" ]; then
-                echo "CREATED draft id=$rid -> deleting..."
-                curl -sS -X DELETE -H "Authorization: Bearer $GH_TOKEN" "https://api.github.com/repos/$GITHUB_REPOSITORY/releases/$rid" >/dev/null || true
-              fi
-            done
-            exit 0
-          fi
           gh api --paginate "repos/$GITHUB_REPOSITORY/actions/artifacts?per_page=100" > /tmp/all_artifacts.json
           if [ -n "$TARGET_ART_ID" ]; then
             jq -r --arg id "$TARGET_ART_ID" '.artifacts[] | select((.id | tostring) == $id and (.expired | not)) | [.id, .name] | @tsv' /tmp/all_artifacts.json > /tmp/pending_fb.tsv
