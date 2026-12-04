@@ -15,8 +15,8 @@ on:
       - '.github/workflows/build-*.yml'
       - '!.github/workflows/build-rockchip.yml'
   schedule:
-    # 00:55 AM ICT hàng ngày (17:55 UTC) — chạy sau sync-immortalwrt (00:17 ICT)
-    - cron: '55 17 * * *'
+    # 03:30 AM ICT hàng ngày (20:30 UTC) — Rockchip ARMv8 K6.18 (giãn cách 45p sau master-passwall)
+    - cron: '30 20 * * *'
   workflow_dispatch:
     inputs:
       passwall:
@@ -507,7 +507,7 @@ jobs:
                 continue
               fi
               gh cache delete "$cid" --repo "$GH_REPO" || true
-            done < <(gh cache list --repo "$GH_REPO" --key "$prefix" --sort created_at --order desc --limit 50 --json id,key --jq '.[] | [.id, .key] | @tsv')
+            done < <(gh cache list --repo "$GH_REPO" --ref "$GITHUB_REF" --key "$prefix" --sort created_at --order desc --limit 50 --json id,key --jq '.[] | [.id, .key] | @tsv')
           done
 
   hermes_audit:
