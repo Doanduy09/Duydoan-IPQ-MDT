@@ -144,6 +144,12 @@ jobs:
               "Duydoan-Master-Passwall-MediaTek-Filogic-All-",
               "Duydoan-Master-Passwall-Qualcomm-IPQ60xx-All-",
               "Duydoan-Master-Passwall-Qualcomm-IPQ807x-All-",
+              "Duydoan-Master-x86-64-",
+              "Duydoan-Master-Passwall-x86-64-",
+              "Duydoan-Master-Ramips-MT7621-",
+              "Duydoan-Master-Passwall-Ramips-MT7621-",
+              "Duydoan-Master-Rockchip-ARMv8-All-",
+              "Duydoan-Master-Passwall-Rockchip-ARMv8-All-",
               "Duydoan-6.12-FullNSS-IPQ60xx-",
               "Duydoan-6.12-FullNSS-IPQ60xx-Passwall-",
               "Duydoan-6.12-FullNSS-IPQ807x-",
@@ -219,20 +225,25 @@ jobs:
               "wrt-master-qualcomm-ipq60xx-",
               "wrt-master-qualcomm-ipq807x-",
               "wrt-master-mediatek-filogic-",
+              "wrt-master-ramips-mt7621-",
+              "wrt-master-x86-64-",
               "wrt-master-passwall-qualcomm-ipq60xx-",
               "wrt-master-passwall-qualcomm-ipq807x-",
               "wrt-master-passwall-mediatek-filogic-",
+              "wrt-master-passwall-ramips-mt7621-",
+              "wrt-master-passwall-x86-64-",
               "wrt612-qualcomm-nss-25.12-qualcomm-ipq60xx-",
               "wrt612-qualcomm-nss-25.12-qualcomm-ipq807x-",
               "wrt612-filogic-wed-25.12-mediatek-filogic-mt7981-",
               "wrt612-filogic-wed-25.12-mediatek-filogic-mt7986-",
+              "wrt-rockchip-rockchip-armv8-",
           ]
           # Longest-first prevents wrt-master-* or wrt612-filogic-* from colliding with passwall/mt7981/mt7986
           sorted_prefixes = sorted(active_prefixes, key=len, reverse=True)
 
           try:
               out = subprocess.check_output(
-                  ["gh", "cache", "list", "--repo", repo, "--sort", "created_at", "--order", "desc", "--limit", "100", "--json", "id,key,createdAt"],
+                  ["gh", "cache", "list", "--repo", repo, "--sort", "created_at", "--order", "desc", "--limit", "100", "--json", "id,key,ref,createdAt"],
                   text=True,
               )
               caches = json.loads(out)
@@ -244,23 +255,25 @@ jobs:
           for c in caches:
               cid = str(c.get("id", ""))
               ckey = c.get("key", "")
+              cref = c.get("ref", "")
               if not cid:
                   continue
               is_obsolete_612 = ckey.startswith("wrt612-filogic-wed-25.12-mediatek-filogic-") and not (
                   ckey.startswith("wrt612-filogic-wed-25.12-mediatek-filogic-mt7981-")
                   or ckey.startswith("wrt612-filogic-wed-25.12-mediatek-filogic-mt7986-")
               )
-              if ckey.startswith("ccache-25-") or is_obsolete_612:
+              if ckey.startswith("ccache-25-") or ckey.startswith("wrt-x86-64-") or is_obsolete_612:
                   print(f"Delete legacy cache: {ckey} (id={cid})")
                   subprocess.run(["gh", "cache", "delete", cid, "--repo", repo], check=False)
                   continue
               matched = next((p for p in sorted_prefixes if ckey.startswith(p)), None)
               if matched:
-                  if matched not in kept:
-                      kept.add(matched)
-                      print(f"Keep latest cache: {ckey} (id={cid})")
+                  scope_key = (cref, matched)
+                  if scope_key not in kept:
+                      kept.add(scope_key)
+                      print(f"Keep latest cache: {ckey} [{cref}] (id={cid})")
                   else:
-                      print(f"Delete superseded cache: {ckey} (id={cid})")
+                      print(f"Delete superseded cache: {ckey} [{cref}] (id={cid})")
                       subprocess.run(["gh", "cache", "delete", cid, "--repo", repo], check=False)
           PYEOF
 
@@ -286,7 +299,8 @@ jobs:
                   if r.get("status") in ("in_progress", "queued"):
                       active_ids.add(int(r["databaseId"]))
           except Exception as e:
-              print(f"Active run lookup warning: {e}")
+              print(f"Active run lookup warning (aborting artifact purge for safety): {e}")
+              raise SystemExit(0)
 
           try:
               raw = subprocess.check_output(
