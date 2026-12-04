@@ -597,12 +597,12 @@ if os.path.isfile(cfg_path):
     parent_re = re.compile(r"\$\((?:call\s+)?Device/([^),\s]+)")
 
     def resolve_block(dev_name: str, seen=None) -> str:
-        seen = set() if seen is None else seen
+        seen = frozenset() if seen is None else seen
         if dev_name in seen or dev_name not in blocks:
             return ""
-        seen.add(dev_name)
+        next_seen = seen | {dev_name}
         blk = blocks[dev_name]
-        parents = "\n".join(resolve_block(p, seen) for p in parent_re.findall(blk))
+        parents = "\n".join(resolve_block(p, next_seen) for p in parent_re.findall(blk))
         return f"{parents}\n{blk}" if parents else blk
 
     too_small = set()

@@ -607,7 +607,7 @@ jobs:
       - name: Signal Debian VM Hermes Sentinel (Build Completed)
         id: vm_signal
         env:
-          BUILD_RESULT: ${{ needs.build.result }}
+          BUILD_RESULT: ${{ needs.build.result == 'success' && (needs.release-fallback.result == 'success' || needs.release-fallback.result == 'skipped') && 'success' || 'failure' }}
           REPO: ${{ github.repository }}
           RUN_ID: ${{ github.run_id }}
           BRANCH: "rockchip"
@@ -661,7 +661,7 @@ jobs:
       - name: Fallback Direct Telegram (Only if VM Webhook Unreachable)
         if: steps.vm_signal.outputs.delivered != 'true'
         env:
-          BUILD_RESULT: ${{ needs.build.result }}
+          BUILD_RESULT: ${{ needs.build.result == 'success' && (needs.release-fallback.result == 'success' || needs.release-fallback.result == 'skipped') && 'success' || 'failure' }}
           REPO: ${{ github.repository }}
           RUN_ID: ${{ github.run_id }}
           TG_BOT_TOKEN: ${{ secrets.TG_BOT_TOKEN }}
