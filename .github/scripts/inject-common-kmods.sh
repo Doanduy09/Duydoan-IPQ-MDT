@@ -5,16 +5,22 @@
 set -e
 
 CFG="${1:-.config}"
-[ -f "$CFG" ] || exit 0
 
 # Drop legacy modem selections that may arrive from upstream seed configs.
 if [ "${2:-}" = "--check" ]; then
-    if grep -iE '^CONFIG_PACKAGE_(qmodem([-_].*)?|luci-(app|i18n)-qmodem([-_].*)?|quectel[-_]cm([-_].*)?|modem[-_]scand|ubus[-_]at[-_]daemon|tom[-_]modem)=[ym]$' "$CFG"; then
+    [ -f "$CFG" ] || { echo "Missing config file for --check: $CFG" >&2; exit 1; }
+    rc=0
+    grep -iE '^CONFIG_PACKAGE_(qmodem([-_].*)?|luci-(app|i18n)-qmodem([-_].*)?|quectel[-_]cm([-_].*)?|modem[-_]scand|ubus[-_]at[-_]daemon|tom[-_]modem)=[ym]$' "$CFG" || rc=$?
+    if [ "$rc" -eq 0 ]; then
         echo 'Legacy modem packages must be excluded from this build' >&2
+        exit 1
+    elif [ "$rc" -gt 1 ]; then
+        echo "grep failed while checking $CFG (exit $rc)" >&2
         exit 1
     fi
     exit 0
 fi
+[ -f "$CFG" ] || exit 0
 sed -i -E '/^(# )?CONFIG_PACKAGE_(qmodem([-_].*)?|luci-(app|i18n)-qmodem([-_].*)?|quectel[-_]cm([-_].*)?|modem[-_]scand|ubus[-_]at[-_]daemon|tom[-_]modem)(=| is not set)/Id' "$CFG"
 
 cat << 'EOF' >> "$CFG"
@@ -469,12 +475,20 @@ if os.path.isfile(cfg_path):
         for m in re.finditer(r"define Device/([^\s\n]+)\n(.*?)\nendef", txt, re.S):
             blocks[m.group(1)] = m.group(2)
 
+    parent_re = re.compile(r"\$\((?:call\s+)?Device/([^),\s]+)")
+
+    def resolve_block(dev_name: str, seen=None) -> str:
+        seen = set() if seen is None else seen
+        if dev_name in seen or dev_name not in blocks:
+            return ""
+        seen.add(dev_name)
+        blk = blocks[dev_name]
+        parents = "\n".join(resolve_block(p, seen) for p in parent_re.findall(blk))
+        return f"{parents}\n{blk}" if parents else blk
+
     too_small = set()
-    for dev, blk in blocks.items():
-        merged = blk
-        for parent in re.findall(r"\$\(call Device/([^\)]+)\)", blk):
-            if parent in blocks:
-                merged = blocks[parent] + "\n" + merged
+    for dev in blocks:
+        merged = resolve_block(dev)
         msz = re.findall(r"^\s*IMAGE_SIZE\s*:=\s*([^\n]+)", merged, re.M)
         if msz:
             kb = parse_kb(msz[-1])

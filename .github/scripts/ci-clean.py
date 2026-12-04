@@ -12,6 +12,7 @@ Pre-Build & Post-Publish GitHub CI Cleanup for Doanduy09/Duydoan-IPQ-MTK.
 """
 
 import argparse
+from datetime import datetime, timezone
 import json
 import os
 import re
@@ -19,6 +20,8 @@ import subprocess
 import sys
 
 ACTIVE_STATUSES = {"in_progress", "queued", "pending", "waiting", "requested"}
+FAILED_GRACE_HOURS = 6.0
+ARTIFACT_GRACE_HOURS = 48.0
 GENERATED_TAG_RE = re.compile(r"(.+-)\d{4}\.\d{2}\.\d{2}-\d{4}(?:-r\d+-a\d+)?")
 RUN_IN_TAG_RE = re.compile(r"-r(\d+)-a\d+$")
 
@@ -80,18 +83,29 @@ def get_active_run_ids(repo: str, cur_run_id: int) -> tuple[set[int], bool]:
     return active, True
 
 
+def age_hours_utc(iso_ts: str, now_utc: datetime) -> float | None:
+    if not iso_ts:
+        return None
+    try:
+        dt = datetime.fromisoformat(iso_ts.replace("Z", "+00:00"))
+        return (now_utc - dt).total_seconds() / 3600.0
+    except Exception:
+        return None
+
+
 def purge_old_workflow_runs(repo: str, wf_name: str, cur_run_id: int, keep_success: int = 1) -> None:
     if not wf_name:
         return
     try:
         runs = gh_json(
             ["run", "list", "--repo", repo, "--workflow", wf_name, "--limit", "100",
-             "--json", "databaseId,status,conclusion"]
+             "--json", "databaseId,status,conclusion,createdAt"]
         )
     except Exception as exc:
         print(f"[WARN] run list for {wf_name} failed: {exc}", flush=True)
         return
 
+    now_utc = datetime.now(timezone.utc)
     kept_success = 0
     deleted = 0
     for r in runs:
@@ -103,6 +117,10 @@ def purge_old_workflow_runs(repo: str, wf_name: str, cur_run_id: int, keep_succe
         if con == "success" and kept_success < keep_success:
             kept_success += 1
             continue
+        if con in {"failure", "timed_out", "startup_failure"}:
+            age_h = age_hours_utc(str(r.get("createdAt") or ""), now_utc)
+            if age_h is None or age_h < FAILED_GRACE_HOURS:
+                continue
         res = subprocess.run(["gh", "run", "delete", str(rid), "--repo", repo], capture_output=True, text=True)
         if res.returncode == 0:
             deleted += 1
@@ -131,12 +149,18 @@ def purge_completed_artifacts(repo: str, active_ids: set[int], run_cache: dict[i
         print(f"[WARN] artifact list failed: {exc}", flush=True)
         return
 
+    now_utc = datetime.now(timezone.utc)
     deleted = 0
     for art in artifacts:
         aid = art.get("id")
+        aname = str(art.get("name") or "")
         wf_run_id = int((art.get("workflow_run") or {}).get("id") or 0)
         if not aid or wf_run_id <= 0 or wf_run_id in active_ids:
             continue
+        if not aname.startswith("release-fallback-"):
+            age_h = age_hours_utc(str(art.get("created_at") or ""), now_utc)
+            if age_h is None or age_h < ARTIFACT_GRACE_HOURS:
+                continue
         if not is_run_completed(repo, wf_run_id, run_cache):
             continue
         res = subprocess.run(["gh", "api", "-X", "DELETE", f"repos/{repo}/actions/artifacts/{aid}"], capture_output=True, text=True)
@@ -154,12 +178,13 @@ def purge_orphan_drafts(repo: str, tag_prefixes: list[str], active_ids: set[int]
         print(f"[WARN] release list for draft cleanup failed: {exc}", flush=True)
         return
 
+    prefix_patterns = [re.compile(rf"^{re.escape(p)}-\d{{4}}\.\d{{2}}\.\d{{2}}-") for p in tag_prefixes]
     deleted = 0
     for rel in releases:
         if not rel.get("isDraft") or False:
             continue
         tag = rel.get("tagName", "")
-        if not any(tag.startswith(f"{p}-") for p in tag_prefixes):
+        if not any(pat.match(tag) for pat in prefix_patterns):
             continue
         m = RUN_IN_TAG_RE.search(tag)
         if not m:
@@ -237,6 +262,7 @@ def purge_old_published_for_tag(repo: str, new_tag: str, keep_releases: int = 1)
         and gm.group(1) == group_prefix
     ]
     candidates.sort(key=lambda r: r["publishedAt"], reverse=True)
+    new_pub_at = next((r["publishedAt"] for r in candidates if r["tagName"] == new_tag), "")
 
     keep = {new_tag}
     for r in candidates:
@@ -248,6 +274,8 @@ def purge_old_published_for_tag(repo: str, new_tag: str, keep_releases: int = 1)
     for r in candidates:
         tag = r["tagName"]
         if tag in keep:
+            continue
+        if new_pub_at and r["publishedAt"] >= new_pub_at:
             continue
         res = subprocess.run(
             ["gh", "release", "delete", tag, "--repo", repo, "--yes", "--cleanup-tag"],

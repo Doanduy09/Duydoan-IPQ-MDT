@@ -16,8 +16,8 @@ on:
       - '.github/workflows/build-*.yml'
       - '!.github/workflows/build-qualcomm-nss-25.12.yml'
   schedule:
-    # 02:00 AM ICT hàng ngày (19:00 UTC) — Qualcomm IPQ K6.12 Full-NSS (giãn cách 45p sau filogic-wed)
-    - cron: '0 19 * * *'
+    # 02:05 AM ICT hàng ngày (19:05 UTC) — Qualcomm IPQ K6.12 Full-NSS (giãn cách 40p sau filogic-wed)
+    - cron: '5 19 * * *'
   workflow_dispatch:
     inputs:
       target:
@@ -406,7 +406,7 @@ jobs:
           echo "status=success" >> "$GITHUB_OUTPUT"
 
       - name: Save Kernel 6.12 Build Cache (qualcomm-nss-25.12 / ${{ matrix.id }})
-        if: success() && inputs.modem_revision == '' && steps.cache-restore.outputs.cache-hit != 'true' && !(inputs.passwall == 'both' && matrix.passwall == true)
+        if: success() && inputs.modem_revision == '' && steps.cache-restore.outputs.cache-hit != 'true' && (matrix.passwall == false || inputs.passwall == 'true')
         uses: actions/cache/save@v5
         with:
           key: wrt612-qualcomm-nss-25.12-${{ matrix.id }}-${{ hashFiles('tools/**', 'toolchain/**', 'feeds.conf.default', matrix.config) }}
