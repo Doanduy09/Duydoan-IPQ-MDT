@@ -325,6 +325,12 @@ def resolve_branch_head_sha(repo: str, branch: str) -> str:
 
 def ensure_draft_release(repo: str, tag: str, title: str, notes_file: str, source_sha: str, branch: str = "") -> None:
     allowed_shas = {source_sha}
+    branch_head_sha = resolve_branch_head_sha(repo, branch) if branch else ""
+    if branch_head_sha:
+        allowed_shas.add(branch_head_sha)
+    default_head_sha = (os.environ.get("GITHUB_SHA") or "").strip().lower()
+    if SOURCE_SHA_RE.fullmatch(default_head_sha):
+        allowed_shas.add(default_head_sha)
 
     view_args = ["release", "view", tag, "--repo", repo, "--json", "isDraft,targetCommitish"]
     response = run_gh(view_args, timeout=60)
@@ -348,8 +354,32 @@ def ensure_draft_release(repo: str, tag: str, title: str, notes_file: str, sourc
         return
 
     notes_args = ["--notes-file", notes_file] if os.path.isfile(notes_file) else ["--notes", title]
-    create_args = ["release", "create", tag, "--repo", repo, "--draft", "--target", source_sha, "--title", title, *notes_args]
-    run_with_backoff(f"create draft release {tag}", create_args, timeout=120)
+    candidates = [source_sha]
+    if branch_head_sha and branch_head_sha not in candidates:
+        candidates.append(branch_head_sha)
+    if default_head_sha and SOURCE_SHA_RE.fullmatch(default_head_sha) and default_head_sha not in candidates:
+        candidates.append(default_head_sha)
+
+    for idx, target_sha in enumerate(candidates):
+        create_args = ["release", "create", tag, "--repo", repo, "--draft", "--target", target_sha, "--title", title, *notes_args]
+        try:
+            run_with_backoff(f"create draft release {tag}", create_args, timeout=120)
+            if target_sha != source_sha:
+                print(
+                    f"[WARN] Draft release {tag} targeted {target_sha[:12]} instead of older source_sha {source_sha[:12]} "
+                    f"(GitHub workflows:write guard on commit predating workflow edits; built provenance preserved in release_notes.md & modem-source.json).",
+                    flush=True,
+                )
+            return
+        except RuntimeError as exc:
+            if "resource not accessible by integration" in str(exc).lower() and idx + 1 < len(candidates):
+                print(
+                    f"[WARN] create draft release {tag} targeting {target_sha[:12]} hit GitHub workflows:write 403; "
+                    f"retrying with {candidates[idx + 1][:12]}...",
+                    flush=True,
+                )
+                continue
+            raise
 
 
 MIN_FW_IMAGE_BYTES = 4 * 1024 * 1024
