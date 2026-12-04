@@ -27,7 +27,13 @@ jobs:
           sparse-checkout-cone-mode: false
           persist-credentials: false
 
-      - name: Discover & Publish Pending Fallback Artifacts
+      - name: Prepare High-Capacity SSD Scratch Space
+        run: |
+          sudo mkdir -p /mnt/fb_work
+          sudo chown "$USER:$USER" /mnt/fb_work
+          df -h / /mnt
+
+      - name: Discover & Publish Pending Fallback Artifacts (Direct SAS Stream)
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TARGET_ART_ID: ${{ inputs.artifact_id }}
@@ -49,14 +55,32 @@ jobs:
           FAIL=0
           while IFS=$'\t' read -r aid aname; do
             [ -n "$aid" ] || continue
-            echo "=== Downloading fallback artifact $aname ($aid) ==="
-            dir="${{ runner.temp }}/fb_${aid}"
-            rm -rf "$dir" && mkdir -p "$dir"
-            gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$aid/zip" > "${{ runner.temp }}/fb_${aid}.zip"
-            unzip -q "${{ runner.temp }}/fb_${aid}.zip" -d "$dir"
-            rm -f "${{ runner.temp }}/fb_${aid}.zip"
+            echo "=== [$(date +%H:%M:%S)] Resolving SAS URL for $aname ($aid) ==="
+            dir="/mnt/fb_work/fb_${aid}"
+            zip="/mnt/fb_work/fb_${aid}.zip"
+            rm -rf "$dir" "$zip" && mkdir -p "$dir"
+
+            sas_url=$(curl -fsS -o /dev/null -w '%{redirect_url}' \
+              -H "Authorization: Bearer $GH_TOKEN" \
+              -H "Accept: application/vnd.github+json" \
+              -H "X-GitHub-Api-Version: 2022-11-28" \
+              "https://api.github.com/repos/$GITHUB_REPOSITORY/actions/artifacts/$aid/zip")
+            if [ -z "$sas_url" ]; then
+              echo "::error::Failed to obtain redirect SAS URL for artifact $aid" >&2
+              FAIL=1
+              continue
+            fi
+
+            echo "=== [$(date +%H:%M:%S)] Streaming artifact $aid directly to /mnt SSD ==="
+            curl -fL --retry 3 --connect-timeout 20 --max-time 600 -o "$zip" "$sas_url"
+            ls -lh "$zip"
+            echo "=== [$(date +%H:%M:%S)] Extracting $aid ==="
+            unzip -q "$zip" -d "$dir"
+            rm -f "$zip"
+
+            echo "=== [$(date +%H:%M:%S)] Publishing $aname via publish-release.py ==="
             if python3 "$GITHUB_WORKSPACE/.github/scripts/publish-release.py" --publish-fallback "$dir"; then
-              echo "=== Published $aname ($aid) -> deleting consumed artifact ==="
+              echo "=== [$(date +%H:%M:%S)] Published $aname ($aid) -> deleting consumed artifact ==="
               gh api -X DELETE "repos/$GITHUB_REPOSITORY/actions/artifacts/$aid" || true
             else
               echo "::error::Fallback publish failed for $aname ($aid)" >&2
