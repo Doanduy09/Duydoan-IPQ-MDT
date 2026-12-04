@@ -220,7 +220,7 @@ define Device/friendlyarm_nanopi-r2s-plus
   $(Device/rk3328)
   DEVICE_VENDOR := FriendlyARM
   DEVICE_MODEL := NanoPi R2S Plus
-  DEVICE_PACKAGES := kmod-usb-net-rtl8152
+  DEVICE_PACKAGES := kmod-rtw88-8822cs kmod-usb-net-rtl8152 wpad-openssl
 endef
 TARGET_DEVICES += friendlyarm_nanopi-r2s-plus
 
@@ -325,6 +325,42 @@ define Device/huake_guangmiao-g4c
   DEVICE_PACKAGES := kmod-r8169
 endef
 TARGET_DEVICES += huake_guangmiao-g4c
+
+define Device/hinlink_h28k
+  $(Device/rk3528)
+  DEVICE_VENDOR := HINLINK
+  DEVICE_MODEL := H28K
+  DEVICE_ALT0_VENDOR := LinkStar
+  DEVICE_ALT0_MODEL := H28K
+  DEVICE_DTS := rk3528-hinlink-h28k
+  UBOOT_DEVICE_NAME := hinlink-h28k-rk3528
+  DEVICE_PACKAGES := kmod-button-hotplug kmod-input-adc-keys kmod-r8169
+endef
+TARGET_DEVICES += hinlink_h28k
+
+define Device/hinlink_h6xk
+  $(Device/rk3568)
+  DEVICE_VENDOR := HINLINK
+  DEVICE_PACKAGES := kmod-ata-ahci-dwc kmod-mt7921e kmod-r8125 wpad-openssl
+endef
+
+define Device/hinlink_h66k
+  $(Device/hinlink_h6xk)
+  DEVICE_MODEL := H66K
+  DEVICE_DTS := rk3568-hinlink-h66k
+  UBOOT_DEVICE_NAME := hinlink-h66k-rk3568
+endef
+TARGET_DEVICES += hinlink_h66k
+
+define Device/hinlink_h68k
+  $(Device/hinlink_h6xk)
+  DEVICE_MODEL := H68K
+  DEVICE_ALT0_VENDOR := LinkStar
+  DEVICE_ALT0_MODEL := H68K
+  DEVICE_DTS := rk3568-hinlink-h68k
+  UBOOT_DEVICE_NAME := hinlink-h68k-rk3568
+endef
+TARGET_DEVICES += hinlink_h68k
 
 define Device/linkease_easepi-r1
   $(Device/rk3568)
@@ -570,13 +606,22 @@ define Device/radxa_rock-pi-e
   $(Device/rk3328)
   DEVICE_VENDOR := Radxa
   DEVICE_MODEL := ROCK Pi E
-  DEVICE_ALT0_VENDOR := Radxa
-  DEVICE_ALT0_MODEL := ROCK Pi E v3.0
   SUPPORTED_DEVICES := radxa,rockpi-e
   DEVICE_PACKAGES := kmod-button-hotplug kmod-input-adc-keys kmod-rtw88-8723du kmod-rtw88-8821cu \
 	kmod-usb-net-cdc-ncm kmod-usb-net-rndis wpad-openssl
 endef
 TARGET_DEVICES += radxa_rock-pi-e
+
+define Device/radxa_rock-pi-e-v3
+  $(Device/rk3328)
+  DEVICE_VENDOR := Radxa
+  DEVICE_MODEL := ROCK Pi E v3.0
+  DEVICE_DTS := rk3328-rock-pi-e
+  UBOOT_DEVICE_NAME := rock-pi-e-v3-rk3328
+  DEVICE_PACKAGES := kmod-button-hotplug kmod-input-adc-keys kmod-rtw88-8723du kmod-rtw88-8821cu \
+	kmod-usb-net-cdc-ncm kmod-usb-net-rndis wpad-openssl
+endef
+TARGET_DEVICES += radxa_rock-pi-e-v3
 
 define Device/radxa_rock-pi-s
   $(Device/rk3308)

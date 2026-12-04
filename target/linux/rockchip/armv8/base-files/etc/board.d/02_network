@@ -24,6 +24,7 @@ rockchip_setup_interfaces()
 	friendlyarm,nanopi-r4s-enterprise|\
 	friendlyarm,nanopi-r6c|\
 	graperain,g3568-v2|\
+	hinlink,h66k|\
 	radxa,rockpi-e|\
 	xunlong,orangepi-r1-plus|\
 	xunlong,orangepi-r1-plus-lts)
@@ -32,6 +33,7 @@ rockchip_setup_interfaces()
 	armsom,sige3|\
 	friendlyarm,nanopi-r5c|\
 	friendlyarm,nanopi-r76s|\
+	hinlink,h28k|\
 	lunzn,fastrhino-r66s|\
 	mmbox,anas3035|\
 	nlnet,xiguapi-v3|\
@@ -53,6 +55,9 @@ rockchip_setup_interfaces()
 		;;
 	friendlyarm,nanopi-r6s)
 		ucidef_set_interfaces_lan_wan 'eth0 eth1' 'eth2'
+		;;
+	hinlink,h68k)
+		ucidef_set_interfaces_lan_wan 'eth0 eth2 eth3' 'eth1'
 		;;
 	lunzn,fastrhino-r68s)
 		ucidef_set_interfaces_lan_wan 'eth0 eth1 eth2' 'eth3'
@@ -107,6 +112,9 @@ rockchip_setup_macs()
 	friendlyarm,nanopi-r2c|\
 	friendlyarm,nanopi-r2s|\
 	friendlyarm,nanopi-r76s|\
+	hinlink,h28k|\
+	hinlink,h66k|\
+	hinlink,h68k|\
 	linkease,easepi-r1|\
 	lunzn,fastrhino-r66s|\
 	lunzn,fastrhino-r68s|\
