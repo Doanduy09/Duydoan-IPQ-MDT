@@ -184,6 +184,7 @@ jobs:
 
     env:
       EXPECTED_BUILD_TARGET: ${{ matrix.target_dir }}
+      REQUIRED_DEVICE_PROFILE: ${{ matrix.id == 'qualcomm-ipq60xx' && 'jdcloud_re-cs-02' || (matrix.id == 'qualcomm-ipq807x' && 'xiaomi_ax3600' || '') }}
 
     steps:
       - name: Checkout Branch (qualcomm-nss-25.12)
