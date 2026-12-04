@@ -98,6 +98,47 @@ def write_checksums(fw_dir: str, assets: list[str], expected: dict[str, str]) ->
             checksums.write(f"{digest} *{name}\n")
 
 
+CHECKSUM_LINE_RE = re.compile(r"^([0-9a-f]{64}) \*(.+)$")
+
+
+def verify_prepared_checksums(checksum_path: str, assets: list[str], expected: dict[str, str]) -> None:
+    prepared: dict[str, str] = {}
+    with open(checksum_path, encoding="utf-8") as checksums:
+        for raw_line in checksums:
+            line = raw_line.rstrip("\r\n")
+            if not line.strip():
+                continue
+            m = CHECKSUM_LINE_RE.fullmatch(line)
+            if not m:
+                raise RuntimeError(f"[ROM GATE] Malformed sha256sums line: {line!r}")
+            digest, name = m.group(1), m.group(2)
+            if name in prepared:
+                raise RuntimeError(f"[ROM GATE] Duplicate sha256sums entry: {name}")
+            prepared[name] = digest
+
+    assets_by_name: dict[str, str] = {}
+    for path in assets:
+        name = os.path.basename(path)
+        if name in assets_by_name:
+            raise RuntimeError(f"[ROM GATE] Duplicate asset basename: {name}")
+        assets_by_name[name] = path
+
+    if set(prepared) != set(assets_by_name):
+        raise RuntimeError("[ROM GATE] Asset set changed after checksum generation")
+
+    for name, path in assets_by_name.items():
+        with open(path, "rb") as asset:
+            actual = hashlib.file_digest(asset, "sha256").hexdigest()
+        if actual != prepared[name]:
+            raise RuntimeError(
+                f"[ROM GATE] Pre-upload SHA-256 mismatch for {name}: expected {prepared[name]}, got {actual}"
+            )
+        if name in expected and actual != expected[name]:
+            raise RuntimeError(
+                f"[ROM GATE] Pre-upload SHA-256 disagrees with profiles.json for {name}: expected {expected[name]}, got {actual}"
+            )
+
+
 def verify_rom_release_gate(assets: list[str], has_pw: bool) -> dict[str, str]:
     files = {os.path.basename(path): path for path in assets}
     if "profiles.json" not in files:
@@ -503,10 +544,7 @@ def main() -> int:
                 output.writelines(f"{path}\n" for path in [checksum_path, *assets])
                 output.write("ASSET_PATHS\n")
         return 0
-    with open(checksum_path, encoding="utf-8") as checksums:
-        prepared_names = {line.rstrip("\n").split(" *", 1)[1] for line in checksums}
-    if prepared_names != {os.path.basename(path) for path in assets}:
-        raise RuntimeError("[ROM GATE] Asset set changed after checksum generation")
+    verify_prepared_checksums(checksum_path, assets, expected_checksums)
     assets.insert(0, checksum_path)
 
     total_batches = (len(assets) + BATCH_SIZE - 1) // BATCH_SIZE
