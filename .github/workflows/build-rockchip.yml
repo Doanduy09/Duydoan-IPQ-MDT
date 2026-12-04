@@ -228,11 +228,18 @@ jobs:
       - name: Prepare Restored Build Cache
         if: steps.cache-restore.outputs.cache-matched-key != ''
         run: |
-          find /mnt/build_wrt/staging_dir -type d -name "stamp" -not -path "*target*" | while read -r DIR; do
-            find "$DIR" -type f -exec touch {} +
-          done
-          mkdir -p tmp
-          echo "1" > tmp/.build
+          if [ "${{ steps.cache-restore.outputs.cache-hit }}" = "true" ]; then
+            echo ">> [CACHE EXACT HIT] Restoring host/toolchain timestamps cleanly."
+            find /mnt/build_wrt/staging_dir -type d -name "stamp" -not -path "*target*" | while read -r DIR; do
+              find "$DIR" -type f -exec touch {} +
+            done
+            mkdir -p tmp
+            echo "1" > tmp/.build
+          else
+            echo ">> [CACHE FALLBACK] Pruning stale host*/tool* (keeping .ccache only) to avoid toolchain drift."
+            rm -rf /mnt/build_wrt/staging_dir/host* /mnt/build_wrt/staging_dir/tool* \
+                   /mnt/build_wrt/build_dir/host* /mnt/build_wrt/build_dir/toolchain-*
+          fi
 
       - name: Prepare Feeds & Driver Compatibility Patches
         env:
