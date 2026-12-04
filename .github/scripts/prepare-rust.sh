@@ -37,7 +37,10 @@ MAKE
 [ -n "$RUST_TARGET" ] || { echo "Empty RUSTC_TARGET_ARCH; skipping runner Rust hook."; exit 0; }
 
 RUST_TOOLCHAIN=$(rustup show active-toolchain | awk '{print $1}')
-rustup target add --toolchain "$RUST_TOOLCHAIN" "$RUST_TARGET"
+if ! rustup target add --toolchain "$RUST_TOOLCHAIN" "$RUST_TARGET"; then
+	echo "No prebuilt rustup target for '$RUST_TARGET' (Tier-3/MIPS); skipping runner Rust hook."
+	exit 0
+fi
 RUST_ROOT=$(rustup run "$RUST_TOOLCHAIN" rustc --print sysroot)
 test -d "$RUST_ROOT/lib/rustlib/$RUST_TARGET/lib"
 for tool in cargo rustc rustdoc; do
