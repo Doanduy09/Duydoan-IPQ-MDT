@@ -27,10 +27,11 @@ jobs:
           sparse-checkout-cone-mode: false
           persist-credentials: false
 
-      - name: Prepare High-Capacity SSD Scratch Space
+      - name: Prepare High-Capacity SSD Scratch Space & Multi-Stream Downloader
         run: |
           sudo mkdir -p /mnt/fb_work
           sudo chown "$USER:$USER" /mnt/fb_work
+          command -v aria2c >/dev/null 2>&1 || (sudo apt-get update -qq && sudo apt-get install -y -qq aria2)
           df -h / /mnt
 
       - name: Discover & Publish Pending Fallback Artifacts (Direct SAS Stream)
@@ -55,24 +56,38 @@ jobs:
           FAIL=0
           while IFS=$'\t' read -r aid aname; do
             [ -n "$aid" ] || continue
-            echo "=== [$(date +%H:%M:%S)] Resolving SAS URL for $aname ($aid) ==="
             dir="/mnt/fb_work/fb_${aid}"
             zip="/mnt/fb_work/fb_${aid}.zip"
             rm -rf "$dir" "$zip" && mkdir -p "$dir"
 
-            sas_url=$(curl -fsS -o /dev/null -w '%{redirect_url}' \
-              -H "Authorization: Bearer $GH_TOKEN" \
-              -H "Accept: application/vnd.github+json" \
-              -H "X-GitHub-Api-Version: 2022-11-28" \
-              "https://api.github.com/repos/$GITHUB_REPOSITORY/actions/artifacts/$aid/zip")
-            if [ -z "$sas_url" ]; then
-              echo "::error::Failed to obtain redirect SAS URL for artifact $aid" >&2
+            dl_ok=0
+            for attempt in 1 2 3; do
+              echo "=== [$(date +%H:%M:%S)] Resolving fresh SAS URL for $aname ($aid) (attempt $attempt/3) ==="
+              sas_url=$(curl -fsS -o /dev/null -w '%{redirect_url}' \
+                -H "Authorization: Bearer $GH_TOKEN" \
+                -H "Accept: application/vnd.github+json" \
+                -H "X-GitHub-Api-Version: 2022-11-28" \
+                "https://api.github.com/repos/$GITHUB_REPOSITORY/actions/artifacts/$aid/zip")
+              if [ -z "$sas_url" ]; then
+                echo "::warning::Failed to obtain redirect SAS URL for artifact $aid (attempt $attempt)" >&2
+                sleep 10
+                continue
+              fi
+              echo "=== [$(date +%H:%M:%S)] Streaming artifact $aid via 8-stream aria2c to /mnt SSD ==="
+              rm -f "$zip" "${zip}.aria2"
+              if aria2c -x 8 -s 8 -k 16M --file-allocation=none --max-tries=1 --timeout=60 --connect-timeout=20 --summary-interval=15 -d /mnt/fb_work -o "fb_${aid}.zip" "$sas_url"; then
+                dl_ok=1
+                break
+              fi
+              echo "::warning::aria2c download attempt $attempt failed for artifact $aid; refreshing SAS URL..." >&2
+              sleep 10
+            done
+            if [ "$dl_ok" -ne 1 ]; then
+              echo "::error::Failed to download artifact $aname ($aid) after 3 attempts" >&2
               FAIL=1
               continue
             fi
 
-            echo "=== [$(date +%H:%M:%S)] Streaming artifact $aid directly to /mnt SSD ==="
-            curl -fL --retry 3 --connect-timeout 20 --max-time 600 -o "$zip" "$sas_url"
             ls -lh "$zip"
             echo "=== [$(date +%H:%M:%S)] Extracting $aid ==="
             unzip -q "$zip" -d "$dir"
