@@ -1,0 +1,67 @@
+name: "[Utility] Publish Pending Fallback Releases"
+
+on:
+  workflow_dispatch:
+    inputs:
+      artifact_id:
+        description: "Optional specific artifact ID (leave empty to publish ALL unexpired release-fallback-* artifacts)"
+        required: false
+        default: ""
+        type: string
+
+permissions:
+  contents: write
+  actions: write
+
+jobs:
+  publish-fallbacks:
+    name: "Publish Pending Fallback Releases"
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - name: Checkout Publisher Script
+        uses: actions/checkout@v5
+        with:
+          sparse-checkout: |
+            .github/scripts/publish-release.py
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+
+      - name: Discover & Publish Pending Fallback Artifacts
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TARGET_ART_ID: ${{ inputs.artifact_id }}
+        run: |
+          set -euo pipefail
+          gh api --paginate "repos/$GITHUB_REPOSITORY/actions/artifacts?per_page=100" > /tmp/all_artifacts.json
+          if [ -n "$TARGET_ART_ID" ]; then
+            jq -r --arg id "$TARGET_ART_ID" '.artifacts[] | select((.id | tostring) == $id and (.expired | not)) | [.id, .name] | @tsv' /tmp/all_artifacts.json > /tmp/pending_fb.tsv
+          else
+            jq -r '.artifacts[] | select((.name | startswith("release-fallback-")) and (.expired | not)) | [.id, .name] | @tsv' /tmp/all_artifacts.json > /tmp/pending_fb.tsv
+          fi
+
+          if [ ! -s /tmp/pending_fb.tsv ]; then
+            echo "No pending unexpired release-fallback-* artifacts found."
+            exit 0
+          fi
+
+          cat /tmp/pending_fb.tsv
+          FAIL=0
+          while IFS=$'\t' read -r aid aname; do
+            [ -n "$aid" ] || continue
+            echo "=== Downloading fallback artifact $aname ($aid) ==="
+            dir="${{ runner.temp }}/fb_${aid}"
+            rm -rf "$dir" && mkdir -p "$dir"
+            gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$aid/zip" > "${{ runner.temp }}/fb_${aid}.zip"
+            unzip -q "${{ runner.temp }}/fb_${aid}.zip" -d "$dir"
+            rm -f "${{ runner.temp }}/fb_${aid}.zip"
+            if python3 "$GITHUB_WORKSPACE/.github/scripts/publish-release.py" --publish-fallback "$dir"; then
+              echo "=== Published $aname ($aid) -> deleting consumed artifact ==="
+              gh api -X DELETE "repos/$GITHUB_REPOSITORY/actions/artifacts/$aid" || true
+            else
+              echo "::error::Fallback publish failed for $aname ($aid)" >&2
+              FAIL=1
+            fi
+            rm -rf "$dir"
+          done < /tmp/pending_fb.tsv
+          exit "$FAIL"
