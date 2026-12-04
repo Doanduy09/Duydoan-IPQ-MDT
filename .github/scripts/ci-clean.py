@@ -99,7 +99,7 @@ def purge_old_workflow_runs(repo: str, wf_name: str, cur_run_id: int, keep_succe
     try:
         runs = gh_json(
             ["run", "list", "--repo", repo, "--workflow", wf_name, "--limit", "100",
-             "--json", "databaseId,status,conclusion,createdAt"]
+             "--json", "databaseId,status,conclusion,createdAt,updatedAt"]
         )
     except Exception as exc:
         print(f"[WARN] run list for {wf_name} failed: {exc}", flush=True)
@@ -118,7 +118,8 @@ def purge_old_workflow_runs(repo: str, wf_name: str, cur_run_id: int, keep_succe
             kept_success += 1
             continue
         if con in {"failure", "timed_out", "startup_failure"}:
-            age_h = age_hours_utc(str(r.get("createdAt") or ""), now_utc)
+            ref_ts = str(r.get("updatedAt") or r.get("createdAt") or "")
+            age_h = age_hours_utc(ref_ts, now_utc)
             if age_h is None or age_h < FAILED_GRACE_HOURS:
                 continue
         res = subprocess.run(["gh", "run", "delete", str(rid), "--repo", repo], capture_output=True, text=True)
@@ -263,6 +264,9 @@ def purge_old_published_for_tag(repo: str, new_tag: str, keep_releases: int = 1)
     ]
     candidates.sort(key=lambda r: r["publishedAt"], reverse=True)
     new_pub_at = next((r["publishedAt"] for r in candidates if r["tagName"] == new_tag), "")
+    if not new_pub_at:
+        print(f">> [POST-PUBLISH] Newly published tag '{new_tag}' not yet visible in listing; skipping prune (fail-closed).", flush=True)
+        return
 
     keep = {new_tag}
     for r in candidates:
@@ -315,9 +319,9 @@ def main() -> int:
         active_ids, active_ok = get_active_run_ids(repo, cur_run_id)
         run_cache: dict[int, bool] = {}
         if active_ok:
-            purge_old_workflow_runs(repo, wf_name, cur_run_id, keep_success=1)
-            purge_completed_artifacts(repo, active_ids, run_cache)
             purge_orphan_drafts(repo, prefixes, active_ids, run_cache)
+            purge_completed_artifacts(repo, active_ids, run_cache)
+            purge_old_workflow_runs(repo, wf_name, cur_run_id, keep_success=1)
         else:
             print(">> [PRE-CLEAN] Skipping run/artifact/draft purge (fail-closed: active run lookup failed).", flush=True)
         purge_superseded_caches(repo)
