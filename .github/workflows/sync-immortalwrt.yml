@@ -105,10 +105,15 @@ jobs:
           )
 
           git merge --no-commit --no-ff "upstream/$UP_REF" || echo ">> Tự động bảo lưu cấu hình Doanduy khi hợp nhất $UP_REF..."
+          if [ ! -f "$(git rev-parse --git-path MERGE_HEAD)" ]; then
+            echo "::error::git merge did not enter merge state on $BRANCH" >&2
+            exit 1
+          fi
 
           for pf in "${PROTECTED_PATHS[@]}"; do
             if git cat-file -e "${PRE_MERGE_SHA}:${pf}" 2>/dev/null; then
-              git checkout "$PRE_MERGE_SHA" -- "$pf" 2>/dev/null || true
+              git rm -rf --ignore-unmatch -- "$pf" >/dev/null 2>&1 || true
+              git checkout "$PRE_MERGE_SHA" -- "$pf"
             fi
           done
 
@@ -135,22 +140,24 @@ jobs:
           fi
 
           git add -A
-          if git diff --cached --quiet; then
-            git merge --abort 2>/dev/null || true
-            exit 0
-          fi
-
-          git commit -m "sync($BRANCH): merge upstream immortalwrt:$UP_REF ($UPSTREAM_SHA) [skip ci]"
+          git commit --allow-empty -m "sync($BRANCH): merge upstream immortalwrt:$UP_REF ($UPSTREAM_SHA) [skip ci]"
           git push origin "$BRANCH"
 
-      - name: Trigger All Builds (When Requested Manually)
-        if: matrix.branch == 'master' && inputs.force_build == true && !cancelled()
+  dispatch_builds:
+    name: "Trigger All Builds (After Sync Succeeds)"
+    needs: [sync_branches]
+    if: ${{ success() && inputs.force_build == true }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Dispatch Build Workflows Across All 5 Branches
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          gh workflow run "build-master.yml" --repo "${{ github.repository }}" -r master -f target=all -f release=true || true
-          gh workflow run "build-master-passwall.yml" --repo "${{ github.repository }}" -r master-passwall -f target=all -f release=true || true
-          gh workflow run "build-qualcomm-nss-25.12.yml" --repo "${{ github.repository }}" -r qualcomm-nss-25.12 || true
-          gh workflow run "build-filogic-wed-25.12.yml" --repo "${{ github.repository }}" -r filogic-wed-25.12 || true
-          gh workflow run "build-rockchip.yml" --repo "${{ github.repository }}" -r rockchip || true
+          set -euo pipefail
+          gh workflow run "build-master.yml" --repo "${{ github.repository }}" -r master -f target=all -f release=true
+          gh workflow run "build-master-passwall.yml" --repo "${{ github.repository }}" -r master-passwall -f target=all -f release=true
+          gh workflow run "build-qualcomm-nss-25.12.yml" --repo "${{ github.repository }}" -r qualcomm-nss-25.12
+          gh workflow run "build-filogic-wed-25.12.yml" --repo "${{ github.repository }}" -r filogic-wed-25.12
+          gh workflow run "build-rockchip.yml" --repo "${{ github.repository }}" -r rockchip
 # [/VERIFIED-GOLDEN]

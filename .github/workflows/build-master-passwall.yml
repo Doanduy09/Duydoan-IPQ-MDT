@@ -1,9 +1,12 @@
 # [VERIFIED-GOLDEN: workflow-master-passwall2-lean-vi | 2026-11-27 | DO NOT MODIFY UNLESS TARGETED]
-name: "[master-passwall] Build IPQ (Không NSS) + Filogic (PPE HNAT/WED) (K6.18) [Có PassWall]"
+name: "[master-passwall] Build Filogic + MT7621 (Xiaomi 3G/3Pro) + x86-64 (K6.18) [Có PassWall]"
 
-run-name: "[master-passwall] Build ${{ inputs.target || 'all (IPQ Không NSS + Filogic PPE HNAT/WED)' }} (SNAPSHOT K6.18) [Có PassWall]"
+run-name: "[master-passwall] Build ${{ inputs.target || 'all (Filogic + MT7621 + x86-64)' }} (SNAPSHOT K6.18) [Có PassWall]"
 
 on:
+  schedule:
+    # 02:45 AM ICT hàng ngày (19:45 UTC) — ImmortalWrt Master K6.18 PassWall (giãn cách 45p sau qualcomm-nss)
+    - cron: '45 19 * * *'
   workflow_dispatch:
     inputs:
       target:
@@ -14,6 +17,8 @@ on:
         options:
           - all
           - mediatek-filogic
+          - ramips-mt7621
+          - x86-64
       modem_revision:
         description: 'Commit modem để build thử (40 ký tự, yêu cầu release=false)'
         required: false
@@ -91,6 +96,28 @@ jobs:
                   "tag_prefix": f"{prefix}-MediaTek-Filogic-All",
                   "release_title": f"[master-passwall] Duydoan-SNAPSHOT-K6.18-Passwall MediaTek Filogic [mt76 + PPE HNAT/WED]{badge} Unified All-Devices Release",
                   "copy_itb_to_bin": True
+              },
+              {
+                  "ref": branch_ref,
+                  "id": "ramips-mt7621",
+                  "title": f"MediaTek MT7621 (Xiaomi Mi Router 3G / 3 Pro | K6.18){badge}",
+                  "job_title": f"[master-passwall] Ramips MT7621 (Xiaomi 3G/3Pro | K6.18){badge}",
+                  "config": "ramips_mt7621.config",
+                  "target_dir": "bin/targets/ramips/mt7621",
+                  "tag_prefix": f"{prefix}-Ramips-MT7621",
+                  "release_title": f"[master-passwall] Duydoan-SNAPSHOT-K6.18-Passwall Ramips MT7621 [Xiaomi 3G / 3 Pro]{badge} Release",
+                  "copy_itb_to_bin": False
+              },
+              {
+                  "ref": branch_ref,
+                  "id": "x86-64",
+                  "title": f"x86/64 Soft-Router & VM (K6.18 | UEFI+BIOS | Intel/Realtek/VirtIO/NVMe){badge}",
+                  "job_title": f"[master-passwall] x86/64 (K6.18){badge}",
+                  "config": "x86_64.config",
+                  "target_dir": "bin/targets/x86/64",
+                  "tag_prefix": f"{prefix}-x86-64",
+                  "release_title": f"[master-passwall] Duydoan-SNAPSHOT-K6.18-Passwall x86/64 [UEFI+BIOS]{badge} Release",
+                  "copy_itb_to_bin": False
               }
           ]
 
@@ -100,7 +127,7 @@ jobs:
               selected = [t for t in items if t["id"] == target]
 
           if not selected:
-              raise SystemExit(f"Target {target!r} is unavailable on {branch_ref}; choose all or mediatek-filogic")
+              raise SystemExit(f"Target {target!r} is unavailable on {branch_ref}; choose all, mediatek-filogic, ramips-mt7621, or x86-64")
 
           print(json.dumps({"include": selected}))
           PYEOF
@@ -139,7 +166,7 @@ jobs:
 
     env:
       EXPECTED_BUILD_TARGET: ${{ matrix.target_dir }}
-      REQUIRED_DEVICE_PROFILE: ${{ matrix.id == 'mediatek-filogic' && 'asus_tuf-ax6000' || '' }}
+      REQUIRED_DEVICE_PROFILE: ${{ matrix.id == 'mediatek-filogic' && 'asus_tuf-ax6000,viettel_32x6,viettel_nr3053,sdmc_mt3053' || (matrix.id == 'ramips-mt7621' && 'xiaomi_mi-router-3g,xiaomi_mi-router-3-pro' || '') }}
 
     steps:
       - name: Checkout Branch (master-passwall)
@@ -272,6 +299,21 @@ jobs:
           # CONFIG_PACKAGE_kmod-simcom_QMI_WWAN is not set
           # CONFIG_PACKAGE_kmod-quectel_QMI_WWAN is not set
           EOF
+          if [ "${{ matrix.id }}" = "x86-64" ]; then
+            sed -i '/CONFIG_PACKAGE_athena-led/d; /CONFIG_PACKAGE_luci-app-athena-led/d' .config
+            echo "# CONFIG_PACKAGE_athena-led is not set" >> .config
+            echo "# CONFIG_PACKAGE_luci-app-athena-led is not set" >> .config
+            echo "# CONFIG_TARGET_ROOTFS_INITRAMFS is not set" >> .config
+          fi
+          if [ "${{ matrix.id }}" = "ramips-mt7621" ]; then
+            sed -i '/CONFIG_PACKAGE_athena-led/d; /CONFIG_PACKAGE_luci-app-athena-led/d; /CONFIG_TARGET_ROOTFS_INITRAMFS/d' .config
+            echo "# CONFIG_PACKAGE_athena-led is not set" >> .config
+            echo "# CONFIG_PACKAGE_luci-app-athena-led is not set" >> .config
+            echo "# CONFIG_TARGET_ROOTFS_INITRAMFS is not set" >> .config
+            echo "CONFIG_PACKAGE_bridger=y" >> .config
+            echo "CONFIG_PACKAGE_luci-app-turboacc=y" >> .config
+            echo "CONFIG_PACKAGE_luci-i18n-turboacc-vi=y" >> .config
+          fi
           if [ "${{ matrix.id }}" = "mediatek-filogic" ]; then
             echo "CONFIG_PACKAGE_bridger=y" >> .config
             echo "CONFIG_PACKAGE_luci-app-turboacc=y" >> .config
@@ -404,7 +446,7 @@ jobs:
           if [ "${{ matrix.copy_itb_to_bin }}" = "true" ]; then
             for itb in *sysupgrade.itb; do
               case "$itb" in
-                *viettel_nr3053*|*-ubootmod*) continue ;;
+                *viettel_nr3053*|*viettel_32x6*|*-ubootmod*) continue ;;
               esac
               [ -f "$itb" ] && [ ! -f "${itb%.itb}.bin" ] && cp -f "$itb" "${itb%.itb}.bin"
             done
@@ -508,7 +550,8 @@ jobs:
           lines.extend([
               "",
               "#### ⚠️ Lưu Ý Flash An Toàn:",
-              "- **Viettel / SDMC NR3053 (MT3053 U-Boot gốc)**: Nếu đang ở U-Boot cứu hộ, nạp **`*-sdmc_mt3053-factory.ubi`** (từ bản Không PassWall) để vào LuCI trước, sau đó nạp **`*-sdmc_mt3053-squashfs-sysupgrade.bin`** của bản Có PassWall này ngay trong LuCI.",
+              "- **Viettel / SDMC NR3053 & Viettel 32X6**: Bản U-Boot gốc chọn `sdmc_mt3053` (`sysupgrade.bin`); bản U-BootMod chọn `viettel_nr3053` (`.itb`). **Viettel 32X6 (256MB/128MB, 1W+2L)** chỉ dùng `viettel_32x6` (`.itb`) — TUYỆT ĐỐI KHÔNG flash chéo ảnh/FIP với NR3053.",
+              "- **Xiaomi Mi Router 3G (256MB) & 3 Pro (512MB) (`ramips-mt7621`)**: Cài mới Mi 3G dùng `kernel1.bin` + `rootfs0.bin`, Mi 3 Pro dùng `factory.bin`; nâng cấp dùng `sysupgrade.bin`. *(Viettel vAP-120WD RAM 128MB chỉ build ở nhánh `master` Không PassWall để tránh OOM).*",
               "- **Không giữ cấu hình cũ (`Keep settings`)** khi chuyển từ bản **Full-NSS** sang **Không NSS** hoặc đổi giữa các nhánh Kernel khác nhau.",
               "- Đối chiếu mã kiểm tra trong tệp `sha256sums` đi kèm trước khi nạp firmware.",
           ])
@@ -580,8 +623,9 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
+          ATTEMPT_SUFFIX="-r${GITHUB_RUN_ID}-a${GITHUB_RUN_ATTEMPT}"
           gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts?per_page=100" \
-            --jq '.artifacts[] | select((.name | startswith("release-fallback-")) and (.expired | not)) | [.id, .name] | @tsv' > /tmp/fallback_artifacts.tsv
+            --jq --arg suf "$ATTEMPT_SUFFIX" '.artifacts[] | select((.name | startswith("release-fallback-")) and (.name | endswith($suf)) and (.expired | not)) | [.id, .name] | @tsv' > /tmp/fallback_artifacts.tsv
           if [ -s /tmp/fallback_artifacts.tsv ]; then
             echo "has_fallback=true" >> "$GITHUB_OUTPUT"
             cp -f /tmp/fallback_artifacts.tsv "${{ runner.temp }}/fallback_artifacts.tsv"
@@ -602,22 +646,36 @@ jobs:
         if: steps.check.outputs.has_fallback == 'true'
         env:
           GH_TOKEN: ${{ secrets.RELEASE_TOKEN || secrets.GITHUB_TOKEN }}
+          EXPECTED_RELEASE_SOURCE_SHA: ${{ needs.plan.outputs.source_sha }}
         run: |
           set -euo pipefail
           sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup || true
+          failed=0
           while IFS=$'\t' read -r aid aname; do
             [ -n "$aid" ] || continue
             dir="${{ runner.temp }}/fb_${aid}"
             rm -rf "$dir" && mkdir -p "$dir"
-            gh run download "$GITHUB_RUN_ID" -R "$GITHUB_REPOSITORY" -n "$aname" -D "$dir" || {
+            if ! (gh run download "$GITHUB_RUN_ID" -R "$GITHUB_REPOSITORY" -n "$aname" -D "$dir" || {
               gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$aid/zip" > "${{ runner.temp }}/fb_${aid}.zip"
               unzip -q "${{ runner.temp }}/fb_${aid}.zip" -d "$dir"
               rm -f "${{ runner.temp }}/fb_${aid}.zip"
-            }
-            python3 "$GITHUB_WORKSPACE/.github/scripts/publish-release.py" --publish-fallback "$dir"
+            }); then
+              echo "::error::Failed to download fallback artifact $aname ($aid)" >&2
+              rm -rf "$dir"
+              failed=$((failed + 1))
+              continue
+            fi
+            if python3 "$GITHUB_WORKSPACE/.github/scripts/publish-release.py" --publish-fallback "$dir"; then
+              gh api -X DELETE "repos/$GITHUB_REPOSITORY/actions/artifacts/$aid" || true
+            else
+              echo "::error::Fallback publish failed for $aname ($aid)" >&2
+              failed=$((failed + 1))
+            fi
             rm -rf "$dir"
-            gh api -X DELETE "repos/$GITHUB_REPOSITORY/actions/artifacts/$aid" || true
           done < "${{ runner.temp }}/fallback_artifacts.tsv"
+          if [ "$failed" -gt 0 ]; then
+            exit 1
+          fi
 
   cache-rollover:
     name: "Roll Old [master-passwall] Caches"
@@ -632,7 +690,7 @@ jobs:
       - name: Prune Superseded Caches for master-passwall
         run: |
           set -euo pipefail
-          for tid in qualcomm-ipq60xx qualcomm-ipq807x mediatek-filogic; do
+          for tid in qualcomm-ipq60xx qualcomm-ipq807x mediatek-filogic ramips-mt7621 x86-64; do
             prefix="wrt-master-passwall-${tid}-"
             kept=0
             while IFS=$'\t' read -r cid ckey; do
@@ -642,7 +700,7 @@ jobs:
                 continue
               fi
               gh cache delete "$cid" --repo "$GH_REPO" || true
-            done < <(gh cache list --repo "$GH_REPO" --key "$prefix" --sort created_at --order desc --limit 50 --json id,key --jq '.[] | [.id, .key] | @tsv')
+            done < <(gh cache list --repo "$GH_REPO" --ref "$GITHUB_REF" --key "$prefix" --sort created_at --order desc --limit 50 --json id,key --jq '.[] | [.id, .key] | @tsv')
           done
 
   hermes_audit:

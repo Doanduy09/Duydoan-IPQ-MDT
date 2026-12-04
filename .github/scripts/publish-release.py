@@ -152,11 +152,11 @@ def verify_rom_release_gate(assets: list[str], has_pw: bool) -> dict[str, str]:
     expected_target = os.environ.get("EXPECTED_BUILD_TARGET", "").removeprefix("bin/targets/")
     if expected_target and target_name != expected_target:
         raise RuntimeError(f"[ROM GATE] Expected target {expected_target}, got {target_name}")
-    required_profile = os.environ.get("REQUIRED_DEVICE_PROFILE", "")
-    if required_profile:
-        profile = profiles.get(required_profile) or {}
+    required_profiles = [p.strip() for p in os.environ.get("REQUIRED_DEVICE_PROFILE", "").split(",") if p.strip()]
+    for req_profile in required_profiles:
+        profile = profiles.get(req_profile) or {}
         if not any("sysupgrade" in image["type"] for image in profile.get("images", [])):
-            raise RuntimeError(f"[ROM GATE] {required_profile}: no sysupgrade image in profiles.json")
+            raise RuntimeError(f"[ROM GATE] {req_profile}: no sysupgrade image in profiles.json")
     expected_modem = os.environ.get("EXPECTED_MODEM_VERSION", "")
     target = target_name.replace("/", "-")
     manifests = {}
@@ -325,9 +325,6 @@ def resolve_branch_head_sha(repo: str, branch: str) -> str:
 
 def ensure_draft_release(repo: str, tag: str, title: str, notes_file: str, source_sha: str, branch: str = "") -> None:
     allowed_shas = {source_sha}
-    head_sha = resolve_branch_head_sha(repo, branch) if branch else ""
-    if head_sha:
-        allowed_shas.add(head_sha)
 
     view_args = ["release", "view", tag, "--repo", repo, "--json", "isDraft,targetCommitish"]
     response = run_gh(view_args, timeout=60)
@@ -352,22 +349,7 @@ def ensure_draft_release(repo: str, tag: str, title: str, notes_file: str, sourc
 
     notes_args = ["--notes-file", notes_file] if os.path.isfile(notes_file) else ["--notes", title]
     create_args = ["release", "create", tag, "--repo", repo, "--draft", "--target", source_sha, "--title", title, *notes_args]
-    try:
-        run_with_backoff(f"create draft release {tag}", create_args, timeout=120)
-    except RuntimeError as exc:
-        if "resource not accessible by integration" not in str(exc).lower() or not branch:
-            raise
-        if not head_sha:
-            head_sha = resolve_branch_head_sha(repo, branch)
-        if not head_sha or head_sha == source_sha:
-            raise
-        print(
-            f"[WARN] Draft release targeting {source_sha} was blocked after a mid-build .github/workflows/* update; "
-            f"retrying draft creation targeting current '{branch}' HEAD ({head_sha}) while preserving {source_sha} in release notes and modem-source.json.",
-            flush=True,
-        )
-        retry_args = ["release", "create", tag, "--repo", repo, "--draft", "--target", head_sha, "--title", title, *notes_args]
-        run_with_backoff(f"create draft release {tag}", retry_args, timeout=120)
+    run_with_backoff(f"create draft release {tag}", create_args, timeout=120)
 
 
 MIN_FW_IMAGE_BYTES = 4 * 1024 * 1024
@@ -411,7 +393,7 @@ def collect_assets(fw_dir: str):
     return meta_first + fw_files
 
 
-def reconcile_draft_assets(repo: str, tag: str, expected_sizes: dict[str, int]) -> None:
+def _fetch_remote_draft_assets(repo: str, tag: str) -> list[dict]:
     max_attempts = len(BACKOFF_SCHEDULE) + 1
     res = None
     err = ""
@@ -423,14 +405,18 @@ def reconcile_draft_assets(repo: str, tag: str, expected_sizes: dict[str, int]) 
             err = "Timeout after 60s"
         else:
             if res.returncode == 0:
-                break
+                return json.loads(res.stdout).get("assets", [])
             err = (res.stderr or res.stdout or "").strip()
         if attempt < max_attempts and (res is None or is_retryable(err)):
             time.sleep(BACKOFF_SCHEDULE[attempt - 1])
             continue
         raise RuntimeError(f"Could not inspect remote draft assets for {tag}: {err}")
+    return []
 
-    remote_map = {a["name"]: int(a.get("size", -1)) for a in json.loads(res.stdout).get("assets", [])}
+
+def reconcile_draft_assets(repo: str, tag: str, expected_sizes: dict[str, int]) -> None:
+    remote_assets = _fetch_remote_draft_assets(repo, tag)
+    remote_map = {a["name"]: int(a.get("size", -1)) for a in remote_assets}
     expected_names = set(expected_sizes)
     stale = sorted(set(remote_map) - expected_names)
     for name in stale:
@@ -440,6 +426,15 @@ def reconcile_draft_assets(repo: str, tag: str, expected_sizes: dict[str, int]) 
             ["release", "delete-asset", tag, name, "--repo", repo, "--yes"],
             timeout=120,
         )
+    if stale:
+        remote_assets = _fetch_remote_draft_assets(repo, tag)
+        remote_map = {a["name"]: int(a.get("size", -1)) for a in remote_assets}
+        remaining_stale = sorted(set(remote_map) - expected_names)
+        if remaining_stale:
+            raise RuntimeError(f"[ROM GATE] Remote draft {tag} still has stale asset(s): {', '.join(remaining_stale)}")
+    bad_state = [a["name"] for a in remote_assets if a.get("state") and str(a.get("state")).lower() != "uploaded"]
+    if bad_state:
+        raise RuntimeError(f"[ROM GATE] Remote draft {tag} has incomplete asset state: {', '.join(sorted(bad_state))}")
     missing = sorted(expected_names - set(remote_map))
     if missing:
         raise RuntimeError(f"[ROM GATE] Remote draft {tag} missing expected asset(s): {', '.join(missing)}")
@@ -516,6 +511,16 @@ def load_fallback_env(fallback_dir: str) -> None:
         raise RuntimeError(f"[FALLBACK] Missing {meta_path}")
     with open(meta_path, encoding="utf-8") as f:
         meta = json.load(f)
+    if not isinstance(meta, dict):
+        raise RuntimeError(f"[FALLBACK] Invalid metadata object in {meta_path}")
+    expected_repo = (os.environ.get("GITHUB_REPOSITORY") or "").strip()
+    meta_repo = str(meta.get("GH_REPO", "")).strip()
+    if expected_repo and meta_repo.lower() != expected_repo.lower():
+        raise RuntimeError(f"[FALLBACK] GH_REPO mismatch: metadata={meta_repo!r}, workflow={expected_repo!r}")
+    expected_sha = (os.environ.get("EXPECTED_RELEASE_SOURCE_SHA") or "").strip().lower()
+    meta_sha = str(meta.get("RELEASE_SOURCE_SHA", "")).strip().lower()
+    if expected_sha and meta_sha != expected_sha:
+        raise RuntimeError(f"[FALLBACK] RELEASE_SOURCE_SHA mismatch: metadata={meta_sha!r}, workflow={expected_sha!r}")
     for k in FALLBACK_KEYS:
         os.environ[k] = str(meta.get(k, ""))
     os.environ["FIRMWARE_DIR"] = fallback_dir

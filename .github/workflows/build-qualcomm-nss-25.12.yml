@@ -16,8 +16,8 @@ on:
       - '.github/workflows/build-*.yml'
       - '!.github/workflows/build-qualcomm-nss-25.12.yml'
   schedule:
-    # 00:43 AM ICT hàng ngày (17:43 UTC) — Qualcomm IPQ K6.12 Full-NSS (hoàn tất trước 08:00 AM ICT)
-    - cron: '43 17 * * *'
+    # 02:05 AM ICT hàng ngày (19:05 UTC) — Qualcomm IPQ K6.12 Full-NSS (giãn cách 40p sau filogic-wed)
+    - cron: '5 19 * * *'
   workflow_dispatch:
     inputs:
       target:
@@ -38,6 +38,10 @@ on:
           - 'both'
           - 'false'
           - 'true'
+      modem_revision:
+        description: 'Commit modem để build thử (40 ký tự, yêu cầu release=false)'
+        required: false
+        type: string
       release:
         description: 'Xuất bản lên GitHub Releases'
         required: false
@@ -59,7 +63,34 @@ jobs:
     timeout-minutes: 15
     outputs:
       matrix: ${{ steps.set-matrix.outputs.matrix }}
+      source_sha: ${{ steps.source.outputs.sha }}
     steps:
+      - name: Validate trial modem revision
+        if: github.event_name == 'workflow_dispatch' && inputs.modem_revision != ''
+        env:
+          DOANDUY_MODEM_REVISION: ${{ inputs.modem_revision }}
+          RELEASE: ${{ inputs.release }}
+        run: |
+          if [[ ! "$DOANDUY_MODEM_REVISION" =~ ^[0-9a-f]{40}$ || "$RELEASE" != false ]]; then
+            echo "::error::A trial modem revision requires a full lowercase Git SHA and release=false"
+            exit 1
+          fi
+      - name: Resolve firmware source commit
+        id: source
+        env:
+          SOURCE_BRANCH: qualcomm-nss-25.12
+          EVENT_REF: ${{ github.ref }}
+          EVENT_SHA: ${{ github.sha }}
+        run: |
+          if [[ "$EVENT_REF" == "refs/heads/$SOURCE_BRANCH" ]]; then
+            sha="$EVENT_SHA"
+          else
+            repo_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git"
+            result=$(git ls-remote --exit-code "$repo_url" "refs/heads/$SOURCE_BRANCH")
+            sha=${result%%$'\t'*}
+          fi
+          [[ "$sha" =~ ^[0-9a-f]{40}$ ]]
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
       - name: Generate Kernel 6.12 Build Matrix for qualcomm-nss-25.12
         id: set-matrix
         env:
@@ -123,6 +154,25 @@ jobs:
           echo "matrix=$MATRIX" >> "$GITHUB_OUTPUT"
           echo "Matrix (qualcomm-nss-25.12): $MATRIX"
 
+      - name: Checkout Cleanup Script
+        if: always()
+        uses: actions/checkout@v5
+        with:
+          ref: ${{ steps.source.outputs.sha }}
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+
+      - name: Pre-Build GitHub Clean (Purge Old Runs, Drafts, Artifacts & Caches)
+        if: always()
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          CUR_RUN_ID: ${{ github.run_id }}
+          WF_NAME: ${{ github.workflow }}
+          MATRIX_JSON: ${{ steps.set-matrix.outputs.matrix }}
+        run: python3 "$GITHUB_WORKSPACE/.github/scripts/ci-clean.py" --pre-build
+
   build:
     name: "Build ${{ matrix.job_title }}"
     needs: plan
@@ -132,11 +182,25 @@ jobs:
       fail-fast: false
       matrix: ${{ fromJson(needs.plan.outputs.matrix) }}
 
+    env:
+      EXPECTED_BUILD_TARGET: ${{ matrix.target_dir }}
+
     steps:
       - name: Checkout Branch (qualcomm-nss-25.12)
         uses: actions/checkout@v5
         with:
-          ref: qualcomm-nss-25.12
+          ref: ${{ needs.plan.outputs.source_sha }}
+          persist-credentials: false
+
+      - name: Record checked-out source commit
+        env:
+          SOURCE_BRANCH: qualcomm-nss-25.12
+        run: |
+          sha=$(git rev-parse HEAD)
+          # OpenWrt getver.sh uses the local tracking branch. Keep it pinned to this SHA.
+          git update-ref "refs/remotes/origin/$SOURCE_BRANCH" "$sha"
+          git switch -C "$SOURCE_BRANCH" --track "origin/$SOURCE_BRANCH"
+          echo "RELEASE_SOURCE_SHA=$sha" >> "$GITHUB_ENV"
 
       - name: Free Disk, Mount /mnt SSD & Install Build Dependencies
         env:
@@ -160,6 +224,10 @@ jobs:
 
           sudo mkdir -p /mnt/build_wrt/.ccache /mnt/build_wrt/build_dir /mnt/build_wrt/staging_dir /mnt/build_wrt/dl
           sudo chown -R "$USER:$USER" /mnt/build_wrt
+          rm -rf "$GITHUB_WORKSPACE/bin" "$GITHUB_WORKSPACE/logs" "$GITHUB_WORKSPACE/tmp" \
+                 "$GITHUB_WORKSPACE/feeds" "$GITHUB_WORKSPACE/package/feeds" \
+                 "$GITHUB_WORKSPACE/release_notes.md" "$GITHUB_WORKSPACE/.config" "$GITHUB_WORKSPACE/.config.old" \
+                 /mnt/build_wrt/build_dir/* /mnt/build_wrt/staging_dir/target-* /mnt/build_wrt/staging_dir/packages
           for d in .ccache build_dir staging_dir dl; do
             rm -rf "$GITHUB_WORKSPACE/$d"
             ln -sfn "/mnt/build_wrt/$d" "$GITHUB_WORKSPACE/$d"
@@ -204,13 +272,22 @@ jobs:
       - name: Prepare Restored Build Cache
         if: steps.cache-restore.outputs.cache-matched-key != ''
         run: |
-          find /mnt/build_wrt/staging_dir -type d -name "stamp" -not -path "*target*" | while read -r DIR; do
-            find "$DIR" -type f -exec touch {} +
-          done
-          mkdir -p tmp
-          echo "1" > tmp/.build
+          if [ "${{ steps.cache-restore.outputs.cache-hit }}" = "true" ]; then
+            echo ">> [CACHE EXACT HIT] Restoring host/toolchain timestamps cleanly."
+            find /mnt/build_wrt/staging_dir -type d -name "stamp" -not -path "*target*" | while read -r DIR; do
+              find "$DIR" -type f -exec touch {} +
+            done
+            mkdir -p tmp
+            echo "1" > tmp/.build
+          else
+            echo ">> [CACHE FALLBACK] Pruning stale host*/tool* (keeping .ccache only) to avoid toolchain drift."
+            rm -rf /mnt/build_wrt/staging_dir/host* /mnt/build_wrt/staging_dir/tool* \
+                   /mnt/build_wrt/build_dir/host* /mnt/build_wrt/build_dir/toolchain-*
+          fi
 
       - name: Prepare Feeds, Kernel 6.12 Patches & Decrypt Assets
+        env:
+          DOANDUY_MODEM_REVISION: ${{ inputs.modem_revision }}
         run: |
           chmod +x scripts/ci-prepare.sh .github/scripts/*.sh
           ./scripts/ci-prepare.sh
@@ -268,6 +345,10 @@ jobs:
           echo "CONFIG_PACKAGE_umbim=y" >> .config
           echo "CONFIG_PACKAGE_uqmi=y" >> .config
           echo "CONFIG_PACKAGE_sms-tool=y" >> .config
+          echo "# CONFIG_LUCI_LANG_zh_Hans is not set" >> .config
+          echo "# CONFIG_PACKAGE_default-settings-chn is not set" >> .config
+          echo "CONFIG_PACKAGE_default-settings=y" >> .config
+          echo "CONFIG_LUCI_LANG_vi=y" >> .config
           echo "CONFIG_PACKAGE_luci-i18n-base-vi=y" >> .config
           echo "CONFIG_PACKAGE_luci-i18n-firewall-vi=y" >> .config
           echo "CONFIG_PACKAGE_luci-i18n-package-manager-vi=y" >> .config
@@ -306,6 +387,7 @@ jobs:
 
       - name: Download Package Sources
         run: |
+          find dl/ -size -1024c -delete 2>/dev/null || true
           make download -j$(nproc)
           find dl/ -size -1024c -exec ls -l {} \;
           find dl/ -size -1024c -exec rm -f {} \;
@@ -324,7 +406,7 @@ jobs:
           echo "status=success" >> "$GITHUB_OUTPUT"
 
       - name: Save Kernel 6.12 Build Cache (qualcomm-nss-25.12 / ${{ matrix.id }})
-        if: success() && steps.cache-restore.outputs.cache-hit != 'true' && !(inputs.passwall == 'both' && matrix.passwall == true)
+        if: success() && inputs.modem_revision == '' && steps.cache-restore.outputs.cache-hit != 'true' && (matrix.passwall == false || inputs.passwall == 'true')
         uses: actions/cache/save@v5
         with:
           key: wrt612-qualcomm-nss-25.12-${{ matrix.id }}-${{ hashFiles('tools/**', 'toolchain/**', 'feeds.conf.default', matrix.config) }}
@@ -341,15 +423,20 @@ jobs:
           rm -rf packages kernel-debug.tar.zst
           if [ "${{ matrix.copy_itb_to_bin }}" = "true" ]; then
             for itb in *sysupgrade.itb; do
-              case "$itb" in
-                *viettel_nr3053*|*-ubootmod*) continue ;;
-              esac
               [ -f "$itb" ] && [ ! -f "${itb%.itb}.bin" ] && cp -f "$itb" "${itb%.itb}.bin"
             done
           fi
           echo "FIRMWARE=$PWD" >> "$GITHUB_ENV"
           echo "BUILD_DATE=$(date +'%Y.%m.%d-%H%M')" >> "$GITHUB_ENV"
           echo "status=success" >> "$GITHUB_OUTPUT"
+
+      - name: Validate and prepare firmware assets
+        id: prepare
+        if: steps.organize.outputs.status == 'success'
+        env:
+          RELEASE_TAG: ${{ matrix.tag_prefix }}-${{ env.BUILD_DATE }}-r${{ github.run_id }}-a${{ github.run_attempt }}
+          RELEASE_PASSWALL: ${{ matrix.passwall }}
+        run: python3 "$GITHUB_WORKSPACE/.github/scripts/publish-release.py" --prepare
 
       - name: Generate Dynamic Release Notes (Verified from profiles.json & manifest)
         if: steps.organize.outputs.status == 'success' && (github.event_name != 'workflow_dispatch' || inputs.release != false)
@@ -362,11 +449,12 @@ jobs:
           fw_dir = os.environ["FIRMWARE"]
           rel_title = os.environ["MATRIX_RELEASE_TITLE"]
           build_date = os.environ["BUILD_DATE"]
-          profiles = []
+          profiles_dict = {}
           pp = os.path.join(fw_dir, "profiles.json")
           if os.path.isfile(pp):
               with open(pp, "r", encoding="utf-8") as f:
-                  profiles = sorted(json.load(f).get("profiles", {}).keys())
+                  profiles_dict = json.load(f).get("profiles", {})
+          profiles = sorted(profiles_dict.keys())
 
           mf_pkgs = set()
           kernel_ver = "6.12"
@@ -404,16 +492,30 @@ jobs:
               f"### 🚀 [qualcomm-nss-25.12] {rel_title} ({build_date})",
               "",
               f"* **Source Branch**: `qualcomm-nss-25.12`",
+              f"* **Source Commit**: `{os.environ['RELEASE_SOURCE_SHA']}`",
               f"* **Base Version**: ImmortalWrt 25.12 Next-Gen (Kernel {kernel_ver})",
               f"* **PassWall**: {pw_line}",
               f"* **Modem 5G & SmartHome Suite**: {'✅ `luci-app-doanduy-modem` + `uqmi` + `umbim` + `atinout` + Auto-Mesh Đa Chip (tích hợp sẵn)' if has_modem else '⚠️ Không thấy trong manifest'}",
               f"* **Hardware Acceleration**: {accel_line}",
               f"* **Compilation Mode**: Unified Multi-Device Build (**{len(profiles)} thiết bị**)",
               "",
-              f"#### 📱 Danh Sách {len(profiles)} Thiết Bị:",
+              f"#### 📱 Bảng Chi Tiết {len(profiles)} Thiết Bị (Hãng / Tên Máy / Profile ID / Tên File):",
+              "| Thiết bị (Model) | Profile ID | Các định dạng sẵn có |",
+              "|---|---|---|",
           ]
+          pw_badge = "PassWall" if has_pw else "NoPassWall"
+          prefix = f"Doanduy-25.12-FullNSS-{pw_badge}-qualcommax"
           for p in profiles:
-              lines.append(f"- `{p}`")
+              info = profiles_dict.get(p) or {}
+              titles = ", ".join(
+                  f"{t.get('vendor', '')} {t.get('model', '')} {t.get('variant', '')}".strip()
+                  for t in (info.get("titles") or [])
+              ) or p
+              imgs = [
+                  (im.get("name", "").split(f"{p}-", 1)[-1] if f"{p}-" in im.get("name", "") else im.get("type", im.get("name", "")))
+                  for im in (info.get("images") or [])
+              ]
+              lines.append(f"| **{titles}** | `{prefix}-*-{p}-*` | {', '.join(f'`{x}`' for x in imgs) or '—'} |")
           lines.extend([
               "",
               "#### ⚠️ Lưu Ý Flash An Toàn:",
@@ -430,24 +532,122 @@ jobs:
         if: steps.organize.outputs.status == 'success' && github.event_name == 'workflow_dispatch' && inputs.release == false
         with:
           name: ${{ matrix.tag_prefix }}_${{ env.BUILD_DATE }}
-          path: ${{ env.FIRMWARE }}/*
+          path: ${{ steps.prepare.outputs.asset_paths }}
+          if-no-files-found: error
           retention-days: 3
 
       - name: Create GitHub Release (Batched & Rate-Limit Resilient)
+        id: publish
+        continue-on-error: true
         if: steps.organize.outputs.status == 'success' && (github.event_name != 'workflow_dispatch' || inputs.release != false)
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ secrets.RELEASE_TOKEN || secrets.GITHUB_TOKEN }}
           GH_REPO: ${{ github.repository }}
-          RELEASE_TAG: ${{ matrix.tag_prefix }}-${{ env.BUILD_DATE }}
+          RELEASE_BRANCH: qualcomm-nss-25.12
+          RELEASE_TAG: ${{ matrix.tag_prefix }}-${{ env.BUILD_DATE }}-r${{ github.run_id }}-a${{ github.run_attempt }}
+          RELEASE_PASSWALL: ${{ matrix.passwall }}
           RELEASE_TITLE: "[qualcomm-nss-25.12] ${{ matrix.release_title }} (${{ env.BUILD_DATE }})"
           RELEASE_NOTES_FILE: release_notes.md
           FIRMWARE_DIR: ${{ env.FIRMWARE }}
         run: python3 "$GITHUB_WORKSPACE/.github/scripts/publish-release.py"
 
+      - name: Stage Fallback Release Payload
+        if: steps.publish.outcome == 'failure'
+        env:
+          GH_REPO: ${{ github.repository }}
+          RELEASE_BRANCH: qualcomm-nss-25.12
+          RELEASE_TAG: ${{ matrix.tag_prefix }}-${{ env.BUILD_DATE }}-r${{ github.run_id }}-a${{ github.run_attempt }}
+          RELEASE_PASSWALL: ${{ matrix.passwall }}
+          RELEASE_TITLE: "[qualcomm-nss-25.12] ${{ matrix.release_title }} (${{ env.BUILD_DATE }})"
+          RELEASE_NOTES_FILE: release_notes.md
+          FIRMWARE_DIR: ${{ env.FIRMWARE }}
+        run: python3 "$GITHUB_WORKSPACE/.github/scripts/publish-release.py" --stage-fallback
+
+      - name: Upload Fallback Release Artifact
+        if: steps.publish.outcome == 'failure'
+        uses: actions/upload-artifact@v6
+        with:
+          name: release-fallback-${{ matrix.tag_prefix }}-r${{ github.run_id }}-a${{ github.run_attempt }}
+          path: |
+            ${{ steps.prepare.outputs.asset_paths }}
+            ${{ env.FIRMWARE }}/release_notes.md
+            ${{ env.FIRMWARE }}/release-fallback.json
+          if-no-files-found: error
+          retention-days: 1
+
+  release-fallback:
+    name: "Publish Fallback Releases [qualcomm-nss-25.12]"
+    needs: [plan, build]
+    if: ${{ !cancelled() && (needs.build.result == 'success' || needs.build.result == 'failure') && (github.event_name != 'workflow_dispatch' || inputs.release != false) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: write
+      actions: write
+    steps:
+      - name: Check Pending Fallback Releases
+        id: check
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          ATTEMPT_SUFFIX="-r${GITHUB_RUN_ID}-a${GITHUB_RUN_ATTEMPT}"
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts?per_page=100" \
+            --jq --arg suf "$ATTEMPT_SUFFIX" '.artifacts[] | select((.name | startswith("release-fallback-")) and (.name | endswith($suf)) and (.expired | not)) | [.id, .name] | @tsv' > /tmp/fallback_artifacts.tsv
+          if [ -s /tmp/fallback_artifacts.tsv ]; then
+            echo "has_fallback=true" >> "$GITHUB_OUTPUT"
+            cp -f /tmp/fallback_artifacts.tsv "${{ runner.temp }}/fallback_artifacts.tsv"
+          else
+            echo "has_fallback=false" >> "$GITHUB_OUTPUT"
+            echo "No pending fallback releases."
+          fi
+
+      - name: Checkout Publisher Script
+        if: steps.check.outputs.has_fallback == 'true'
+        uses: actions/checkout@v5
+        with:
+          ref: ${{ needs.plan.outputs.source_sha }}
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+
+      - name: Publish Fallback Releases (Fresh Token)
+        if: steps.check.outputs.has_fallback == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.RELEASE_TOKEN || secrets.GITHUB_TOKEN }}
+          EXPECTED_RELEASE_SOURCE_SHA: ${{ needs.plan.outputs.source_sha }}
+        run: |
+          set -euo pipefail
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup || true
+          failed=0
+          while IFS=$'\t' read -r aid aname; do
+            [ -n "$aid" ] || continue
+            dir="${{ runner.temp }}/fb_${aid}"
+            rm -rf "$dir" && mkdir -p "$dir"
+            if ! (gh run download "$GITHUB_RUN_ID" -R "$GITHUB_REPOSITORY" -n "$aname" -D "$dir" || {
+              gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$aid/zip" > "${{ runner.temp }}/fb_${aid}.zip"
+              unzip -q "${{ runner.temp }}/fb_${aid}.zip" -d "$dir"
+              rm -f "${{ runner.temp }}/fb_${aid}.zip"
+            }); then
+              echo "::error::Failed to download fallback artifact $aname ($aid)" >&2
+              rm -rf "$dir"
+              failed=$((failed + 1))
+              continue
+            fi
+            if python3 "$GITHUB_WORKSPACE/.github/scripts/publish-release.py" --publish-fallback "$dir"; then
+              gh api -X DELETE "repos/$GITHUB_REPOSITORY/actions/artifacts/$aid" || true
+            else
+              echo "::error::Fallback publish failed for $aname ($aid)" >&2
+              failed=$((failed + 1))
+            fi
+            rm -rf "$dir"
+          done < "${{ runner.temp }}/fallback_artifacts.tsv"
+          if [ "$failed" -gt 0 ]; then
+            exit 1
+          fi
+
   cache-rollover:
     name: "Roll Old [qualcomm-nss-25.12] Caches"
-    needs: [build]
-    if: success()
+    needs: [build, release-fallback]
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     env:
@@ -468,12 +668,12 @@ jobs:
               fi
               echo "Delete superseded cache: $ckey (id=$cid)"
               gh cache delete "$cid" --repo "$GH_REPO" || echo "warn: delete failed for $cid"
-            done < <(gh cache list --repo "$GH_REPO" --key "$prefix" --sort created_at --order desc --limit 50 --json id,key --jq '.[] | [.id, .key] | @tsv')
+            done < <(gh cache list --repo "$GH_REPO" --ref "$GITHUB_REF" --key "$prefix" --sort created_at --order desc --limit 50 --json id,key --jq '.[] | [.id, .key] | @tsv')
           done
 
   hermes_audit:
     name: "Hermes Sentinel Report [qualcomm-nss-25.12] (Kernel 6.12)"
-    needs: [build]
+    needs: [build, release-fallback]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -481,7 +681,7 @@ jobs:
       - name: Signal Debian VM Hermes Sentinel (Build Completed)
         id: vm_signal
         env:
-          BUILD_RESULT: ${{ needs.build.result }}
+          BUILD_RESULT: ${{ (needs.build.result == 'success' && (needs.release-fallback.result == 'success' || needs.release-fallback.result == 'skipped')) && 'success' || needs.build.result == 'cancelled' && 'cancelled' || 'failure' }}
           REPO: ${{ github.repository }}
           RUN_ID: ${{ github.run_id }}
           BRANCH: "qualcomm-nss-25.12"
@@ -538,7 +738,7 @@ jobs:
       - name: Fallback Direct Telegram (Only if VM Webhook Unreachable)
         if: steps.vm_signal.outputs.delivered != 'true'
         env:
-          BUILD_RESULT: ${{ needs.build.result }}
+          BUILD_RESULT: ${{ (needs.build.result == 'success' && (needs.release-fallback.result == 'success' || needs.release-fallback.result == 'skipped')) && 'success' || needs.build.result == 'cancelled' && 'cancelled' || 'failure' }}
           REPO: ${{ github.repository }}
           RUN_ID: ${{ github.run_id }}
           TG_BOT_TOKEN: ${{ secrets.TG_BOT_TOKEN }}

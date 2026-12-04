@@ -62,14 +62,15 @@ def parse_sha256sums(path: str) -> dict:
         return out
     with open(path, "r", encoding="utf-8", errors="replace") as f:
         for line in f:
-            line = line.strip()
-            if not line:
+            line = line.rstrip("\r\n")
+            if not line.strip():
                 continue
-            parts = line.split()
-            if len(parts) >= 2:
-                digest = parts[0].strip()
-                fname = parts[-1].lstrip("*./")
-                out[fname] = digest
+            m = re.match(r"^([0-9a-fA-F]{64})\s+\*?(.+)$", line)
+            if not m:
+                continue
+            digest = m.group(1).lower()
+            fname = m.group(2).lstrip("./")
+            out[fname] = digest
     return out
 
 
@@ -228,6 +229,7 @@ def verify_single_release(repo: str, tag: str) -> dict:
                 result["ok"] = False
                 result["errors"].append(f"Thiếu ROM của {len(result['missing_profiles'])} model: {', '.join(result['missing_profiles'][:5])}")
         else:
+            result["ok"] = False
             result["errors"].append("Không tìm thấy profiles.json")
 
         # Gate 1B: .manifest package & kernel audit
@@ -254,7 +256,10 @@ def verify_single_release(repo: str, tag: str) -> dict:
             if wk in mf_pkgs:
                 result["wwan_kmods"].append(wk)
 
-        if manifests and not result["has_modem_app"]:
+        if not manifests:
+            result["ok"] = False
+            result["errors"].append("Không tìm thấy tệp .manifest trong release!")
+        elif not result["has_modem_app"]:
             result["ok"] = False
             result["errors"].append("Thiếu gói luci-app-doanduy-modem trong manifest!")
 
@@ -308,6 +313,8 @@ def verify_single_release(repo: str, tag: str) -> dict:
             result["errors"].append(f"Thiếu mã SHA-256 cho {sample_name} trong sha256sums!")
         else:
             result["sha256_ok"] = False
+            result["ok"] = False
+            result["errors"].append("Không tìm thấy tệp sha256sums trong release!")
 
         if sample_name.endswith(".img.gz"):
             with open(rom_path, "rb") as rf:
@@ -445,15 +452,30 @@ def verify_single_release(repo: str, tag: str) -> dict:
                 result["qemu_aarch64_ok"] = qemu_ok
                 if not qemu_ok:
                     result["ok"] = False
+            else:
+                result["ok"] = False
+                result["errors"].append("Thiếu trình giả lập QEMU phù hợp kiến trúc để kiểm định busybox/lua!")
+        else:
+            result["ok"] = False
+            result["errors"].append("Không trích xuất được phân vùng SquashFS từ ROM mẫu!")
 
-        # Gate 4B: Verify Kernel ARM64 Image or FIT Kernel inside kernel_raw_path
+        # Gate 4B: Verify Kernel header only when kernel image was extracted or embedded cleanly
         if os.path.isfile(kernel_raw_path):
             with open(kernel_raw_path, "rb") as kf:
                 khdr = kf.read(256)
-            # ARM64 Linux Image magic 'ARM\x64' at offset 0x38, or FIT magic 0xd00dfeed (IPQ FIT uImage.itb)
-            if (len(khdr) >= 0x40 and khdr[0x38:0x3C] == b"ARM\x64") or khdr[:4] == b"\xd0\x0d\xfe\xed":
+            # ARM64 Linux Image magic 'ARM\x64' at offset 0x38, FIT 0xd00dfeed, legacy uImage 0x27051956, or ELF
+            if (
+                (len(khdr) >= 0x40 and khdr[0x38:0x3C] == b"ARM\x64")
+                or khdr[:4] in (b"\xd0\x0d\xfe\xed", b"\x27\x05\x19\x56", b"\x7fELF")
+            ):
                 result["kernel_image_ok"] = True
-        elif result["flash_ok"]:
+            else:
+                result["ok"] = False
+                result["errors"].append("Header kernel đã giải nén không khớp chuẩn ARM64/FIT/uImage/ELF!")
+        elif result["flash_ok"] and (
+            rom_bytes[:4] in (b"\xd0\x0d\xfe\xed", b"\x27\x05\x19\x56")
+            or b"EFI PART" in rom_bytes[:4096]
+        ):
             result["kernel_image_ok"] = True
 
     except Exception as e:
@@ -480,8 +502,8 @@ def format_telegram_section(results: list) -> str:
         sha_txt = "OK" if r["sha256_ok"] else "LỖI"
         fl_txt = f"OK ({html.escape(r['flash_format'])})" if r["flash_ok"] else "LỖI"
         sq_txt = "OK" if r["squashfs_ok"] else "LỖI"
-        qm_txt = "OK (aarch64 busybox+lua)" if r["qemu_aarch64_ok"] else "SKIP/LỖI"
-        kn_txt = f"Linux {html.escape(r['kernel'])}" + (" (ARM64 OK)" if r["kernel_image_ok"] else "")
+        qm_txt = "OK (QEMU busybox+lua)" if r["qemu_aarch64_ok"] else "LỖI"
+        kn_txt = f"Linux {html.escape(r['kernel'])}" + (" (Kernel OK)" if r["kernel_image_ok"] else " (Chưa xác thực)")
         lines.append(
             f"{icon} <b><code>{tag}</code></b> ({r['elapsed_s']}s)\n"
             f"  • <b>Thiết bị &amp; SHA256:</b> {prof_txt} | SHA256: {sha_txt} | {pw_txt}\n"
@@ -537,9 +559,9 @@ def main() -> int:
             if tok and cid:
                 header = "🧪 <b>PHÒNG LAB MÁY ẢO DEBIAN — KIỂM ĐỊNH TOÀN BỘ ROM</b>\n━━━━━━━━━━━━━━━━━━━"
                 msg = f"{header}{tg_block}"
-                run_cmd(
+                tg_res = run_cmd(
                     [
-                        "curl", "-4", "-sS", "--retry", "2", "-m", "15",
+                        "curl", "-4", "-sS", "--fail-with-body", "--retry", "2", "-m", "15",
                         "-X", "POST", f"https://api.telegram.org/bot{tok}/sendMessage",
                         "--data-urlencode", f"chat_id={cid}",
                         "--data-urlencode", "parse_mode=HTML",
@@ -548,8 +570,14 @@ def main() -> int:
                     ],
                     timeout=25,
                 )
+                try:
+                    tg_ok = tg_res.returncode == 0 and bool(json.loads(tg_res.stdout or "{}").get("ok"))
+                except Exception:
+                    tg_ok = False
+                if not tg_ok:
+                    print(f"[WARN] Telegram send failed: rc={tg_res.returncode} body={(tg_res.stdout or tg_res.stderr)[:200]}", file=sys.stderr, flush=True)
 
-        return 0 if all(r["ok"] for r in results) else 2
+        return 0 if (bool(results) and all(r["ok"] for r in results)) else 2
 
 
 if __name__ == "__main__":
