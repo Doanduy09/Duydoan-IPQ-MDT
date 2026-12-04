@@ -16,8 +16,8 @@ on:
       - '.github/workflows/build-*.yml'
       - '!.github/workflows/build-filogic-wed-25.12.yml'
   schedule:
-    # 01:15 AM ICT hàng ngày (18:15 UTC) — MediaTek Filogic K6.12 WED (giãn cách 40p sau master, tránh chạm trần 20 job)
-    - cron: '15 18 * * *'
+    # 01:25 AM ICT hàng ngày (18:25 UTC) — MediaTek Filogic K6.12 WED (giãn cách 40p sau master, tránh chạm trần 20 job)
+    - cron: '25 18 * * *'
   workflow_dispatch:
     inputs:
       target:
@@ -405,7 +405,7 @@ jobs:
           echo "status=success" >> "$GITHUB_OUTPUT"
 
       - name: Save Kernel 6.12 Build Cache (filogic-wed-25.12 / ${{ matrix.id }})
-        if: success() && inputs.modem_revision == '' && steps.cache-restore.outputs.cache-hit != 'true' && !(inputs.passwall == 'both' && matrix.passwall == true)
+        if: success() && inputs.modem_revision == '' && steps.cache-restore.outputs.cache-hit != 'true' && (matrix.passwall == false || inputs.passwall == 'true')
         uses: actions/cache/save@v5
         with:
           key: wrt612-filogic-wed-25.12-${{ matrix.id }}-${{ hashFiles('tools/**', 'toolchain/**', 'feeds.conf.default', matrix.config) }}

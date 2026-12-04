@@ -17,18 +17,54 @@ case "$INTERFACE" in
 esac
 
 MASK_VAL=0
+MAX_FREQ=0
+for cpu in $(awk '/^processor[[:space:]]*:/ { print $3 }' /proc/cpuinfo 2>/dev/null); do
+    case "$cpu" in
+        ''|*[!0-9]*) continue ;;
+    esac
+    [ "$cpu" -ge 31 ] && continue
+    freq="$(cat "/sys/devices/system/cpu/cpu${cpu}/cpufreq/cpuinfo_max_freq" 2>/dev/null || echo 0)"
+    case "$freq" in
+        ''|*[!0-9]*) freq=0 ;;
+    esac
+    [ "$freq" -gt "$MAX_FREQ" ] && MAX_FREQ="$freq"
+done
+
 for cpu in $(awk '/^processor[[:space:]]*:/ { print $3 }' /proc/cpuinfo 2>/dev/null); do
     case "$cpu" in
         ''|*[!0-9]*) continue ;;
     esac
     [ "$cpu" -eq 0 ] && continue
-    [ "$cpu" -ge 16 ] && continue
+    [ "$cpu" -ge 31 ] && continue
+    if [ "$MAX_FREQ" -gt 0 ]; then
+        freq="$(cat "/sys/devices/system/cpu/cpu${cpu}/cpufreq/cpuinfo_max_freq" 2>/dev/null || echo 0)"
+        case "$freq" in
+            ''|*[!0-9]*) freq=0 ;;
+        esac
+        [ "$freq" -gt 0 ] && [ "$freq" -lt "$MAX_FREQ" ] && continue
+    fi
     MASK_VAL=$(( MASK_VAL | (1 << cpu) ))
 done
+if [ "$MASK_VAL" -eq 0 ]; then
+    for cpu in $(awk '/^processor[[:space:]]*:/ { print $3 }' /proc/cpuinfo 2>/dev/null); do
+        case "$cpu" in
+            ''|*[!0-9]*) continue ;;
+        esac
+        [ "$cpu" -eq 0 ] && continue
+        [ "$cpu" -ge 31 ] && continue
+        MASK_VAL=$(( MASK_VAL | (1 << cpu) ))
+    done
+fi
 [ "$MASK_VAL" -gt 0 ] || exit 0
 MASK="$(printf '%x' "$MASK_VAL")"
 
-[ -x /etc/init.d/mtk_smp ] && /etc/init.d/mtk_smp restart >/dev/null 2>&1 || true
+if [ -x /etc/init.d/mtk_smp ]; then
+    if command -v flock >/dev/null 2>&1; then
+        flock -w 5 /var/lock/mtk_smp_hotplug.lock /etc/init.d/mtk_smp restart >/dev/null 2>&1 || true
+    else
+        /etc/init.d/mtk_smp restart >/dev/null 2>&1 || true
+    fi
+fi
 for q in "/sys/class/net/${INTERFACE}"/queues/rx-*/rps_cpus; do
     [ -f "$q" ] && echo "$MASK" 2>/dev/null > "$q" || true
 done
