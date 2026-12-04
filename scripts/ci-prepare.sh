@@ -7,7 +7,7 @@ echo "=========================================================="
 echo ">> [1/4] Embedding DoanDuy Modem Suite & atinout..."
 echo "=========================================================="
 # 1. Embed DoanDuy Modem, Auto-Mesh & SmartHome Suite directly into package/
-modem_sha="${DOANDUY_MODEM_REVISION:-43a8ca8a62fcace09dc3f0c0c1a0f31e7685ef44}"
+modem_sha="${DOANDUY_MODEM_REVISION:-038abaa02b07692c78fd8f91ff5c51366f00eeaa}"
 if [[ ! "$modem_sha" =~ ^[0-9a-f]{40}$ ]]; then
     echo "::error::DoanDuy modem revision must be a full lowercase Git SHA" >&2
     exit 1
@@ -210,7 +210,7 @@ if os.path.isfile(filogic_mk):
         with open(filogic_mk, "w", encoding="utf-8", newline="\n") as f:
             f.write(mk_txt)
 
-# A. Enforce sdmc,mt3053 in all 3 NAND upgrade hooks in platform.sh ONLY when Device/sdmc_mt3053 is part of this branch
+# A. Enforce sdmc,mt3053 in NAND upgrade hooks (WITHOUT Xiaomi 128MB fw_setenv mtdparts) ONLY when Device/sdmc_mt3053 is part of this branch
 plat_sh = "target/linux/mediatek/filogic/base-files/lib/upgrade/platform.sh"
 if has_sdmc_mt3053 and os.path.isfile(plat_sh):
     with open(plat_sh, "r", encoding="utf-8") as f:
@@ -242,7 +242,7 @@ if has_sdmc_mt3053 and os.path.isfile(plat_sh):
     if s.count("sdmc,mt3053") < 2:
         print(f"[FATAL] sdmc,mt3053 appears only {s.count('sdmc,mt3053')} time(s) in {plat_sh} (expected >= 2)!", file=sys.stderr)
         sys.exit(1)
-    print(f"  [PASS] {plat_sh}: sdmc,mt3053 verified in all 3 NAND upgrade hooks.")
+    print(f"  [PASS] {plat_sh}: sdmc,mt3053 verified in safe NAND upgrade hooks (Xiaomi 128MB mtdparts detached).")
 else:
     print("  [SKIP] Target branch does not build MediaTek sdmc_mt3053 (Qualcomm-only branch).")
 PYEOF
