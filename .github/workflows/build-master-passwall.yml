@@ -1,9 +1,12 @@
 # [VERIFIED-GOLDEN: workflow-master-passwall2-lean-vi | 2026-11-27 | DO NOT MODIFY UNLESS TARGETED]
-name: "[master-passwall] Build IPQ (Không NSS) + Filogic (PPE HNAT/WED) + x86-64 (K6.18) [Có PassWall]"
+name: "[master-passwall] Build Filogic (PPE HNAT/WED) + x86-64 (K6.18) [Có PassWall]"
 
-run-name: "[master-passwall] Build ${{ inputs.target || 'all (IPQ Không NSS + Filogic PPE HNAT/WED + x86-64)' }} (SNAPSHOT K6.18) [Có PassWall]"
+run-name: "[master-passwall] Build ${{ inputs.target || 'all (Filogic PPE HNAT/WED + x86-64)' }} (SNAPSHOT K6.18) [Có PassWall]"
 
 on:
+  schedule:
+    # 00:49 AM ICT hàng ngày (17:49 UTC) — ImmortalWrt Master K6.18 PassWall (hoàn tất trước 08:00 AM ICT)
+    - cron: '49 17 * * *'
   workflow_dispatch:
     inputs:
       target:
