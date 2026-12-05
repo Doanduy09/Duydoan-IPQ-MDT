@@ -4,13 +4,11 @@ name: Sync Upstream ImmortalWrt (master->SNAPSHOT)
 run-name: "[Hệ Thống] Sync Upstream ImmortalWrt (master=SNAPSHOT 6.18)"
 
 on:
-  schedule:
-    # 00:17 AM ICT hàng ngày (17:17 UTC) — Đồng bộ upstream 1 lần/đêm ngay trước giờ build
-    - cron: '17 17 * * *'
+  # Driven nightly by Debian VM orchestrator (/usr/local/bin/daily_github_firmware_trigger.sh) to avoid GitHub cron delay & dual triggers.
   workflow_dispatch:
     inputs:
       force_build:
-        description: 'Kích hoạt build nhánh master sau khi đồng bộ'
+        description: 'Kích hoạt build lại tất cả 5 nhánh sau khi đồng bộ'
         required: false
         default: false
         type: boolean
@@ -60,7 +58,7 @@ jobs:
           PRE_MERGE_SHA=$(git rev-parse HEAD)
 
           git remote add upstream https://github.com/immortalwrt/immortalwrt.git 2>/dev/null || git remote set-url upstream https://github.com/immortalwrt/immortalwrt.git
-          git fetch upstream "$UP_REF" --depth=200
+          git fetch upstream "$UP_REF"
 
           UPSTREAM_SHA=$(git rev-parse "upstream/$UP_REF")
           if git merge-base --is-ancestor "upstream/$UP_REF" HEAD; then
@@ -70,8 +68,7 @@ jobs:
 
           PROTECTED_PATHS=(
             "mediatek_filogic_all.config"
-            "qualcomm_ipq60xx_all.config"
-            "qualcomm_ipq807x_all.config"
+            "ipq40xx_generic.config"
             "ramips_mt7621.config"
             "x86_64.config"
             "rockchip_armv8_all.config"
@@ -103,6 +100,28 @@ jobs:
             "docs/VIETTEL_AND_XIAOMI_DEVICES.md"
             "README.md"
           )
+          if [ "$BRANCH" = "rockchip" ]; then
+            PROTECTED_PATHS+=(
+              "target/linux/rockchip/image/armv8.mk"
+              "target/linux/rockchip/armv8/base-files/etc/board.d/01_leds"
+              "target/linux/rockchip/armv8/base-files/etc/board.d/02_network"
+              "target/linux/rockchip/armv8/base-files/etc/board.d/05_compat-version"
+              "target/linux/rockchip/armv8/base-files/etc/init.d/phy-leds"
+              "target/linux/rockchip/armv8/base-files/etc/hotplug.d/net/40-net-smp-affinity"
+              "target/linux/rockchip/files/arch/arm64/boot/dts/rockchip/rk3328-rock-pi-e-v3.dts"
+              "target/linux/rockchip/files/arch/arm64/boot/dts/rockchip/rk3588-cyber3588-aib.dts"
+              "target/linux/rockchip/files/arch/arm64/boot/dts/rockchip/rk3568-mmbox-anas3035.dts"
+              "target/linux/rockchip/patches-6.18/077-01-v7.5-arm64-dts-rockchip-Fix-VCCIO4-VCCIO6-supplies-on-NanoPi-R2S-Plus.patch"
+              "target/linux/rockchip/patches-6.18/077-02-v7.5-arm64-dts-rockchip-Enable-SDIO-Wi-Fi-on-NanoPi-R2S-Plus.patch"
+              "target/linux/rockchip/patches-6.18/101-arm64-dts-rockchip-Add-HINLINK-H28K.patch"
+              "target/linux/rockchip/patches-6.18/121-arm64-dts-rockchip-add-led-aliases-for-HINLINK.patch"
+              "package/boot/uboot-rockchip/Makefile"
+              "package/boot/uboot-rockchip/patches/104-nanopc-t4-fix-memory-unstability.patch"
+              "package/boot/uboot-rockchip/patches/106-board-rockchip-add-HINLINK-H66K-H68K.patch"
+              "package/boot/uboot-rockchip/patches/107-board-rockchip-add-HINLINK-H28K.patch"
+              "package/boot/uboot-rockchip/src/arch/arm/dts/rk3568-graperain-g3568-v2-u-boot.dtsi"
+            )
+          fi
 
           git merge --no-commit --no-ff "upstream/$UP_REF" || echo ">> Tự động bảo lưu cấu hình Doanduy khi hợp nhất $UP_REF..."
           if [ ! -f "$(git rev-parse --git-path MERGE_HEAD)" ]; then
@@ -127,6 +146,7 @@ jobs:
             package/base-files/files/etc/uci-defaults/patch_hnat.lua \
             package/base-files/files/etc/uci-defaults/99-qmodem-pcie \
             package/base-files/files/etc/uci-defaults/99-default-theme-argon \
+            files/etc/uci-defaults/30_luci-theme-argon \
             package/base-files/files/usr/bin/modem_autodial.sh \
             package/base-files/files/usr/bin/logall \
             package/base-files/files/lib/netifd/proto/duydoan5g.sh \
@@ -140,7 +160,7 @@ jobs:
           fi
 
           git add -A
-          git commit --allow-empty -m "sync($BRANCH): merge upstream immortalwrt:$UP_REF ($UPSTREAM_SHA) [skip ci]"
+          git commit -m "sync($BRANCH): merge upstream immortalwrt:$UP_REF ($UPSTREAM_SHA) [skip ci]"
           git push origin "$BRANCH"
 
   dispatch_builds:
@@ -156,8 +176,8 @@ jobs:
         run: |
           set -euo pipefail
           gh workflow run "build-master.yml" --repo "${{ github.repository }}" -r master -f target=all -f release=true
-          gh workflow run "build-master-passwall.yml" --repo "${{ github.repository }}" -r master-passwall -f target=all -f release=true
-          gh workflow run "build-qualcomm-nss-25.12.yml" --repo "${{ github.repository }}" -r qualcomm-nss-25.12
-          gh workflow run "build-filogic-wed-25.12.yml" --repo "${{ github.repository }}" -r filogic-wed-25.12
-          gh workflow run "build-rockchip.yml" --repo "${{ github.repository }}" -r rockchip
+          gh workflow run "build-master-passwall.yml" --repo "${{ github.repository }}" -r master -f target=all -f release=true
+          gh workflow run "build-qualcomm-nss-25.12.yml" --repo "${{ github.repository }}" -r master -f target=all -f passwall=both -f release=true
+          gh workflow run "build-filogic-wed-25.12.yml" --repo "${{ github.repository }}" -r master -f target=all -f passwall=both -f release=true
+          gh workflow run "build-rockchip.yml" --repo "${{ github.repository }}" -r master -f passwall=both -f release=true
 # [/VERIFIED-GOLDEN]

@@ -1,7 +1,7 @@
 #!/bin/sh
-# [VERIFIED-GOLDEN: unified-ipq-mtk-kmod-master | 2026-11-27 | SINGLE SOURCE OF TRUTH ACROSS ALL 4 BRANCHES]
-# Unified Master Kmod, Firmware & Userspace Standard for ALL Qualcomm IPQ & MediaTek Filogic Routers
-# Audited against 25 reference .config/.manifest files in Desktop/Rom wifi & all 4 branches (K6.12 & K6.18)
+# [VERIFIED-GOLDEN: unified-ipq-mtk-kmod-master | 2026-12-05 | SINGLE SOURCE OF TRUTH ACROSS ALL 5 BRANCHES]
+# Unified Master Kmod, Firmware & Userspace Standard for ALL Qualcomm IPQ, MediaTek, Rockchip & x86 Routers
+# Audited across all 5 branches (master, master-passwall, filogic-wed-25.12, qualcomm-nss-25.12, rockchip)
 set -e
 
 CFG="${1:-.config}"
@@ -21,6 +21,7 @@ if [ "${2:-}" = "--check" ]; then
     exit 0
 fi
 [ -f "$CFG" ] || { echo "Missing config file: $CFG" >&2; exit 1; }
+if [ "${2:-}" != "--flash-guard-only" ]; then
 sed -i -E '/^(# )?CONFIG_PACKAGE_(qmodem([-_].*)?|luci-(app|i18n)-qmodem([-_].*)?|quectel[-_]cm([-_].*)?|modem[-_]scand|ubus[-_]at[-_]daemon|tom[-_]modem)(=| is not set)/Id' "$CFG"
 
 if grep -q '^CONFIG_TARGET_ramips_mt7621=y$' "$CFG"; then
@@ -113,9 +114,132 @@ CONFIG_PACKAGE_jq=y
 CONFIG_PACKAGE_xxd=y
 CONFIG_PACKAGE_socat=y
 CONFIG_PACKAGE_etherwake=y
+CONFIG_PACKAGE_luci-app-wol=y
+CONFIG_PACKAGE_luci-i18n-wol-vi=y
 CONFIG_PACKAGE_zoneinfo-core=y
 CONFIG_PACKAGE_zoneinfo-asia=y
 # CONFIG_PACKAGE_autocore is not set
+CONFIG_PACKAGE_ttyd=y
+CONFIG_PACKAGE_luci-app-ttyd=y
+CONFIG_PACKAGE_luci-compat=y
+CONFIG_PACKAGE_luci-lua-runtime=y
+CONFIG_PACKAGE_ucode-mod-lua=y
+# CONFIG_LUCI_LANG_zh_Hans is not set
+# CONFIG_LUCI_LANG_zh_Hant is not set
+# CONFIG_PACKAGE_default-settings-chn is not set
+CONFIG_PACKAGE_default-settings=y
+CONFIG_LUCI_LANG_vi=y
+CONFIG_PACKAGE_luci-i18n-base-vi=y
+CONFIG_PACKAGE_luci-i18n-firewall-vi=y
+CONFIG_PACKAGE_luci-i18n-package-manager-vi=y
+CONFIG_PACKAGE_luci-i18n-argon-config-vi=y
+CONFIG_PACKAGE_luci-i18n-ttyd-vi=y
+CONFIG_PACKAGE_htop=y
+CONFIG_PACKAGE_iperf3=y
+CONFIG_PACKAGE_ethtool=y
+CONFIG_PACKAGE_nano=y
+CONFIG_VERSIONOPT=y
+CONFIG_VERSION_DIST="Doanduy"
+EOF
+elif grep -q '^CONFIG_TARGET_ipq40xx=y$' "$CFG"; then
+  cat << 'EOF' >> "$CFG"
+# ==============================================================================
+# [A-IPQ40XX] LEAN QUALCOMM IPQ40xx (P&W R619AC) USB 4G/5G MODEM & LUCI VI STANDARD
+# (Omits PCIe MHI/T7xx/QRTR/NTFS3/batman-adv/vxlan/adb bloat to preserve flash & RAM headroom)
+# ==============================================================================
+CONFIG_PACKAGE_kmod-usb2=y
+CONFIG_PACKAGE_kmod-usb3=y
+CONFIG_PACKAGE_kmod-usb-dwc3=y
+CONFIG_PACKAGE_kmod-usb-dwc3-qcom=y
+CONFIG_PACKAGE_kmod-usb-hid=y
+CONFIG_PACKAGE_kmod-usb-ledtrig-usbport=y
+CONFIG_PACKAGE_usb-modeswitch=y
+CONFIG_PACKAGE_usbutils=y
+CONFIG_PACKAGE_kmod-usb-net-qmi-wwan=y
+CONFIG_PACKAGE_kmod-usb-net-qmi-wwan-fibocom=y
+CONFIG_PACKAGE_kmod-usb-net-qmi-wwan-quectel=y
+CONFIG_PACKAGE_kmod-usb-net-cdc-mbim=y
+CONFIG_PACKAGE_kmod-usb-net-cdc-ncm=y
+CONFIG_PACKAGE_kmod-usb-net-huawei-cdc-ncm=y
+CONFIG_PACKAGE_kmod-usb-net-cdc-ether=y
+CONFIG_PACKAGE_kmod-usb-net-rndis=y
+CONFIG_PACKAGE_kmod-usb-net-ipheth=y
+CONFIG_PACKAGE_kmod-usb-net-rtl8152=y
+CONFIG_PACKAGE_kmod-usb-serial-option=y
+CONFIG_PACKAGE_kmod-usb-serial-wwan=y
+CONFIG_PACKAGE_kmod-usb-serial-qualcomm=y
+CONFIG_PACKAGE_kmod-usb-serial-cp210x=y
+CONFIG_PACKAGE_kmod-usb-serial-ch341=y
+CONFIG_PACKAGE_kmod-usb-serial-ftdi=y
+CONFIG_PACKAGE_kmod-usb-serial-pl2303=y
+CONFIG_PACKAGE_kmod-usb-acm=y
+CONFIG_PACKAGE_kmod-usb-wdm=y
+CONFIG_PACKAGE_kmod-usb-storage=y
+CONFIG_PACKAGE_kmod-usb-storage-uas=y
+CONFIG_PACKAGE_kmod-fs-ext4=y
+CONFIG_PACKAGE_kmod-fs-exfat=y
+CONFIG_PACKAGE_kmod-fs-vfat=y
+CONFIG_PACKAGE_kmod-fs-f2fs=y
+CONFIG_PACKAGE_kmod-zram=y
+CONFIG_PACKAGE_zram-swap=y
+CONFIG_PACKAGE_block-mount=y
+CONFIG_PACKAGE_e2fsprogs=y
+CONFIG_PACKAGE_mkf2fs=y
+CONFIG_PACKAGE_f2fsck=y
+CONFIG_PACKAGE_kmod-gpio-button-hotplug=y
+CONFIG_PACKAGE_kmod-input-core=y
+CONFIG_PACKAGE_kmod-input-evdev=y
+CONFIG_PACKAGE_kmod-leds-gpio=y
+CONFIG_PACKAGE_kmod-nft-offload=y
+CONFIG_PACKAGE_kmod-nf-flow=y
+CONFIG_PACKAGE_kmod-nft-compat=y
+CONFIG_PACKAGE_kmod-nft-fullcone=y
+CONFIG_PACKAGE_kmod-nft-socket=y
+CONFIG_PACKAGE_kmod-nft-tproxy=y
+CONFIG_PACKAGE_kmod-tcp-bbr=y
+CONFIG_PACKAGE_kmod-ifb=y
+CONFIG_PACKAGE_kmod-sched-cake=y
+CONFIG_PACKAGE_kmod-ppp=y
+CONFIG_PACKAGE_kmod-pppoe=y
+CONFIG_PACKAGE_kmod-wireguard=y
+CONFIG_PACKAGE_kmod-tun=y
+CONFIG_PACKAGE_iwinfo=y
+CONFIG_PACKAGE_bridger=y
+CONFIG_PACKAGE_luci-app-turboacc=y
+CONFIG_PACKAGE_luci-i18n-turboacc-vi=y
+CONFIG_PACKAGE_atinout=y
+CONFIG_PACKAGE_umbim=y
+CONFIG_PACKAGE_uqmi=y
+CONFIG_PACKAGE_sms-tool=y
+CONFIG_PACKAGE_picocom=y
+CONFIG_PACKAGE_comgt=y
+CONFIG_PACKAGE_comgt-ncm=y
+CONFIG_PACKAGE_chat=y
+CONFIG_PACKAGE_wwan=y
+CONFIG_PACKAGE_luci-proto-qmi=y
+CONFIG_PACKAGE_luci-proto-mbim=y
+CONFIG_PACKAGE_luci-proto-ncm=y
+CONFIG_PACKAGE_luci-proto-wireguard=y
+CONFIG_PACKAGE_wireguard-tools=y
+CONFIG_PACKAGE_iw=y
+CONFIG_PACKAGE_wireless-regdb=y
+CONFIG_PACKAGE_coreutils-timeout=y
+CONFIG_PACKAGE_coreutils-base64=y
+CONFIG_PACKAGE_coreutils-nohup=y
+CONFIG_PACKAGE_coreutils-sort=y
+CONFIG_PACKAGE_coreutils-stat=y
+CONFIG_PACKAGE_flock=y
+CONFIG_PACKAGE_curl=y
+CONFIG_PACKAGE_wget-ssl=y
+CONFIG_PACKAGE_jq=y
+CONFIG_PACKAGE_xxd=y
+CONFIG_PACKAGE_socat=y
+CONFIG_PACKAGE_etherwake=y
+CONFIG_PACKAGE_luci-app-wol=y
+CONFIG_PACKAGE_luci-i18n-wol-vi=y
+CONFIG_PACKAGE_zoneinfo-core=y
+CONFIG_PACKAGE_zoneinfo-asia=y
+CONFIG_PACKAGE_autocore=y
 CONFIG_PACKAGE_ttyd=y
 CONFIG_PACKAGE_luci-app-ttyd=y
 CONFIG_PACKAGE_luci-compat=y
@@ -360,6 +484,8 @@ CONFIG_PACKAGE_jq=y
 CONFIG_PACKAGE_xxd=y
 CONFIG_PACKAGE_socat=y
 CONFIG_PACKAGE_etherwake=y
+CONFIG_PACKAGE_luci-app-wol=y
+CONFIG_PACKAGE_luci-i18n-wol-vi=y
 CONFIG_PACKAGE_adb=y
 CONFIG_PACKAGE_adb-enablemodem=y
 CONFIG_PACKAGE_zoneinfo-core=y
@@ -427,14 +553,6 @@ CONFIG_PACKAGE_kmod-sfp=y
 CONFIG_PACKAGE_cpufreq=y
 CONFIG_PACKAGE_luci-app-cpufreq=y
 EOF
-
-  # JDCloud RE-CS-02 (Athena AX6600) pure-C Matrix & RGB LED controller (IPQ60xx only; auto-guards board_name at runtime)
-  if grep -q '^CONFIG_TARGET_qualcommax_ipq60xx=y$' "$CFG"; then
-    cat << 'EOF' >> "$CFG"
-CONFIG_PACKAGE_athena-led=y
-CONFIG_PACKAGE_luci-app-athena-led=y
-EOF
-  fi
 
   # Full-NSS 12.5 Hardware Offload Suite (qualcomm-nss-25.12)
   if grep -q '^CONFIG_ATH11K_NSS_SUPPORT=y$' "$CFG"; then
@@ -542,8 +660,8 @@ if os.path.isfile(cg):
     with open(cg, "r", encoding="utf-8") as f:
         s = f.read()
     s2 = re.sub(r"set system\.@system\[-1\]\.hostname='[^']*'", "set system.@system[-1].hostname='DOANDUY'", s)
-    s2 = re.sub(r"set system\.@system\[-1\]\.timezone='GMT0'", "set system.@system[-1].timezone='<+07>-7'", s2)
-    s2 = re.sub(r"set system\.@system\[-1\]\.zonename='UTC'", "set system.@system[-1].zonename='Asia/Ho_Chi_Minh'", s2)
+    s2 = re.sub(r"set system\.@system\[-1\]\.timezone='[^']*'", "set system.@system[-1].timezone='<+07>-7'", s2)
+    s2 = re.sub(r"set system\.@system\[-1\]\.zonename='[^']*'", "set system.@system[-1].zonename='Asia/Ho_Chi_Minh'", s2)
     if s2 != s:
         with open(cg, "w", encoding="utf-8") as f:
             f.write(s2)
@@ -561,6 +679,7 @@ if os.path.isfile(vmk):
         with open(vmk, "w", encoding="utf-8") as f:
             f.write(s2)
 PYEOF
+fi
 
 # --- [D] Physical Flash Capacity Guard: Auto-skip tiny-flash profiles that cannot physically fit the selected ROM tier ---
 python3 - "$CFG" << 'PYEOF'
@@ -587,8 +706,51 @@ if os.path.isfile(cfg_path):
         v, u = int(m.group(1)), m.group(2)
         return v * 1024 if u == "m" else (v if u == "k" else v // 1024)
 
+    m_board = re.search(r'^CONFIG_TARGET_BOARD="([^"]+)"$', cfg_txt, re.M)
+    board_name = m_board.group(1) if m_board else ""
+    if not board_name:
+        for bm in re.finditer(r"^CONFIG_TARGET_([a-z0-9_-]+)=y$", cfg_txt, re.M):
+            cand = bm.group(1)
+            if os.path.isdir(f"target/linux/{cand}/image"):
+                board_name = cand
+                break
+    img_dir = f"target/linux/{board_name}/image" if board_name else ""
+    if not img_dir or not os.path.isdir(img_dir):
+        raise SystemExit(f"[FLASH GUARD] Cannot resolve target board image directory from {cfg_path}")
+
+    m_sub = re.search(r'^CONFIG_TARGET_SUBTARGET="([^"]+)"$', cfg_txt, re.M)
+    subtarget = m_sub.group(1) if m_sub else ""
+    if not subtarget:
+        m_sub2 = re.search(rf"^CONFIG_TARGET_{re.escape(board_name)}_([a-z0-9_-]+)=y$", cfg_txt, re.M)
+        if m_sub2:
+            subtarget = m_sub2.group(1)
+
+    mk_queue = []
+    for base_mk in ("Makefile", f"{subtarget}.mk" if subtarget else ""):
+        cand = os.path.join(img_dir, base_mk) if base_mk else ""
+        if cand and os.path.isfile(cand):
+            mk_queue.append(cand)
+    if not mk_queue:
+        raise SystemExit(f"[FLASH GUARD] No image Makefile found under {img_dir} for subtarget={subtarget!r}")
+
+    visited_mk = set()
+    mk_files = []
+    while mk_queue:
+        cur = mk_queue.pop(0)
+        if cur in visited_mk:
+            continue
+        visited_mk.add(cur)
+        mk_files.append(cur)
+        with open(cur, "r", encoding="utf-8", errors="replace") as mf:
+            txt = mf.read()
+        for inc in re.findall(r"^\s*-?include\s+([^\s]+\.mk)\s*$", txt, re.M):
+            inc_resolved = inc.replace("$(SUBTARGET)", subtarget) if subtarget else inc
+            cand = os.path.join(img_dir, inc_resolved)
+            if os.path.isfile(cand) and cand not in visited_mk:
+                mk_queue.append(cand)
+
     blocks = {}
-    for mk in sorted(glob.glob("target/linux/*/image/*.mk")):
+    for mk in mk_files:
         with open(mk, "r", encoding="utf-8", errors="replace") as mf:
             txt = mf.read()
         for m in re.finditer(r"define Device/([^\s\n]+)\n(.*?)\nendef", txt, re.S):

@@ -610,7 +610,7 @@ define Device/zyxel_nwa210ax
 	PAGESIZE := 2048
 	IMAGE_SIZE := 61440k
 	IMAGES += factory.bin
-	IMAGE/factory.bin := append-ubi | check-size $$$$(IMAGE_SIZE) | zyxel-nwa210ax-fit
+	IMAGE/factory.bin := append-ubi | zyxel-nwa210ax-fit | check-size $$$$(IMAGE_SIZE)
 endef
 TARGET_DEVICES += zyxel_nwa210ax
 
