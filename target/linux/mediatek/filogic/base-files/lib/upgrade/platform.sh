@@ -218,7 +218,6 @@ platform_do_upgrade() {
 	teralink,tl3020-256mb|\
 	tplink,be450-ubi|\
 	tplink,tl-7dr7230-v1|\
-	tplink,tl-7dr7230-v1|\
 	tplink,tl-7dr7230-v2|\
 	tplink,tl-7dr7250-v1|\
 	tplink,tl-7dr7299-v1|\
