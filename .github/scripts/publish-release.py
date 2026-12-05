@@ -25,7 +25,7 @@ SKIP_NAMES = {"release_notes.md", "release-fallback.json"}
 FALLBACK_META_NAME = "release-fallback.json"
 FALLBACK_KEYS = ("GH_REPO", "RELEASE_TAG", "RELEASE_TITLE", "RELEASE_SOURCE_SHA", "RELEASE_BRANCH", "RELEASE_PASSWALL", "EXPECTED_BUILD_TARGET", "REQUIRED_DEVICE_PROFILE", "EXPECTED_MODEM_VERSION")
 SOURCE_SHA_RE = re.compile(r"[0-9a-f]{40}")
-TARGET_TAIL_RE = re.compile(r"((?:qualcommax-ipq60xx|qualcommax-ipq807x|ipq40xx-generic|mediatek-filogic|x86-64|rockchip-armv8|ramips-mt7621).*)$")
+TARGET_TAIL_RE = re.compile(r"((?:qualcommax-ipq60xx|qualcommax-ipq807x|qualcommbe-ipq95xx|qualcommbe-ipq53xx|ipq40xx-generic|mediatek-filogic|x86-64|rockchip-armv8|ramips-mt7621).*)$")
 
 
 def compute_doanduy_prefix(tag: str, has_pw: bool) -> str:
@@ -35,6 +35,8 @@ def compute_doanduy_prefix(tag: str, has_pw: bool) -> str:
         ver_tag = "25.12-NSS"
     elif "6.12-filogic" in t_low or "25.12-wed" in t_low or "filogic-wed" in t_low or "hnat" in t_low:
         ver_tag = "25.12-HNAT-WED"
+    elif "wifi7-qualcommbe" in t_low or "qualcommbe" in t_low:
+        ver_tag = "WiFi7-QualcommBE-6.18"
     else:
         ver_tag = "Master-6.18"
     return f"Doanduy-{ver_tag}-{pw_tag}"
@@ -207,7 +209,8 @@ def verify_rom_release_gate(assets: list[str], has_pw: bool) -> dict[str, str]:
         elif {"luci-app-passwall", "luci-app-passwall2"} & packages:
             raise RuntimeError(f"[ROM GATE] {name}: unexpected PassWall in NoPassWall build")
 
-    manifest_prefix = f"{metadata['image_prefix']}-{target}"
+    img_prefix = metadata["image_prefix"]
+    manifest_prefix = img_prefix if img_prefix.endswith(f"-{target}") else f"{img_prefix}-{target}"
     expected_checksums = {}
     for profile_id, profile in profiles.items():
         manifest_name = f"{manifest_prefix}-{profile_id}.manifest"
