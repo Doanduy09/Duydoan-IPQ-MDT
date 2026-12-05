@@ -15,7 +15,7 @@ if [ ! -f /etc/uci-defaults/99-performance-defaults ]; then
         uci -q set firewall.@defaults[0].flow_offloading_hw='0'
     else
         uci -q set firewall.@defaults[0].flow_offloading='1'
-        if grep -qiE "mt798[1678]|filogic" /sys/firmware/devicetree/base/compatible 2>/dev/null; then
+        if grep -qiE "mt798[1678]|filogic" /sys/firmware/devicetree/base/compatible 2>/dev/null || [ -d /sys/module/qcom_ppe ] || ls /etc/modules.d/*qcom-ppe* >/dev/null 2>&1; then
             uci -q set firewall.@defaults[0].flow_offloading_hw='1'
         else
             uci -q set firewall.@defaults[0].flow_offloading_hw='0'

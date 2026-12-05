@@ -1,0 +1,940 @@
+# [VERIFIED-GOLDEN: workflow-qualcommbe-wifi7-k618-ppe-ath12k | 2026-12-05 | DO NOT MODIFY UNLESS TARGETED]
+name: "[qualcommbe-wifi7] Build Qualcomm Wi-Fi 7 IPQ95xx + IPQ53xx (Kernel 6.18 | PPE + ath12k)"
+
+run-name: "[qualcommbe-wifi7] Build ${{ inputs.target || 'all (IPQ95xx + IPQ53xx)' }} (Wi-Fi 7 K6.18 | PPE + ath12k | PassWall=${{ inputs.passwall || 'auto' }})"
+
+on:
+  push:
+    branches:
+      - qualcommbe-wifi7
+    paths-ignore:
+      - '**.md'
+      - 'docs/**'
+      - '.github/ISSUE_TEMPLATE/**'
+      - '.github/workflows/Auto-Clean.yml'
+      - '.github/workflows/sync-immortalwrt.yml'
+      - '.github/workflows/build-*.yml'
+      - '!.github/workflows/build-qualcommbe-wifi7.yml'
+  # Driven nightly by Debian VM wave orchestrator (/usr/local/bin/daily_github_firmware_trigger.sh) with -r master -f release=true.
+  workflow_dispatch:
+    inputs:
+      target:
+        description: 'Chọn dòng chip Qualcomm Wi-Fi 7 Kernel 6.18 trên nhánh qualcommbe-wifi7'
+        required: true
+        default: 'all'
+        type: choice
+        options:
+          - all
+          - qualcommbe-ipq95xx
+          - qualcommbe-ipq53xx
+      passwall:
+        description: 'Biến thể PassWall (false = Không PassWall, true = Có PassWall, both = Cả hai)'
+        required: true
+        default: 'both'
+        type: choice
+        options:
+          - 'both'
+          - 'false'
+          - 'true'
+      modem_revision:
+        description: 'Commit modem để build thử (40 ký tự, yêu cầu release=false)'
+        required: false
+        type: string
+      release:
+        description: 'Xuất bản lên GitHub Releases'
+        required: false
+        default: true
+        type: boolean
+
+concurrency:
+  group: duydoan-wrt618-qualcommbe-wifi7-${{ inputs.target || 'all' }}-${{ inputs.passwall || 'both' }}-${{ inputs.release }}-${{ inputs.modem_revision || 'default' }}
+  cancel-in-progress: ${{ github.event_name == 'push' }}
+
+permissions:
+  contents: write
+  actions: write
+
+jobs:
+  plan:
+    name: "Plan [qualcommbe-wifi7] Kernel 6.18 Wi-Fi 7 Matrix"
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    outputs:
+      matrix: ${{ steps.set-matrix.outputs.matrix }}
+      source_sha: ${{ steps.source.outputs.sha }}
+    steps:
+      - name: Validate trial modem revision
+        if: github.event_name == 'workflow_dispatch' && inputs.modem_revision != ''
+        env:
+          DOANDUY_MODEM_REVISION: ${{ inputs.modem_revision }}
+          RELEASE: ${{ inputs.release }}
+        run: |
+          if [[ ! "$DOANDUY_MODEM_REVISION" =~ ^[0-9a-f]{40}$ || "$RELEASE" != false ]]; then
+            echo "::error::A trial modem revision requires a full lowercase Git SHA and release=false"
+            exit 1
+          fi
+      - name: Resolve firmware source commit
+        id: source
+        env:
+          SOURCE_BRANCH: qualcommbe-wifi7
+          EVENT_REF: ${{ github.ref }}
+          EVENT_SHA: ${{ github.sha }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          HAS_RELEASE_TOKEN: ${{ secrets.RELEASE_TOKEN != '' }}
+          RELEASE_ENABLED: ${{ github.event_name != 'workflow_dispatch' || inputs.release != false }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch || 'master' }}
+        run: |
+          if [[ "$EVENT_REF" == "refs/heads/$SOURCE_BRANCH" ]]; then
+            sha="$EVENT_SHA"
+          else
+            repo_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git"
+            result=$(git ls-remote --exit-code "$repo_url" "refs/heads/$SOURCE_BRANCH")
+            sha=${result%%$'\t'*}
+          fi
+          [[ "$sha" =~ ^[0-9a-f]{40}$ ]]
+          if [[ "$RELEASE_ENABLED" == "true" && "$HAS_RELEASE_TOKEN" != "true" ]]; then
+            wf_src=$(gh api "repos/$GITHUB_REPOSITORY/contents/.github/workflows?ref=$sha" --jq '[.[] | {name, sha}] | sort_by(.name)' 2>/dev/null || true)
+            wf_def=$(gh api "repos/$GITHUB_REPOSITORY/contents/.github/workflows?ref=$DEFAULT_BRANCH" --jq '[.[] | {name, sha}] | sort_by(.name)' 2>/dev/null || true)
+            if [[ -z "$wf_src" || -z "$wf_def" || "$wf_src" != "$wf_def" ]]; then
+              echo "::error::RELEASE_TOKEN secret is not configured and .github/workflows at $sha differs from $DEFAULT_BRANCH; GITHUB_TOKEN cannot create a release/tag for modified workflow files (HTTP 403). Sync .github/workflows with $DEFAULT_BRANCH or set RELEASE_TOKEN." >&2
+              exit 1
+            fi
+          fi
+          echo "TRUSTED_SOURCE_SHA=$sha SOURCE_BRANCH=$SOURCE_BRANCH"
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+      - name: Generate Kernel 6.18 Wi-Fi 7 Build Matrix for qualcommbe-wifi7
+        id: set-matrix
+        env:
+          PLAT: ${{ inputs.target || 'all' }}
+          PW_OPT: ${{ inputs.passwall || 'both' }}
+          EVENT_NAME: ${{ github.event_name }}
+        run: |
+          python3 - << 'PYEOF' > matrix.json
+          import json, os
+
+          plat = os.environ.get("PLAT", "all")
+          pw_opt = os.environ.get("PW_OPT", "both")
+          event_name = os.environ.get("EVENT_NAME", "")
+          if event_name in ("schedule", "push"):
+              pw_modes = [False, True]
+          else:
+              pw_modes = [False, True] if pw_opt == "both" else [pw_opt == "true"]
+
+          defs = [
+              {
+                  "id": "qualcommbe-ipq95xx",
+                  "config": "qualcommbe_ipq95xx_all.config",
+                  "target_dir": "bin/targets/qualcommbe/ipq95xx",
+                  "base_title": "Qualcomm Wi-Fi 7 IPQ95xx (BE7000/BE10000/SBE1V1K/LN6001/Kiwi | K6.18 PPE)",
+                  "tag_base": "Duydoan-WiFi7-QualcommBE-IPQ95xx",
+                  "copy_itb_to_bin": False,
+              },
+              {
+                  "id": "qualcommbe-ipq53xx",
+                  "config": "qualcommbe_ipq53xx_all.config",
+                  "target_dir": "bin/targets/qualcommbe/ipq53xx",
+                  "base_title": "Qualcomm Wi-Fi 7 IPQ53xx (Flint 3 GL-BE9300 / JDCloud BE6500 & ER2 | K6.18 PPE)",
+                  "tag_base": "Duydoan-WiFi7-QualcommBE-IPQ53xx",
+                  "copy_itb_to_bin": False,
+              },
+          ]
+
+          selected_defs = defs if plat == "all" else [d for d in defs if d["id"] == plat]
+          include = []
+          for d in selected_defs:
+              for pw in pw_modes:
+                  badge = "[Có PassWall]" if pw else "[Không PassWall]"
+                  tag_prefix = f"{d['tag_base']}-Passwall" if pw else d["tag_base"]
+                  include.append({
+                      "id": d["id"],
+                      "ref": "qualcommbe-wifi7",
+                      "config": d["config"],
+                      "target_dir": d["target_dir"],
+                      "passwall": pw,
+                      "title": f"{d['base_title']} {badge}",
+                      "job_title": f"[qualcommbe-wifi7] {d['base_title']} {badge}",
+                      "tag_prefix": tag_prefix,
+                      "release_title": f"{d['base_title']} {badge} All-Devices Release",
+                      "copy_itb_to_bin": d["copy_itb_to_bin"],
+                  })
+          print(json.dumps({"include": include}))
+          PYEOF
+          MATRIX=$(cat matrix.json)
+          echo "matrix=$MATRIX" >> "$GITHUB_OUTPUT"
+          echo "Matrix (qualcommbe-wifi7): $MATRIX"
+
+      - name: Checkout Cleanup Script
+        if: always()
+        uses: actions/checkout@v5
+        with:
+          ref: ${{ steps.source.outputs.sha }}
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+
+      - name: Pre-Build GitHub Clean (Purge Old Runs, Drafts, Artifacts & Caches)
+        if: always()
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          CUR_RUN_ID: ${{ github.run_id }}
+          WF_NAME: ${{ github.workflow }}
+          MATRIX_JSON: ${{ steps.set-matrix.outputs.matrix }}
+        run: python3 "$GITHUB_WORKSPACE/.github/scripts/ci-clean.py" --pre-build
+
+  build:
+    name: "Build [${{ matrix.tag_prefix }}] ${{ matrix.job_title }}"
+    needs: plan
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJson(needs.plan.outputs.matrix) }}
+
+    env:
+      EXPECTED_BUILD_TARGET: ${{ matrix.target_dir }}
+      REQUIRED_DEVICE_PROFILE: ${{ matrix.id == 'qualcommbe-ipq95xx' && 'xiaomi_be7000,xiaomi_be10000' || (matrix.id == 'qualcommbe-ipq53xx' && 'glinet_gl-be9300,jdcloud_re-cs-06' || '') }}
+
+    steps:
+      - name: Checkout Branch (qualcommbe-wifi7)
+        uses: actions/checkout@v5
+        with:
+          ref: ${{ needs.plan.outputs.source_sha }}
+          persist-credentials: false
+
+      - name: Record checked-out source commit
+        env:
+          SOURCE_BRANCH: qualcommbe-wifi7
+        run: |
+          sha=$(git rev-parse HEAD)
+          # OpenWrt getver.sh uses the local tracking branch. Keep it pinned to this SHA.
+          git update-ref "refs/remotes/origin/$SOURCE_BRANCH" "$sha"
+          git switch -C "$SOURCE_BRANCH" --track "origin/$SOURCE_BRANCH"
+          echo "TRUSTED_SOURCE_SHA=$sha SOURCE_BRANCH=$SOURCE_BRANCH"
+          echo "RELEASE_SOURCE_SHA=$sha" >> "$GITHUB_ENV"
+
+      - name: Free Disk, Mount /mnt SSD & Install Build Dependencies
+        env:
+          DEBIAN_FRONTEND: noninteractive
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup
+          sudo docker system prune -af --volumes || true
+          sudo -E apt-get -qq update
+          sudo -E apt-get -qq install -y --no-install-recommends \
+            autoconf automake autopoint bc binutils bison build-essential bzip2 ca-certificates \
+            ccache clang cmake cpio curl device-tree-compiler dos2unix file flex gawk gettext \
+            gcc-multilib g++-multilib genisoimage git gperf help2man intltool jq \
+            libbpf-dev libc6-dev-i386 libclang-dev libdw-dev libelf-dev libglib2.0-dev \
+            libgmp3-dev libltdl-dev libmpc-dev libmpfr-dev libncurses-dev libreadline-dev \
+            libssl-dev libtool lld llvm ninja-build p7zip p7zip-full patch perl pkgconf \
+            python3 python3-cryptography python3-dev python3-docutils python3-packaging \
+            python3-pip python3-ply python3-pyelftools python3-setuptools qemu-utils re2c \
+            rsync squashfs-tools subversion swig texinfo unzip wget xmlto xxd xz-utils \
+            zlib1g-dev zstd
+          sudo timedatectl set-timezone "Asia/Ho_Chi_Minh"
+
+          sudo mkdir -p /mnt/build_wrt/.ccache /mnt/build_wrt/build_dir /mnt/build_wrt/staging_dir /mnt/build_wrt/dl
+          sudo chown -R "$USER:$USER" /mnt/build_wrt
+          rm -rf "$GITHUB_WORKSPACE/bin" "$GITHUB_WORKSPACE/logs" "$GITHUB_WORKSPACE/tmp" \
+                 "$GITHUB_WORKSPACE/feeds" "$GITHUB_WORKSPACE/package/feeds" \
+                 "$GITHUB_WORKSPACE/release_notes.md" "$GITHUB_WORKSPACE/.config" "$GITHUB_WORKSPACE/.config.old" \
+                 /mnt/build_wrt/build_dir/* /mnt/build_wrt/staging_dir/target-* /mnt/build_wrt/staging_dir/packages
+          for d in .ccache build_dir staging_dir dl; do
+            rm -rf "$GITHUB_WORKSPACE/$d"
+            ln -sfn "/mnt/build_wrt/$d" "$GITHUB_WORKSPACE/$d"
+          done
+          df -h / /mnt/build_wrt && free -h
+          AVAIL_GB=$(df -BG --output=avail /mnt/build_wrt | tail -n1 | tr -dc '0-9')
+          if [ "${AVAIL_GB:-0}" -lt 15 ]; then
+            echo "::error::Insufficient disk space on /mnt/build_wrt (${AVAIL_GB}GB < 15GB)"
+            exit 1
+          fi
+
+          python3 - << 'PYEOF'
+          import json, os, re
+          mf = "scripts/projectsmirrors.json"
+          if os.path.isfile(mf):
+              with open(mf, "r", encoding="utf-8") as f:
+                  data = json.load(f)
+              bad = re.compile(r"(\.cn/|tencent|aliyun)", re.I)
+              for k, v in list(data.items()):
+                  if isinstance(v, list):
+                      filtered = [u for u in v if not bad.search(str(u))]
+                      if filtered:
+                          data[k] = filtered
+              with open(mf, "w", encoding="utf-8") as f:
+                  json.dump(data, f, indent="\t")
+                  f.write("\n")
+          PYEOF
+          df -h
+
+      - name: Restore Kernel 6.18 Build Cache (qualcommbe-wifi7 / ${{ matrix.id }})
+        id: cache-restore
+        uses: actions/cache/restore@v5
+        with:
+          path: |
+            /mnt/build_wrt/.ccache
+            /mnt/build_wrt/staging_dir/host*
+            /mnt/build_wrt/staging_dir/tool*
+          key: wrt618-qualcommbe-wifi7-${{ matrix.id }}-${{ hashFiles('tools/**', 'toolchain/**', 'feeds.conf.default', matrix.config) }}
+          restore-keys: |
+            wrt618-qualcommbe-wifi7-${{ matrix.id }}-
+
+      - name: Prepare Restored Build Cache
+        if: steps.cache-restore.outputs.cache-matched-key != ''
+        run: |
+          if [ "${{ steps.cache-restore.outputs.cache-hit }}" = "true" ]; then
+            echo ">> [CACHE EXACT HIT] Restoring host/toolchain timestamps cleanly."
+            find /mnt/build_wrt/staging_dir -type d -name "stamp" -not -path "*target*" | while read -r DIR; do
+              find "$DIR" -type f -exec touch {} +
+            done
+            mkdir -p tmp
+            echo "1" > tmp/.build
+          else
+            echo ">> [CACHE FALLBACK] Pruning stale host*/tool* (keeping .ccache only) to avoid toolchain drift."
+            rm -rf /mnt/build_wrt/staging_dir/host* /mnt/build_wrt/staging_dir/tool* \
+                   /mnt/build_wrt/build_dir/host* /mnt/build_wrt/build_dir/toolchain-*
+          fi
+
+      - name: Prepare Feeds, Kernel 6.18 Patches & Decrypt Assets
+        env:
+          DOANDUY_MODEM_REVISION: ${{ inputs.modem_revision }}
+        run: |
+          chmod +x scripts/ci-prepare.sh .github/scripts/*.sh
+          ./scripts/ci-prepare.sh
+
+      - name: Configure Seed & PassWall Toggle (qualcommbe-wifi7 / ${{ matrix.id }})
+        run: |
+          cp "${{ matrix.config }}" .config
+          sed -i '/luci-app-passwall/d; /CONFIG_PACKAGE_xray-core/d; /CONFIG_PACKAGE_haproxy/d' .config
+          if [ "${{ matrix.passwall }}" = "true" ]; then
+            echo ">> [PASSWALL 2] Bật PassWall 2 (Tinh gọn Sing-Box + Nftables + Tiếng Việt) trên qualcommbe-wifi7"
+            sed -i '/CONFIG_TARGET_ROOTFS_INITRAMFS/d' .config
+            cat << 'EOF' >> .config
+          # CONFIG_PACKAGE_luci-app-passwall is not set
+          CONFIG_LUCI_LANG_vi=y
+          CONFIG_PACKAGE_luci-app-passwall2=y
+          CONFIG_PACKAGE_luci-i18n-passwall2-vi=y
+          CONFIG_PACKAGE_luci-app-passwall2_Basic_Core_SingBox=y
+          # CONFIG_PACKAGE_luci-app-passwall2_Basic_Core_All is not set
+          # CONFIG_PACKAGE_luci-app-passwall2_Basic_Core_Xray is not set
+          CONFIG_PACKAGE_luci-app-passwall2_Nftables_Transparent_Proxy=y
+          # CONFIG_PACKAGE_luci-app-passwall2_Iptables_Transparent_Proxy is not set
+          # CONFIG_PACKAGE_luci-app-passwall2_INCLUDE_Haproxy is not set
+          # CONFIG_PACKAGE_luci-app-passwall2_INCLUDE_Shadowsocks_Rust_Client is not set
+          # CONFIG_PACKAGE_luci-app-passwall2_INCLUDE_Shadowsocks_Rust_Server is not set
+          # CONFIG_PACKAGE_luci-app-passwall2_INCLUDE_ShadowsocksR_Libev_Client is not set
+          # CONFIG_PACKAGE_luci-app-passwall2_INCLUDE_ShadowsocksR_Libev_Server is not set
+          # CONFIG_PACKAGE_luci-app-passwall2_INCLUDE_Simple_Obfs is not set
+          # CONFIG_PACKAGE_luci-app-passwall2_INCLUDE_V2ray_Plugin is not set
+          # CONFIG_PACKAGE_xray-core is not set
+          # CONFIG_PACKAGE_v2ray-plugin is not set
+          # CONFIG_PACKAGE_shadowsocks-rust-sslocal is not set
+          # CONFIG_PACKAGE_shadowsocks-rust-ssserver is not set
+          # CONFIG_PACKAGE_shadowsocksr-libev-ssr-local is not set
+          # CONFIG_PACKAGE_shadowsocksr-libev-ssr-redir is not set
+          # CONFIG_PACKAGE_simple-obfs-client is not set
+          # CONFIG_PACKAGE_haproxy is not set
+          CONFIG_PACKAGE_sing-box=y
+          CONFIG_SING_BOX_BUILD_QUIC=y
+          CONFIG_SING_BOX_BUILD_UTLS=y
+          CONFIG_SING_BOX_BUILD_WIREGUARD=y
+          CONFIG_SING_BOX_BUILD_GVISOR=y
+          CONFIG_SING_BOX_BUILD_CLASH_API=y
+          # CONFIG_SING_BOX_BUILD_TAILSCALE is not set
+          # CONFIG_SING_BOX_BUILD_ACME is not set
+          CONFIG_PACKAGE_chinadns-ng=y
+          CONFIG_PACKAGE_geoview=y
+          CONFIG_PACKAGE_v2ray-geoip=y
+          CONFIG_PACKAGE_v2ray-geosite=y
+          # CONFIG_TARGET_ROOTFS_INITRAMFS is not set
+          EOF
+          else
+            echo "# CONFIG_PACKAGE_luci-app-passwall is not set" >> .config
+            echo "# CONFIG_PACKAGE_luci-app-passwall2 is not set" >> .config
+          fi
+
+          echo "CONFIG_PACKAGE_luci-app-doanduy-modem=y" >> .config
+          echo "CONFIG_PACKAGE_umbim=y" >> .config
+          echo "CONFIG_PACKAGE_uqmi=y" >> .config
+          echo "CONFIG_PACKAGE_sms-tool=y" >> .config
+          echo "# CONFIG_LUCI_LANG_zh_Hans is not set" >> .config
+          echo "# CONFIG_LUCI_LANG_zh_Hant is not set" >> .config
+          echo "# CONFIG_PACKAGE_default-settings is not set" >> .config
+          echo "# CONFIG_PACKAGE_default-settings-chn is not set" >> .config
+          echo "CONFIG_LUCI_LANG_vi=y" >> .config
+          echo "CONFIG_PACKAGE_luci-i18n-base-vi=y" >> .config
+          echo "CONFIG_PACKAGE_luci-i18n-firewall-vi=y" >> .config
+          echo "CONFIG_PACKAGE_luci-i18n-package-manager-vi=y" >> .config
+          echo "CONFIG_PACKAGE_curl=y" >> .config
+          echo "CONFIG_PACKAGE_wget-ssl=y" >> .config
+
+          bash .github/scripts/prepare-build-host.sh
+          bash .github/scripts/inject-common-kmods.sh
+          make defconfig
+          # Re-run Flash Guard AFTER make defconfig expands profiles
+          bash .github/scripts/inject-common-kmods.sh .config --flash-guard-only
+          make defconfig
+          bash .github/scripts/inject-common-kmods.sh .config --check
+          if grep -q '^CONFIG_USE_LLVM_BUILD=y$' .config; then
+            echo "ERROR: CONFIG_USE_LLVM_BUILD=y still active!" >&2
+            exit 1
+          fi
+          if ! grep -q '^CONFIG_PACKAGE_luci-app-doanduy-modem=y$' .config; then
+            echo "::error::CRITICAL — luci-app-doanduy-modem=y dropped by make defconfig!" >&2
+            exit 1
+          fi
+          if [ "${{ matrix.passwall }}" = "true" ]; then
+            for req_pw in CONFIG_PACKAGE_luci-app-passwall2=y CONFIG_PACKAGE_luci-i18n-passwall2-vi=y CONFIG_PACKAGE_sing-box=y; do
+              if ! grep -q "^${req_pw}$" .config; then
+                echo "::error::CRITICAL — ${req_pw} dropped by make defconfig!" >&2
+                exit 1
+              fi
+            done
+            if grep -q '^CONFIG_PACKAGE_xray-core=y$' .config; then
+              echo "::error::CRITICAL — bloat xray-core=y still active in PassWall 2 Sing-Box build!" >&2
+              exit 1
+            fi
+          fi
+          bash .github/scripts/prepare-rust.sh
+          echo ">> [qualcommbe-wifi7] Active target devices count: $(grep -c '^CONFIG_TARGET_DEVICE_.*=y$' .config || echo 0)"
+
+      - name: Download Package Sources
+        run: |
+          find dl/ -size -1024c -delete 2>/dev/null || true
+          make download -j$(nproc)
+          find dl/ -size -1024c -exec ls -l {} \;
+          find dl/ -size -1024c -exec rm -f {} \;
+
+      - name: Compile Kernel 6.18 Wi-Fi 7 Firmware (qualcommbe-wifi7 / ${{ matrix.id }})
+        id: compile
+        env:
+          CCACHE_DIR: /mnt/build_wrt/.ccache
+          CCACHE_MAXSIZE: 500M
+          CCACHE_COMPRESS: 1
+          CMAKE_POLICY_VERSION_MINIMUM: "3.5"
+        run: |
+          echo "Compiling [qualcommbe-wifi7] ${{ matrix.title }} with $(nproc) threads..."
+          make -j$(nproc) || make -j1 V=s
+          ccache -M 500M -c || true
+          ccache -s || true
+          echo "status=success" >> "$GITHUB_OUTPUT"
+
+      - name: Save Kernel 6.18 Build Cache (qualcommbe-wifi7 / ${{ matrix.id }})
+        if: success() && inputs.modem_revision == '' && steps.cache-restore.outputs.cache-hit != 'true' && (matrix.passwall == false || inputs.passwall == 'true')
+        uses: actions/cache/save@v5
+        with:
+          key: wrt618-qualcommbe-wifi7-${{ matrix.id }}-${{ hashFiles('tools/**', 'toolchain/**', 'feeds.conf.default', matrix.config) }}
+          path: |
+            /mnt/build_wrt/.ccache
+            /mnt/build_wrt/staging_dir/host*
+            /mnt/build_wrt/staging_dir/tool*
+
+      - name: Prepare Firmware Artifacts
+        id: organize
+        if: steps.compile.outputs.status == 'success'
+        run: |
+          cd "${{ matrix.target_dir }}"
+          rm -rf packages kernel-debug.tar.zst
+          if [ "${{ matrix.copy_itb_to_bin }}" = "true" ]; then
+            for itb in *sysupgrade.itb; do
+              [ -f "$itb" ] && [ ! -f "${itb%.itb}.bin" ] && cp -f "$itb" "${itb%.itb}.bin"
+            done
+          fi
+          echo "FIRMWARE=$PWD" >> "$GITHUB_ENV"
+          echo "BUILD_DATE=$(date +'%Y.%m.%d-%H%M')" >> "$GITHUB_ENV"
+          echo "status=success" >> "$GITHUB_OUTPUT"
+
+      - name: Validate and prepare firmware assets
+        id: prepare
+        if: steps.organize.outputs.status == 'success'
+        env:
+          RELEASE_TAG: ${{ matrix.tag_prefix }}-${{ env.BUILD_DATE }}-r${{ github.run_id }}-a${{ github.run_attempt }}
+          RELEASE_PASSWALL: ${{ matrix.passwall }}
+        run: python3 "$GITHUB_WORKSPACE/.github/scripts/publish-release.py" --prepare
+
+      - name: Generate Dynamic Release Notes (Verified from profiles.json & manifest)
+        if: steps.organize.outputs.status == 'success' && (github.event_name != 'workflow_dispatch' || inputs.release != false)
+        env:
+          MATRIX_RELEASE_TITLE: ${{ matrix.release_title }}
+        run: |
+          python3 - << 'PYEOF'
+          import glob, json, os, re
+
+          fw_dir = os.environ["FIRMWARE"]
+          rel_title = os.environ["MATRIX_RELEASE_TITLE"]
+          build_date = os.environ["BUILD_DATE"]
+          profiles_dict = {}
+          pp = os.path.join(fw_dir, "profiles.json")
+          if os.path.isfile(pp):
+              with open(pp, "r", encoding="utf-8") as f:
+                  profiles_dict = json.load(f).get("profiles", {})
+          profiles = sorted(profiles_dict.keys())
+
+          mf_pkgs = set()
+          kernel_ver = "6.18"
+          for mf in glob.glob(os.path.join(fw_dir, "*.manifest")):
+              with open(mf, "r", encoding="utf-8", errors="replace") as f:
+                  for ln in f:
+                      pkg, _, ver = ln.partition(" - ")
+                      pkg = pkg.strip()
+                      if pkg:
+                          mf_pkgs.add(pkg)
+                          if pkg == "kernel":
+                              mk = re.match(r"(\d+\.\d+\.\d+)", ver.strip())
+                              if mk:
+                                  kernel_ver = mk.group(1)
+
+          core_pkgs = ("luci-app-passwall2", "luci-i18n-passwall2-vi", "sing-box", "chinadns-ng", "geoview", "luci-app-passwall", "xray-core")
+          has_pw = ("luci-app-passwall" in mf_pkgs) or ("luci-app-passwall2" in mf_pkgs)
+          has_modem = "luci-app-doanduy-modem" in mf_pkgs
+          found_cores = [p for p in core_pkgs if p in mf_pkgs]
+          pw_ver = "PassWall 2 (Tinh gọn Sing-Box + Nftables + Tiếng Việt)" if "luci-app-passwall2" in mf_pkgs else "PassWall"
+          pw_line = f"✅ **CÓ tích hợp {pw_ver}** (`{', '.join(found_cores)}`)" if has_pw else "❌ **KHÔNG tích hợp PassWall** (Bản Thuần / No-PassWall)"
+
+          accel_parts = []
+          if "kmod-qcom-ppe" in mf_pkgs:
+              accel_parts.append("Qualcomm PPE Hardware Offload + PPE Direct Switch (`kmod-qcom-ppe`)")
+          if "kmod-ath12k" in mf_pkgs:
+              accel_parts.append("Wi-Fi 7 `ath12k` (`backports-7.2` + `ath-firmware-ddwrt`)")
+          accel_line = " + ".join(accel_parts) if accel_parts else "Hardware Offload"
+
+          lines = [
+              f"### 🚀 [qualcommbe-wifi7] {rel_title} ({build_date})",
+              "",
+              "* **Source Branch**: `qualcommbe-wifi7`",
+              f"* **Source Commit**: `{os.environ['RELEASE_SOURCE_SHA']}`",
+              f"* **Base Version**: OpenWrt / LEDE QualcommBE Wi-Fi 7 (Kernel {kernel_ver})",
+              f"* **PassWall**: {pw_line}",
+              f"* **Modem 5G & SmartHome Suite**: {'✅ `luci-app-doanduy-modem` + `uqmi` + `umbim` + `atinout` + Auto-Mesh Đa Chip (tích hợp sẵn)' if has_modem else '⚠️ Không thấy trong manifest'}",
+              f"* **Hardware Acceleration**: {accel_line}",
+              f"* **Compilation Mode**: Unified Multi-Device Build (**{len(profiles)} thiết bị**)",
+              "",
+              f"#### 📱 Bảng Chi Tiết {len(profiles)} Thiết Bị (Hãng / Tên Máy / Profile ID / Tên File):",
+              "| Thiết bị (Model) | Profile ID | Các định dạng sẵn có |",
+              "|---|---|---|",
+          ]
+          pw_badge = "PassWall" if has_pw else "NoPassWall"
+          prefix = f"Doanduy-WiFi7-QualcommBE-6.18-{pw_badge}-qualcommbe"
+          for p in profiles:
+              info = profiles_dict.get(p) or {}
+              titles = ", ".join(
+                  f"{t.get('vendor', '')} {t.get('model', '')} {t.get('variant', '')}".strip()
+                  for t in (info.get("titles") or [])
+              ) or p
+              imgs = [
+                  (im.get("name", "").split(f"{p}-", 1)[-1] if f"{p}-" in im.get("name", "") else im.get("type", im.get("name", "")))
+                  for im in (info.get("images") or [])
+              ]
+              lines.append(f"| **{titles}** | `{prefix}-*-{p}-*` | {', '.join(f'`{x}`' for x in imgs) or '—'} |")
+          lines.extend([
+              "",
+              "#### ⚠️ Lưu Ý Flash An Toàn:",
+              "- **Không giữ cấu hình cũ (`Keep settings`)** khi chuyển từ firmware gốc (Xiaomi / GL.iNet / JDCloud) sang `qualcommbe-wifi7`.",
+              "- Đối chiếu mã kiểm tra trong tệp `sha256sums` đi kèm trước khi nạp firmware.",
+          ])
+
+          with open("release_notes.md", "w", encoding="utf-8") as out:
+              out.write("\n".join(lines) + "\n")
+          PYEOF
+
+      - name: Upload Firmware Artifacts
+        uses: actions/upload-artifact@v6
+        if: steps.organize.outputs.status == 'success' && github.event_name == 'workflow_dispatch' && inputs.release == false
+        with:
+          name: ${{ matrix.tag_prefix }}_${{ env.BUILD_DATE }}
+          path: ${{ steps.prepare.outputs.asset_paths }}
+          if-no-files-found: error
+          retention-days: 3
+
+      - name: Stage Release Payload
+        if: steps.organize.outputs.status == 'success' && (github.event_name != 'workflow_dispatch' || inputs.release != false)
+        env:
+          GH_REPO: ${{ github.repository }}
+          RELEASE_BRANCH: qualcommbe-wifi7
+          RELEASE_TAG: ${{ matrix.tag_prefix }}-${{ env.BUILD_DATE }}-r${{ github.run_id }}-a${{ github.run_attempt }}
+          RELEASE_PASSWALL: ${{ matrix.passwall }}
+          RELEASE_TITLE: "[qualcommbe-wifi7] ${{ matrix.release_title }} (${{ env.BUILD_DATE }})"
+          RELEASE_NOTES_FILE: release_notes.md
+          FIRMWARE_DIR: ${{ env.FIRMWARE }}
+        run: python3 "$GITHUB_WORKSPACE/.github/scripts/publish-release.py" --stage-fallback
+
+      - name: Upload Staged Release Artifact
+        if: steps.organize.outputs.status == 'success' && (github.event_name != 'workflow_dispatch' || inputs.release != false)
+        uses: actions/upload-artifact@v6
+        with:
+          name: release-fallback-${{ matrix.tag_prefix }}-r${{ github.run_id }}-a${{ github.run_attempt }}
+          path: |
+            ${{ steps.prepare.outputs.asset_paths }}
+            ${{ env.FIRMWARE }}/release_notes.md
+            ${{ env.FIRMWARE }}/release-fallback.json
+          if-no-files-found: error
+          retention-days: 1
+
+  release-fallback:
+    name: "Publish Releases [qualcommbe-wifi7]"
+    needs: [plan, build]
+    if: ${{ !cancelled() && (needs.build.result == 'success' || needs.build.result == 'failure') && (github.event_name != 'workflow_dispatch' || inputs.release != false) }}
+    concurrency:
+      group: duydoan-release-mutation
+      cancel-in-progress: false
+      queue: max
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: write
+      actions: write
+    steps:
+      - name: Check Staged Releases
+        id: check
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          RUN_ID: ${{ github.run_id }}
+          RUN_ATTEMPT: ${{ github.run_attempt }}
+          SOURCE_SHA: ${{ needs.plan.outputs.source_sha }}
+          MATRIX_JSON: ${{ needs.plan.outputs.matrix }}
+          OUT_TSV: ${{ runner.temp }}/fallback_artifacts.tsv
+        run: |
+          python3 - << 'PYEOF'
+          import hashlib, json, os, re, subprocess, sys
+
+          repo = os.environ["GH_REPO"]
+          run_id = os.environ["RUN_ID"]
+          max_att = int(os.environ["RUN_ATTEMPT"])
+          source_sha = os.environ["SOURCE_SHA"].strip().lower()
+          out_tsv = os.environ["OUT_TSV"]
+
+          def gh_pages(endpoint: str):
+              res = subprocess.run(["gh", "api", "--paginate", endpoint], capture_output=True, text=True, check=True)
+              dec, idx, s, out = json.JSONDecoder(), 0, res.stdout.strip(), []
+              while idx < len(s):
+                  while idx < len(s) and s[idx].isspace():
+                      idx += 1
+                  if idx >= len(s):
+                      break
+                  obj, idx = dec.raw_decode(s, idx)
+                  out.append(obj)
+              return out
+
+          def verify_existing_published(rel_id: int, tag_name: str, job_id: int) -> None:
+              log_res = subprocess.run(["gh", "api", f"repos/{repo}/actions/jobs/{job_id}/logs"], capture_output=True, text=True)
+              if log_res.returncode != 0:
+                  raise RuntimeError(f"Cannot fetch producer job {job_id} logs to verify {tag_name}")
+              m_cs = re.search(r"TRUSTED_SHA256SUMS_DIGEST=([0-9a-f]{64})\s+RELEASE_TAG=(\S+)", log_res.stdout)
+              if not m_cs or m_cs.group(2) != tag_name:
+                  raise RuntimeError(f"Producer job {job_id} missing matching TRUSTED_SHA256SUMS_DIGEST for {tag_name}")
+              trusted_cs_hex = m_cs.group(1).lower()
+
+              tag_res = subprocess.run(["gh", "api", f"repos/{repo}/git/ref/tags/{tag_name}"], capture_output=True, text=True)
+              if tag_res.returncode != 0:
+                  raise RuntimeError(f"Tag ref missing for {tag_name}")
+              t_obj = json.loads(tag_res.stdout)["object"]
+              if t_obj.get("type") != "commit" or (t_obj.get("sha") or "").lower() != source_sha:
+                  raise RuntimeError(f"Tag {tag_name} does not point to pinned commit {source_sha}")
+
+              rel_res = subprocess.run(["gh", "api", f"repos/{repo}/releases/{rel_id}"], capture_output=True, text=True)
+              if rel_res.returncode != 0:
+                  raise RuntimeError(f"Cannot verify release {rel_id} ({tag_name})")
+              rel_obj = json.loads(rel_res.stdout)
+              if rel_obj.get("draft") is not False or rel_obj.get("tag_name") != tag_name or (rel_obj.get("target_commitish") or "").strip().lower() != source_sha:
+                  raise RuntimeError(f"Release {tag_name} (id={rel_id}) state/target mismatch")
+
+              remote_assets = {}
+              for page in gh_pages(f"repos/{repo}/releases/{rel_id}/assets?per_page=100"):
+                  for a in (page if isinstance(page, list) else []):
+                      d = str(a.get("digest") or "")
+                      if a.get("state") != "uploaded" or not d.startswith("sha256:"):
+                          raise RuntimeError(f"Release {tag_name} asset {a.get('name')} not uploaded/missing digest")
+                      remote_assets[str(a["name"])] = d.split(":", 1)[1].lower()
+              if remote_assets.get("sha256sums") != trusted_cs_hex:
+                  raise RuntimeError(f"Release {tag_name} sha256sums digest disagrees with producer log")
+
+              dl = subprocess.run(["gh", "release", "download", tag_name, "--repo", repo, "-p", "sha256sums", "-O", "-"], capture_output=True)
+              if dl.returncode != 0 or hashlib.sha256(dl.stdout).hexdigest().lower() != trusted_cs_hex:
+                  raise RuntimeError(f"Downloaded sha256sums for {tag_name} failed digest check")
+              expected = {}
+              for line in dl.stdout.decode("utf-8", errors="strict").splitlines():
+                  s = line.strip()
+                  if not s:
+                      continue
+                  ml = re.fullmatch(r"([0-9a-fA-F]{64})\s+\*?(.+)", s)
+                  if not ml:
+                      raise RuntimeError(f"Malformed sha256sums entry in {tag_name}: {s!r}")
+                  expected[ml.group(2).lstrip("./")] = ml.group(1).lower()
+              if not expected or (set(expected.keys()) | {"sha256sums"}) != set(remote_assets.keys()):
+                  raise RuntimeError(f"Asset set mismatch for published release {tag_name}")
+              for fname, exp_hex in expected.items():
+                  if remote_assets.get(fname) != exp_hex:
+                      raise RuntimeError(f"Asset digest mismatch for {fname} in published release {tag_name}")
+
+          planned_prefixes = [
+              str(it["tag_prefix"])
+              for it in json.loads(os.environ.get("MATRIX_JSON", "{}")).get("include", [])
+              if it.get("tag_prefix")
+          ]
+          if not planned_prefixes:
+              print("::error::Empty planned matrix prefixes; refusing release discovery.", file=sys.stderr)
+              sys.exit(1)
+
+          latest_exec = {}
+          for att in range(1, max_att + 1):
+              for page in gh_pages(f"repos/{repo}/actions/runs/{run_id}/attempts/{att}/jobs?per_page=100"):
+                  for job in (page.get("jobs", []) if isinstance(page, dict) else []):
+                      m = re.match(r"^Build\s+\[([A-Za-z0-9._-]+)\]", str(job.get("name") or ""))
+                      if not m:
+                          continue
+                      job_att = int(job.get("run_attempt") or att)
+                      conc = str(job.get("conclusion") or "")
+                      jid = int(job.get("id") or 0)
+                      prev = latest_exec.get(m.group(1))
+                      if prev is None or job_att >= prev[0]:
+                          latest_exec[m.group(1)] = (job_att, conc, jid)
+
+          unresolved = [
+              p for p in planned_prefixes
+              if p not in latest_exec or latest_exec[p][2] <= 0 or not latest_exec[p][1]
+          ]
+          if unresolved:
+              print(f"::error::Missing resolved producer job(s) for planned prefix(es): {', '.join(unresolved)}", file=sys.stderr)
+              sys.exit(1)
+
+          succeeded = {pref: (att, jid) for pref, (att, conc, jid) in latest_exec.items() if pref in planned_prefixes and conc == "success"}
+
+          art_map = {}
+          for page in gh_pages(f"repos/{repo}/actions/runs/{run_id}/artifacts?per_page=100"):
+              for art in (page.get("artifacts", []) if isinstance(page, dict) else []):
+                  if not art.get("expired") and str(art.get("name") or "").startswith("release-fallback-"):
+                      art_map[str(art["name"])] = int(art["id"])
+
+          published = {}
+          tag_re = re.compile(rf"^(.+)-\d{{4}}\.\d{{2}}\.\d{{2}}-\d{{4}}-r{re.escape(run_id)}-a(\d+)$")
+          for page in gh_pages(f"repos/{repo}/releases?per_page=100"):
+              for rel in (page if isinstance(page, list) else []):
+                  if rel.get("draft"):
+                      continue
+                  tname = str(rel.get("tag_name") or "")
+                  m = tag_re.fullmatch(tname)
+                  if m:
+                      published[(m.group(1), int(m.group(2)))] = (int(rel["id"]), tname)
+
+          rows, missing = [], []
+          for pref, (att, jid) in sorted(succeeded.items()):
+              aname = f"release-fallback-{pref}-r{run_id}-a{att}"
+              if (pref, att) in published:
+                  rel_id, tname = published[(pref, att)]
+                  verify_existing_published(rel_id, tname, jid)
+                  print(f">> Verified already-published {tname} (id={rel_id}, producer log/tag/assets/digests 100% matched); skipping.", flush=True)
+                  if aname in art_map:
+                      subprocess.run(["gh", "api", "-X", "DELETE", f"repos/{repo}/actions/artifacts/{art_map[aname]}"], check=False)
+              elif aname in art_map:
+                  rows.append((art_map[aname], aname))
+              else:
+                  missing.append(aname)
+
+          if missing:
+              print(f"::error::Missing staged release artifact(s) for succeeded build(s): {', '.join(missing)}", file=sys.stderr)
+              sys.exit(1)
+
+          with open(out_tsv, "w", encoding="utf-8", newline="\n") as f:
+              for aid, aname in rows:
+                  f.write(f"{aid}\t{aname}\n")
+
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8", newline="\n") as out:
+              out.write(f"has_fallback={'true' if rows else 'false'}\n")
+          print(f">> Found {len(rows)} staged release artifact(s) to publish.", flush=True)
+          PYEOF
+
+      - name: Checkout Publisher Script
+        if: steps.check.outputs.has_fallback == 'true'
+        uses: actions/checkout@v5
+        with:
+          ref: ${{ needs.plan.outputs.source_sha }}
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+
+      - name: Publish Fallback Releases (Fresh Token)
+        if: steps.check.outputs.has_fallback == 'true'
+        env:
+          ART_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ secrets.RELEASE_TOKEN || secrets.GITHUB_TOKEN }}
+          EXPECTED_RELEASE_SOURCE_SHA: ${{ needs.plan.outputs.source_sha }}
+        run: |
+          set -euo pipefail
+          sudo mkdir -p /mnt/fb_work
+          sudo chown "$USER:$USER" /mnt/fb_work
+          command -v aria2c >/dev/null 2>&1 || (sudo apt-get update -qq && sudo apt-get install -y -qq aria2)
+          failed=0
+          while IFS=$'\t' read -r aid aname; do
+            [ -n "$aid" ] || continue
+            dir="/mnt/fb_work/fb_${aid}"
+            zip="/mnt/fb_work/fb_${aid}.zip"
+            rm -rf "$dir" "$zip" && mkdir -p "$dir"
+            dl_ok=0
+            for attempt in 1 2 3; do
+              sas_url=$(curl -fsS -o /dev/null -w '%{redirect_url}' \
+                -H "Authorization: Bearer $ART_TOKEN" \
+                -H "Accept: application/vnd.github+json" \
+                -H "X-GitHub-Api-Version: 2022-11-28" \
+                "https://api.github.com/repos/$GITHUB_REPOSITORY/actions/artifacts/$aid/zip" || true)
+              [ -n "$sas_url" ] || { sleep 10; continue; }
+              rm -f "$zip" "${zip}.aria2"
+              if aria2c -x 8 -s 8 -k 16M --file-allocation=none --max-tries=1 --timeout=60 --connect-timeout=20 --summary-interval=15 -d /mnt/fb_work -o "fb_${aid}.zip" "$sas_url"; then
+                dl_ok=1
+                break
+              fi
+              sleep 10
+            done
+            if [ "$dl_ok" -ne 1 ] || ! unzip -q "$zip" -d "$dir"; then
+              echo "::error::Failed to download/extract fallback artifact $aname ($aid)" >&2
+              rm -rf "$dir" "$zip"
+              failed=$((failed + 1))
+              continue
+            fi
+            rm -f "$zip"
+            if python3 "$GITHUB_WORKSPACE/.github/scripts/publish-release.py" --publish-fallback "$dir"; then
+              GH_TOKEN="$ART_TOKEN" gh api -X DELETE "repos/$GITHUB_REPOSITORY/actions/artifacts/$aid" || true
+            else
+              echo "::error::Fallback publish failed for $aname ($aid)" >&2
+              failed=$((failed + 1))
+            fi
+            rm -rf "$dir"
+          done < "${{ runner.temp }}/fallback_artifacts.tsv"
+          if [ "$failed" -gt 0 ]; then
+            exit 1
+          fi
+
+  cache-rollover:
+    name: "Roll Old [qualcommbe-wifi7] Caches"
+    needs: [plan, build, release-fallback]
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: Prune Superseded Caches for qualcommbe-wifi7
+        run: |
+          set -euo pipefail
+          for prefix in wrt618-qualcommbe-wifi7-qualcommbe-ipq95xx- wrt618-qualcommbe-wifi7-qualcommbe-ipq53xx-; do
+            kept=0
+            while IFS=$'\t' read -r cid ckey; do
+              [ -n "$cid" ] || continue
+              if [ "$kept" -eq 0 ]; then
+                echo "Keep latest cache: $ckey (id=$cid)"
+                kept=1
+                continue
+              fi
+              echo "Delete superseded cache: $ckey (id=$cid)"
+              gh cache delete "$cid" --repo "$GH_REPO" || echo "warn: delete failed for $cid"
+            done < <(gh cache list --repo "$GH_REPO" --ref "$GITHUB_REF" --key "$prefix" --sort created_at --order desc --limit 50 --json id,key --jq '.[] | [.id, .key] | @tsv')
+          done
+
+  hermes_audit:
+    name: "Hermes Sentinel Report [qualcommbe-wifi7] (Kernel 6.18)"
+    needs: [plan, build, release-fallback]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Signal Debian VM Hermes Sentinel (Build Completed)
+        id: vm_signal
+        env:
+          BUILD_RESULT: ${{ (needs.build.result == 'success' && (needs.release-fallback.result == 'success' || needs.release-fallback.result == 'skipped')) && 'success' || needs.build.result == 'cancelled' && 'cancelled' || 'failure' }}
+          REPO: ${{ github.repository }}
+          RUN_ID: ${{ github.run_id }}
+          RUN_ATTEMPT: ${{ github.run_attempt }}
+          MATRIX_JSON: ${{ needs.plan.outputs.matrix }}
+          BRANCH: "qualcommbe-wifi7"
+          WORKFLOW_NAME: ${{ github.workflow }}
+          VM_WEBHOOK_URL: ${{ secrets.VM_WEBHOOK_URL }}
+          VM_WEBHOOK_SECRET: ${{ secrets.VM_WEBHOOK_SECRET }}
+        run: |
+          python3 - << 'PYEOF'
+          import hashlib, hmac, json, os, time, urllib.request
+
+          out_path = os.environ.get("GITHUB_OUTPUT", "")
+          def set_out(k, v):
+              if out_path:
+                  with open(out_path, "a", encoding="utf-8") as f:
+                      f.write(f"{k}={v}\n")
+
+          url = os.environ.get("VM_WEBHOOK_URL", "").strip()
+          if not url:
+              set_out("delivered", "false")
+              raise SystemExit(0)
+
+          secret = os.environ.get("VM_WEBHOOK_SECRET", "").strip().encode("utf-8")
+          repo = os.environ.get("REPO", "")
+          run_id = os.environ.get("RUN_ID", "")
+          run_attempt = os.environ.get("RUN_ATTEMPT", "1")
+          try:
+              expected_prefixes = [str(it["tag_prefix"]) for it in json.loads(os.environ.get("MATRIX_JSON", "{}")).get("include", []) if it.get("tag_prefix")]
+          except Exception:
+              expected_prefixes = []
+          delivered = False
+          for attempt in range(1, 4):
+              payload = {
+                  "event": "build_completed",
+                  "repo": repo,
+                  "run_id": run_id,
+                  "run_attempt": run_attempt,
+                  "expected_tag_prefixes": expected_prefixes,
+                  "branch": "qualcommbe-wifi7",
+                  "workflow": os.environ.get("WORKFLOW_NAME", ""),
+                  "result": os.environ.get("BUILD_RESULT", "unknown"),
+                  "run_url": f"https://github.com/{repo}/actions/runs/{run_id}",
+                  "ts": int(time.time()),
+              }
+              body = json.dumps(payload, separators=(",", ":")).encode("utf-8")
+              headers = {"Content-Type": "application/json"}
+              if secret:
+                  sig = hmac.new(secret, body, hashlib.sha256).hexdigest()
+                  headers["X-Sentinel-Signature"] = f"sha256={sig}"
+              try:
+                  req = urllib.request.Request(url, data=body, headers=headers, method="POST")
+                  with urllib.request.urlopen(req, timeout=15) as resp:
+                      if 200 <= resp.status < 300:
+                          delivered = True
+                          break
+              except Exception:
+                  if attempt < 3:
+                      time.sleep(5)
+          set_out("delivered", "true" if delivered else "false")
+          PYEOF
+
+      - name: Fallback Direct Telegram (Only if VM Webhook Unreachable)
+        if: steps.vm_signal.outputs.delivered != 'true'
+        env:
+          BUILD_RESULT: ${{ (needs.build.result == 'success' && (needs.release-fallback.result == 'success' || needs.release-fallback.result == 'skipped')) && 'success' || needs.build.result == 'cancelled' && 'cancelled' || 'failure' }}
+          REPO: ${{ github.repository }}
+          RUN_ID: ${{ github.run_id }}
+          TG_BOT_TOKEN: ${{ secrets.TG_BOT_TOKEN }}
+          TG_CHAT_ID: ${{ secrets.TG_CHAT_ID }}
+        run: |
+          python3 - << 'PYEOF'
+          import os, json, urllib.request
+          tg_token = os.environ.get("TG_BOT_TOKEN", "").strip()
+          tg_chat_id = os.environ.get("TG_CHAT_ID", "").strip()
+          if not tg_token or not tg_chat_id:
+              raise SystemExit(0)
+          res = os.environ.get("BUILD_RESULT", "unknown")
+          rid = os.environ.get("RUN_ID", "")
+          repo = os.environ.get("REPO", "")
+          emoji = "✅" if res == "success" else "⚠️"
+          msg = (
+              f"{emoji} <b>[qualcommbe-wifi7] KERNEL 6.18 WI-FI 7 BUILD ({res.upper()})</b>\n"
+              f"📌 <b>Run ID</b>: <a href='https://github.com/{repo}/actions/runs/{rid}'>{rid}</a>"
+          )
+          try:
+              req = urllib.request.Request(
+                  f"https://api.telegram.org/bot{tg_token}/sendMessage",
+                  data=json.dumps({"chat_id": tg_chat_id, "text": msg, "parse_mode": "HTML"}).encode("utf-8"),
+                  headers={"Content-Type": "application/json"},
+              )
+              urllib.request.urlopen(req, timeout=10)
+          except Exception:
+              pass
+          PYEOF
+# [/VERIFIED-GOLDEN]

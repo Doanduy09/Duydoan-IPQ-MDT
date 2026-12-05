@@ -418,7 +418,8 @@ for xd in files/etc/init.d files/etc/uci-defaults files/usr/bin files/etc/hotplu
 done
 for d in files/etc files/usr package/base-files/files/etc/uci-defaults package/base-files/files/usr/bin \
          package/luci-app-doanduy-modem/root target/linux/mediatek/filogic/base-files/lib/upgrade \
-         target/linux/ipq40xx/base-files/lib/upgrade target/linux/rockchip/armv8/base-files/etc/init.d; do
+         target/linux/ipq40xx/base-files/lib/upgrade target/linux/rockchip/armv8/base-files/etc/init.d \
+         target/linux/qualcommbe/ipq95xx/base-files/lib/upgrade target/linux/qualcommbe/ipq53xx/base-files/lib/upgrade; do
   [ -d "$d" ] || continue
   while IFS= read -r sf; do
     [ -f "$sf" ] || continue
