@@ -1,0 +1,874 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
+# [VERIFIED-GOLDEN: gh-release-batched-publisher-passwall2 | 2026-11-27 | DO NOT MODIFY UNLESS TARGETED]
+"""
+Atomic & Secondary-Rate-Limit-Resilient GitHub Release Publisher for OpenWrt CI.
+1. Filters only top-level regular files in FIRMWARE_DIR (skips u-boot-* dirs & release_notes.md).
+2. Creates a draft pinned to the checked-out firmware source commit.
+3. Uploads assets in paced batches (15 files/batch, 1.5s pacing) with exponential backoff
+   on GitHub secondary rate limits (HTTP 403/429/5xx) and per-file fallback.
+4. Publishes release (--draft=false) only after 100% of assets succeed.
+"""
+
+import hashlib
+import json
+import os
+import re
+import subprocess
+import sys
+import time
+
+BATCH_SIZE = 15
+PACE_SECONDS = 1.5
+BACKOFF_SCHEDULE = [20, 45, 90, 150, 240]
+SKIP_NAMES = {"release_notes.md", "release-fallback.json"}
+FALLBACK_META_NAME = "release-fallback.json"
+FALLBACK_KEYS = ("GH_REPO", "RELEASE_TAG", "RELEASE_TITLE", "RELEASE_SOURCE_SHA", "RELEASE_BRANCH", "RELEASE_PASSWALL", "EXPECTED_BUILD_TARGET", "REQUIRED_DEVICE_PROFILE", "EXPECTED_MODEM_VERSION")
+SOURCE_SHA_RE = re.compile(r"[0-9a-f]{40}")
+TARGET_TAIL_RE = re.compile(r"((?:qualcommax-ipq60xx|qualcommax-ipq807x|qualcommbe-ipq95xx|qualcommbe-ipq53xx|ipq40xx-generic|mediatek-filogic|x86-64|rockchip-armv8|ramips-mt7621).*)$")
+
+
+def compute_doanduy_prefix(tag: str, has_pw: bool) -> str:
+    t_low = tag.lower()
+    pw_tag = "PassWall" if has_pw else "NoPassWall"
+    if "6.12-fullnss" in t_low or "25.12-nss" in t_low or "qualcomm-nss" in t_low:
+        ver_tag = "25.12-NSS"
+    elif "6.12-filogic" in t_low or "25.12-wed" in t_low or "filogic-wed" in t_low or "hnat" in t_low:
+        ver_tag = "25.12-HNAT-WED"
+    elif "wifi7-qualcommbe" in t_low or "qualcommbe" in t_low:
+        ver_tag = "WiFi7-QualcommBE-6.18"
+    else:
+        ver_tag = "Master-6.18"
+    return f"Doanduy-{ver_tag}-{pw_tag}"
+
+
+def normalize_firmware_filenames(fw_dir: str, tag: str, has_pw: bool) -> None:
+    prefix = compute_doanduy_prefix(tag, has_pw)
+    rename_map = {}
+    for name in sorted(os.listdir(fw_dir)):
+        if name in SKIP_NAMES or name in ("profiles.json", "sha256sums", "config.buildinfo", "feeds.buildinfo", "version.buildinfo"):
+            continue
+        full = os.path.join(fw_dir, name)
+        if not os.path.isfile(full):
+            continue
+        if os.path.getsize(full) > 0 and is_corrupt_tiny_firmware(full):
+            print(f"  [PURGE-TINY] Removed broken sub-4MB firmware file: {name} ({os.path.getsize(full)} bytes)", flush=True)
+            os.remove(full)
+            continue
+        m = TARGET_TAIL_RE.search(name)
+        if m:
+            new_name = f"{prefix}-{m.group(1)}"
+        elif not name.startswith("Doanduy-") and re.search(r"\.(bin|itb|ubi|fip|manifest|img\.gz)$", name, re.I):
+            new_name = f"{prefix}-{name}"
+        else:
+            continue
+        if new_name != name:
+            dst = os.path.join(fw_dir, new_name)
+            if os.path.exists(dst):
+                raise RuntimeError(f"Two firmware files normalize to the same name: {new_name}")
+            os.rename(full, dst)
+            rename_map[name] = new_name
+
+    pp = os.path.join(fw_dir, "profiles.json")
+    with open(pp, encoding="utf-8") as profiles_file:
+        metadata = json.load(profiles_file)
+    metadata["image_prefix"] = prefix
+    for profile in metadata["profiles"].values():
+        if "image_prefix" in profile:
+            match = TARGET_TAIL_RE.search(profile["image_prefix"])
+            if match:
+                profile["image_prefix"] = f"{prefix}-{match.group(1)}"
+        for image in profile["images"]:
+            image["name"] = rename_map.get(image["name"], image["name"])
+    with open(pp, "w", encoding="utf-8", newline="\n") as profiles_file:
+        json.dump(metadata, profiles_file, indent=2)
+        profiles_file.write("\n")
+    print(f">> Normalized {len(rename_map)} firmware file(s) to prefix '{prefix}-*'.", flush=True)
+
+
+def write_checksums(fw_dir: str, assets: list[str], expected: dict[str, str]) -> None:
+    checksum_path = os.path.join(fw_dir, "sha256sums")
+    with open(checksum_path, "w", encoding="utf-8", newline="\n") as checksums:
+        for path in assets:
+            with open(path, "rb") as asset:
+                digest = hashlib.file_digest(asset, "sha256").hexdigest()
+            name = os.path.basename(path)
+            if name in expected and digest != expected[name]:
+                raise RuntimeError(f"[ROM GATE] SHA-256 does not match profiles.json for {name}")
+            checksums.write(f"{digest} *{name}\n")
+
+
+CHECKSUM_LINE_RE = re.compile(r"^([0-9a-f]{64}) \*(.+)$")
+
+
+def verify_prepared_checksums(checksum_path: str, assets: list[str], expected: dict[str, str]) -> None:
+    prepared: dict[str, str] = {}
+    with open(checksum_path, encoding="utf-8") as checksums:
+        for raw_line in checksums:
+            line = raw_line.rstrip("\r\n")
+            if not line.strip():
+                continue
+            m = CHECKSUM_LINE_RE.fullmatch(line)
+            if not m:
+                raise RuntimeError(f"[ROM GATE] Malformed sha256sums line: {line!r}")
+            digest, name = m.group(1), m.group(2)
+            if name in prepared:
+                raise RuntimeError(f"[ROM GATE] Duplicate sha256sums entry: {name}")
+            prepared[name] = digest
+
+    assets_by_name: dict[str, str] = {}
+    for path in assets:
+        name = os.path.basename(path)
+        if name in assets_by_name:
+            raise RuntimeError(f"[ROM GATE] Duplicate asset basename: {name}")
+        assets_by_name[name] = path
+
+    if set(prepared) != set(assets_by_name):
+        raise RuntimeError("[ROM GATE] Asset set changed after checksum generation")
+
+    for name, path in assets_by_name.items():
+        with open(path, "rb") as asset:
+            actual = hashlib.file_digest(asset, "sha256").hexdigest()
+        if actual != prepared[name]:
+            raise RuntimeError(
+                f"[ROM GATE] Pre-upload SHA-256 mismatch for {name}: expected {prepared[name]}, got {actual}"
+            )
+        if name in expected and actual != expected[name]:
+            raise RuntimeError(
+                f"[ROM GATE] Pre-upload SHA-256 disagrees with profiles.json for {name}: expected {expected[name]}, got {actual}"
+            )
+
+
+def verify_rom_release_gate(assets: list[str], has_pw: bool) -> dict[str, str]:
+    files = {os.path.basename(path): path for path in assets}
+    if "profiles.json" not in files:
+        raise RuntimeError("[ROM GATE] Missing profiles.json")
+    with open(files["profiles.json"], encoding="utf-8") as profiles_file:
+        metadata = json.load(profiles_file)
+    profiles = metadata.get("profiles")
+    if not profiles:
+        raise RuntimeError("[ROM GATE] No device profiles")
+    target_name = metadata["target"]
+    expected_target = os.environ.get("EXPECTED_BUILD_TARGET", "").removeprefix("bin/targets/")
+    if expected_target and target_name != expected_target:
+        raise RuntimeError(f"[ROM GATE] Expected target {expected_target}, got {target_name}")
+    required_profiles = [p.strip() for p in os.environ.get("REQUIRED_DEVICE_PROFILE", "").split(",") if p.strip()]
+    for req_profile in required_profiles:
+        profile = profiles.get(req_profile) or {}
+        if not any("sysupgrade" in image["type"] for image in profile.get("images", [])):
+            raise RuntimeError(f"[ROM GATE] {req_profile}: no sysupgrade image in profiles.json")
+    expected_modem = os.environ.get("EXPECTED_MODEM_VERSION", "")
+    target = target_name.replace("/", "-")
+    manifests = {}
+    for name, path in files.items():
+        if name.endswith(".manifest"):
+            with open(path, encoding="utf-8") as manifest:
+                versions = dict(line.strip().split(" - ", 1) for line in manifest if " - " in line)
+            actual_modem = versions.get("luci-app-doanduy-modem")
+            if expected_modem and actual_modem != expected_modem:
+                raise RuntimeError(f"[ROM GATE] {name}: expected modem {expected_modem}, got {actual_modem or 'missing'}")
+            manifests[name] = set(versions)
+    if not manifests:
+        raise RuntimeError("[ROM GATE] No package manifest")
+
+    required_pkgs = [
+        "luci-app-doanduy-modem",
+        "atinout",
+        "usbutils",
+        "usb-modeswitch",
+        "coreutils-timeout",
+        "flock",
+        "zoneinfo-asia",
+        "uqmi",
+        "umbim",
+        "kmod-usb-net-qmi-wwan",
+        "kmod-usb-net-cdc-mbim",
+        "kmod-usb-serial-option",
+    ]
+    if target not in {"ramips-mt7621", "ipq40xx-generic"}:
+        required_pkgs.extend([
+            "kmod-wwan",
+            "kmod-mhi-bus",
+            "kmod-mhi-pci-generic",
+            "kmod-mhi-net",
+            "kmod-mhi-wwan-ctrl",
+            "kmod-mhi-wwan-mbim",
+        ])
+    legacy_package = re.compile(r"(?:qmodem(?:[-_][a-z0-9_.+-]*)?|luci-(?:app|i18n)-qmodem(?:[-_][a-z0-9_.+-]*)?|quectel[-_]cm(?:[-_][a-z0-9_.+-]*)?|modem[-_]scand|ubus[-_]at[-_]daemon|tom[-_]modem)", re.IGNORECASE)
+    for name, packages in manifests.items():
+        legacy = {package for package in packages if legacy_package.fullmatch(package)}
+        if legacy:
+            raise RuntimeError(f"[ROM GATE] {name} has legacy modem packages: {', '.join(sorted(legacy))}")
+        missing = set(required_pkgs) - packages
+        if missing:
+            raise RuntimeError(f"[ROM GATE] {name} missing: {', '.join(sorted(missing))}")
+        if has_pw:
+            missing = {"luci-app-passwall2", "luci-i18n-passwall2-vi", "sing-box"} - packages
+            if missing or "xray-core" in packages:
+                raise RuntimeError(f"[ROM GATE] {name}: PassWall 2 package mismatch; missing {sorted(missing)}, xray-core={'xray-core' in packages}")
+        elif {"luci-app-passwall", "luci-app-passwall2"} & packages:
+            raise RuntimeError(f"[ROM GATE] {name}: unexpected PassWall in NoPassWall build")
+
+    img_prefix = metadata["image_prefix"]
+    manifest_prefix = img_prefix if img_prefix.endswith(f"-{target}") else f"{img_prefix}-{target}"
+    expected_checksums = {}
+    for profile_id, profile in profiles.items():
+        manifest_name = f"{manifest_prefix}-{profile_id}.manifest"
+        packages = manifests.get(manifest_name) or manifests.get(f"{manifest_prefix}.manifest")
+        if packages is None:
+            raise RuntimeError(f"[ROM GATE] {profile_id}: missing device or target manifest")
+        images = profile.get("images") or []
+        if not images:
+            raise RuntimeError(f"[ROM GATE] {profile_id}: no firmware images")
+        for image in images:
+            name = image["name"]
+            if name not in files:
+                raise RuntimeError(f"[ROM GATE] {profile_id}: missing image {name}")
+            if image.get("size") is not None and os.path.getsize(files[name]) != image["size"]:
+                raise RuntimeError(f"[ROM GATE] {profile_id}: unexpected size for {name}")
+            digest = image["sha256"]
+            if expected_checksums.setdefault(name, digest) != digest:
+                raise RuntimeError(f"[ROM GATE] Conflicting checksums in profiles.json for {name}")
+        if profile_id == "sdmc_mt3053":
+            image_names = [image["name"] for image in images]
+            if not any(name.endswith("-sdmc_mt3053-squashfs-sysupgrade.bin") for name in image_names):
+                raise RuntimeError("[ROM GATE] sdmc_mt3053: missing sysupgrade.bin")
+            if not has_pw:
+                factory = next((files[name] for name in image_names if name.endswith("-sdmc_mt3053-factory.ubi")), None)
+                if not factory or not 14 * 1024**2 <= os.path.getsize(factory) <= 33.5 * 1024**2:
+                    raise RuntimeError("[ROM GATE] sdmc_mt3053: factory.ubi missing or outside 14–33.5 MiB")
+        if profile_id == "jdcloud_re-cs-02" and {"athena-led", "luci-app-athena-led"} - packages:
+            raise RuntimeError("[ROM GATE] jdcloud_re-cs-02: missing Athena LED packages")
+    print(f">> [ROM GATE PASS] Verified {len(profiles)} profiles and {len(manifests)} manifests.", flush=True)
+    return expected_checksums
+
+
+def run_gh(args, timeout=300):
+    return subprocess.run(
+        ["gh", *args],
+        text=True,
+        capture_output=True,
+        timeout=timeout,
+    )
+
+
+def is_retryable(stderr_text: str) -> bool:
+    s = (stderr_text or "").lower()
+    non_retryable = (
+        "resource not accessible by integration",
+        "bad credentials",
+        "http 401",
+        "insufficient scopes",
+    )
+    if any(m in s for m in non_retryable):
+        return False
+    markers = (
+        "secondary rate limit",
+        "abuse detection",
+        "rate limit",
+        "http 403",
+        "http 429",
+        "http 500",
+        "http 502",
+        "http 503",
+        "http 504",
+        "bad gateway",
+        "service unavailable",
+        "gateway timeout",
+        "tls handshake timeout",
+        "connection reset",
+        "unexpected eof",
+        "eof",
+        "timed out",
+        "stream error",
+    )
+    return any(m in s for m in markers)
+
+
+def run_with_backoff(desc: str, args, timeout=300) -> None:
+    max_attempts = len(BACKOFF_SCHEDULE) + 1
+    for attempt in range(1, max_attempts + 1):
+        try:
+            res = run_gh(args, timeout=timeout)
+        except subprocess.TimeoutExpired:
+            res = None
+            err = f"Timeout after {timeout}s"
+        else:
+            if res.returncode == 0:
+                return
+            err = (res.stderr or res.stdout or "").strip()
+
+        if attempt < max_attempts and (res is None or is_retryable(err)):
+            wait_s = BACKOFF_SCHEDULE[attempt - 1]
+            print(
+                f"[WARN] {desc} failed (attempt {attempt}/{max_attempts}): {err[:240]} "
+                f"-> sleeping {wait_s}s before retry...",
+                flush=True,
+            )
+            time.sleep(wait_s)
+            continue
+
+        raise RuntimeError(f"{desc} failed after {attempt} attempt(s): {err}")
+
+
+def ensure_draft_release(repo: str, tag: str, title: str, notes_file: str, source_sha: str) -> tuple[int, bool]:
+    """Ensure a draft release exists strictly at `source_sha`.
+    Returns `(release_id, already_published)`. If the release is already published at `source_sha`,
+    the caller verifies remote asset names, sizes, `uploaded` state, and SHA-256 digests before
+    treating a retried fallback as complete.
+    """
+    view_args = ["release", "view", tag, "--repo", repo, "--json", "databaseId,isDraft,targetCommitish"]
+    response = run_gh(view_args, timeout=60)
+    existing_release = response.returncode == 0
+    existing_id = 0
+    already_published = False
+    if existing_release:
+        existing = json.loads(response.stdout)
+        existing_id = int(existing.get("databaseId") or 0)
+        existing_commitish = (existing.get("targetCommitish") or "").strip().lower()
+        if existing_commitish != source_sha:
+            raise RuntimeError(
+                f"Release {tag} already exists at {existing_commitish or 'unknown'} (expected exact source_sha {source_sha})"
+            )
+        already_published = not bool(existing.get("isDraft"))
+    elif "release not found" not in response.stderr.lower():
+        raise RuntimeError(f"Could not check release {tag}: {response.stderr.strip()}")
+
+    # GitHub ignores --target when the tag already exists.
+    tag_response = run_gh(["api", f"repos/{repo}/git/ref/tags/{tag}"], timeout=60)
+    if tag_response.returncode == 0:
+        target = json.loads(tag_response.stdout)["object"]
+        if target["type"] != "commit" or target["sha"].lower() != source_sha:
+            raise RuntimeError(f"Tag {tag} already exists and does not point to {source_sha}")
+    elif "HTTP 404" in tag_response.stderr:
+        if already_published:
+            raise RuntimeError(f"Published release {tag} is missing required Git tag ref pointing to {source_sha}")
+    else:
+        raise RuntimeError(f"Could not check tag {tag}: {tag_response.stderr.strip()}")
+    if existing_release:
+        return existing_id, already_published
+
+    notes_args = ["--notes-file", notes_file] if os.path.isfile(notes_file) else ["--notes", title]
+    create_args = ["release", "create", tag, "--repo", repo, "--draft", "--target", source_sha, "--title", title, *notes_args]
+    max_attempts = len(BACKOFF_SCHEDULE) + 1
+    for attempt in range(1, max_attempts + 1):
+        verify_fallback_producer_fresh(repo)
+        try:
+            cres = run_gh(create_args, timeout=120)
+        except subprocess.TimeoutExpired:
+            cres = None
+            cerr = "Timeout after 120s"
+        else:
+            if cres.returncode == 0:
+                break
+            cerr = (cres.stderr or cres.stdout or "").strip()
+        if attempt < max_attempts and (cres is None or is_retryable(cerr)):
+            wait_s = BACKOFF_SCHEDULE[attempt - 1]
+            print(f"[WARN] create draft release {tag} failed (attempt {attempt}/{max_attempts}): {cerr[:240]} -> sleeping {wait_s}s...", flush=True)
+            time.sleep(wait_s)
+            continue
+        raise RuntimeError(f"create draft release {tag} failed after {attempt} attempt(s): {cerr}")
+    created = run_gh(view_args, timeout=60)
+    if created.returncode != 0:
+        raise RuntimeError(f"Created draft release {tag} could not be verified: {created.stderr.strip()}")
+    created_meta = json.loads(created.stdout)
+    if (created_meta.get("targetCommitish") or "").strip().lower() != source_sha:
+        raise RuntimeError(f"Created draft release {tag} target mismatch (expected {source_sha})")
+    return int(created_meta.get("databaseId") or 0), False
+
+
+MIN_FW_IMAGE_BYTES = 4 * 1024 * 1024
+MIN_KERNEL_IMAGE_BYTES = 1 * 1024 * 1024
+SPLIT_KERNEL_RE = re.compile(r"-squashfs-kernel\d*\.bin$", re.I)
+FW_IMAGE_RE = re.compile(
+    r"(?:-squashfs-[^/]+|-(?:factory|sysupgrade|initramfs[^/]*)\.(?:bin|itb|ubi|trx|img|img\.gz))$",
+    re.I,
+)
+
+
+def is_corrupt_tiny_firmware(path: str) -> bool:
+    name = os.path.basename(path)
+    if SPLIT_KERNEL_RE.search(name):
+        return os.path.getsize(path) < MIN_KERNEL_IMAGE_BYTES
+    return bool(FW_IMAGE_RE.search(name)) and os.path.getsize(path) < MIN_FW_IMAGE_BYTES
+
+
+def collect_assets(fw_dir: str):
+    if not os.path.isdir(fw_dir):
+        raise RuntimeError(f"FIRMWARE_DIR does not exist: {fw_dir}")
+
+    meta_first = []
+    fw_files = []
+    for name in sorted(os.listdir(fw_dir)):
+        if name in SKIP_NAMES or name == "sha256sums" or name.startswith(".") or name.endswith(".tmp"):
+            continue
+        full = os.path.join(fw_dir, name)
+        # Skip u-boot-* subdirectories and symlinks to directories; keep regular files only
+        if not os.path.isfile(full):
+            continue
+        if os.path.getsize(full) == 0:
+            continue
+        if is_corrupt_tiny_firmware(full):
+            print(f"  [SKIP-TINY] Ignoring broken sub-4MB firmware file: {name} ({os.path.getsize(full)} bytes)", flush=True)
+            continue
+        if name == "profiles.json" or name.endswith(".manifest") or name.endswith(".buildinfo"):
+            meta_first.append(full)
+        else:
+            fw_files.append(full)
+    return meta_first + fw_files
+
+
+def _fetch_remote_release_assets(repo: str, release_id: int) -> list[dict]:
+    if release_id <= 0:
+        raise RuntimeError("Missing numeric release_id for remote asset verification")
+    max_attempts = len(BACKOFF_SCHEDULE) + 1
+    res = None
+    err = ""
+    for attempt in range(1, max_attempts + 1):
+        try:
+            res = run_gh(["api", f"repos/{repo}/releases/{release_id}/assets?per_page=100", "--paginate"], timeout=90)
+        except subprocess.TimeoutExpired:
+            res = None
+            err = "Timeout after 90s"
+        else:
+            if res.returncode == 0:
+                raw = (res.stdout or "").strip()
+                if not raw:
+                    return []
+                dec = json.JSONDecoder()
+                idx = 0
+                items: list[dict] = []
+                while idx < len(raw):
+                    while idx < len(raw) and raw[idx].isspace():
+                        idx += 1
+                    if idx >= len(raw):
+                        break
+                    obj, idx = dec.raw_decode(raw, idx)
+                    if isinstance(obj, list):
+                        items.extend(obj)
+                return items
+            err = (res.stderr or res.stdout or "").strip()
+        if attempt < max_attempts and (res is None or is_retryable(err)):
+            time.sleep(BACKOFF_SCHEDULE[attempt - 1])
+            continue
+        raise RuntimeError(f"Could not inspect remote release assets (id={release_id}): {err}")
+    return []
+
+
+def verify_remote_assets(
+    repo: str,
+    tag: str,
+    release_id: int,
+    expected_meta: dict[str, tuple[int, str]],
+    allow_prune: bool = True,
+) -> None:
+    remote_assets = _fetch_remote_release_assets(repo, release_id)
+    remote_by_name = {a["name"]: a for a in remote_assets if a.get("name")}
+    expected_names = set(expected_meta)
+    stale = sorted(set(remote_by_name) - expected_names)
+    if stale:
+        if not allow_prune:
+            raise RuntimeError(f"[ROM GATE] Published release {tag} has unexpected asset(s): {', '.join(stale)}")
+        for name in stale:
+            print(f">> Pruning stale draft asset before publish: {name}", flush=True)
+            run_with_backoff(
+                f"delete stale asset {name}",
+                ["release", "delete-asset", tag, name, "--repo", repo, "--yes"],
+                timeout=120,
+            )
+        remote_assets = _fetch_remote_release_assets(repo, release_id)
+        remote_by_name = {a["name"]: a for a in remote_assets if a.get("name")}
+        remaining_stale = sorted(set(remote_by_name) - expected_names)
+        if remaining_stale:
+            raise RuntimeError(f"[ROM GATE] Remote draft {tag} still has stale asset(s): {', '.join(remaining_stale)}")
+    bad_state = [a["name"] for a in remote_assets if str(a.get("state") or "").lower() != "uploaded"]
+    if bad_state:
+        raise RuntimeError(f"[ROM GATE] Remote release {tag} has non-uploaded asset state: {', '.join(sorted(bad_state))}")
+    missing = sorted(expected_names - set(remote_by_name))
+    if missing:
+        raise RuntimeError(f"[ROM GATE] Remote release {tag} missing expected asset(s): {', '.join(missing)}")
+    size_mismatch = [n for n, (sz, _) in expected_meta.items() if int(remote_by_name[n].get("size", -1)) != sz]
+    if size_mismatch:
+        raise RuntimeError(f"[ROM GATE] Remote release {tag} asset size mismatch: {', '.join(sorted(size_mismatch))}")
+    digest_mismatch = [
+        n
+        for n, (_, sha) in expected_meta.items()
+        if str(remote_by_name[n].get("digest") or "").strip().lower() != f"sha256:{sha}"
+    ]
+    if digest_mismatch:
+        raise RuntimeError(f"[ROM GATE] Remote release {tag} asset SHA-256 mismatch: {', '.join(sorted(digest_mismatch))}")
+
+
+def upload_batch(repo: str, tag: str, batch_paths, batch_idx: int, total_batches: int) -> None:
+    desc = f"upload batch {batch_idx}/{total_batches} ({len(batch_paths)} files)"
+    args = ["release", "upload", tag, *batch_paths, "--clobber", "--repo", repo]
+    try:
+        run_with_backoff(desc, args, timeout=600)
+    except RuntimeError as batch_err:
+        if len(batch_paths) == 1:
+            raise
+        print(
+            f"[WARN] {desc} encountered error ({batch_err}); falling back to single-file upload...",
+            flush=True,
+        )
+        for fp in batch_paths:
+            fname = os.path.basename(fp)
+            run_with_backoff(
+                f"upload single asset {fname}",
+                ["release", "upload", tag, fp, "--clobber", "--repo", repo],
+                timeout=300,
+            )
+            time.sleep(1.0)
+
+
+def resolve_notes_file(fw_dir: str, notes_file: str) -> str:
+    if not os.path.isfile(notes_file):
+        cand = os.path.join(fw_dir, os.path.basename(notes_file))
+        if os.path.isfile(cand):
+            return cand
+    return notes_file
+
+
+def stage_fallback() -> int:
+    fw_dir = (os.environ.get("FIRMWARE_DIR") or os.environ.get("FIRMWARE") or "").strip()
+    repo = (os.environ.get("GH_REPO") or os.environ.get("GITHUB_REPOSITORY") or "").strip()
+    tag = (os.environ.get("RELEASE_TAG") or "").strip()
+    source_sha = os.environ.get("RELEASE_SOURCE_SHA", "").strip().lower()
+    passwall = os.environ.get("RELEASE_PASSWALL", "").strip().lower()
+    if not repo or not tag or not fw_dir or not os.path.isdir(fw_dir) or not SOURCE_SHA_RE.fullmatch(source_sha) or passwall not in {"true", "false"}:
+        raise RuntimeError("[FALLBACK] Incomplete metadata while staging fallback payload")
+
+    notes_src = resolve_notes_file(fw_dir, (os.environ.get("RELEASE_NOTES_FILE") or "release_notes.md").strip())
+    notes_dst = os.path.join(fw_dir, "release_notes.md")
+    if os.path.isfile(notes_src):
+        if os.path.abspath(notes_src) != os.path.abspath(notes_dst):
+            import shutil
+            shutil.copyfile(notes_src, notes_dst)
+    elif not os.path.isfile(notes_dst):
+        with open(notes_dst, "w", encoding="utf-8", newline="\n") as nf:
+            nf.write((os.environ.get("RELEASE_TITLE") or tag).strip() + "\n")
+
+    meta = {k: os.environ.get(k, "") for k in FALLBACK_KEYS}
+    meta["GH_REPO"] = repo
+    meta["RELEASE_TAG"] = tag
+    meta["RELEASE_TITLE"] = (os.environ.get("RELEASE_TITLE") or tag).strip()
+    meta["RELEASE_SOURCE_SHA"] = source_sha
+    meta["RELEASE_PASSWALL"] = passwall
+    with open(os.path.join(fw_dir, FALLBACK_META_NAME), "w", encoding="utf-8", newline="\n") as f:
+        json.dump(meta, f, indent=2)
+        f.write("\n")
+    print(f">> Staged fallback release payload for {tag} in {fw_dir}", flush=True)
+    return 0
+
+
+def load_fallback_env(fallback_dir: str) -> None:
+    meta_path = os.path.join(fallback_dir, FALLBACK_META_NAME)
+    if not os.path.isfile(meta_path):
+        raise RuntimeError(f"[FALLBACK] Missing {meta_path}")
+    with open(meta_path, encoding="utf-8") as f:
+        meta = json.load(f)
+    if not isinstance(meta, dict):
+        raise RuntimeError(f"[FALLBACK] Invalid metadata object in {meta_path}")
+    expected_repo = (os.environ.get("GITHUB_REPOSITORY") or "").strip()
+    meta_repo = str(meta.get("GH_REPO", "")).strip()
+    if expected_repo and meta_repo.lower() != expected_repo.lower():
+        raise RuntimeError(f"[FALLBACK] GH_REPO mismatch: metadata={meta_repo!r}, workflow={expected_repo!r}")
+    expected_sha = (os.environ.get("EXPECTED_RELEASE_SOURCE_SHA") or "").strip().lower()
+    meta_sha = str(meta.get("RELEASE_SOURCE_SHA", "")).strip().lower()
+    if expected_sha and meta_sha != expected_sha:
+        raise RuntimeError(f"[FALLBACK] RELEASE_SOURCE_SHA mismatch: metadata={meta_sha!r}, workflow={expected_sha!r}")
+    expected_run_id = (os.environ.get("EXPECTED_FALLBACK_RUN_ID") or "").strip()
+    expected_attempt = (os.environ.get("EXPECTED_FALLBACK_ATTEMPT") or "").strip()
+    expected_prefix = (os.environ.get("EXPECTED_FALLBACK_PREFIX") or "").strip()
+    meta_tag = str(meta.get("RELEASE_TAG", "")).strip()
+    if expected_prefix:
+        pm = re.fullmatch(r"(.+)-\d{4}\.\d{2}\.\d{2}-\d{4}-r(\d+)-a(\d+)", meta_tag)
+        if not pm or pm.group(1) != expected_prefix:
+            raise RuntimeError(f"[FALLBACK] RELEASE_TAG {meta_tag!r} prefix disagrees with expected {expected_prefix!r}")
+    if expected_run_id:
+        rm = re.search(r"-r(\d+)-a(\d+)$", meta_tag)
+        if not rm or rm.group(1) != expected_run_id:
+            raise RuntimeError(f"[FALLBACK] RELEASE_TAG {meta_tag!r} does not match producing run ID {expected_run_id}")
+        if expected_attempt and rm.group(2) != expected_attempt:
+            raise RuntimeError(f"[FALLBACK] RELEASE_TAG {meta_tag!r} attempt disagrees with artifact attempt {expected_attempt}")
+        if not expected_sha:
+            raise RuntimeError("[FALLBACK] Manual fallback recovery requires EXPECTED_RELEASE_SOURCE_SHA from trusted producer")
+        meta_branch = str(meta.get("RELEASE_BRANCH", "")).strip()
+        if not meta_branch or not SOURCE_SHA_RE.fullmatch(meta_sha):
+            raise RuntimeError("[FALLBACK] Missing RELEASE_BRANCH or valid RELEASE_SOURCE_SHA in fallback metadata")
+        cmp_res = run_gh(["api", f"repos/{meta_repo}/compare/{meta_sha}...{meta_branch}"], timeout=60)
+        if cmp_res.returncode != 0:
+            raise RuntimeError(f"[FALLBACK] Could not verify {meta_sha} on {meta_branch}: {cmp_res.stderr.strip()}")
+        cmp_status = json.loads(cmp_res.stdout).get("status", "")
+        if cmp_status not in {"identical", "ahead"}:
+            raise RuntimeError(f"[FALLBACK] Commit {meta_sha} is not on branch {meta_branch} (compare status={cmp_status!r})")
+        run_branch = (os.environ.get("EXPECTED_FALLBACK_RUN_BRANCH") or "").strip()
+        run_sha = (os.environ.get("EXPECTED_FALLBACK_RUN_SHA") or "").strip().lower()
+        if run_branch and run_branch == meta_branch and SOURCE_SHA_RE.fullmatch(run_sha) and meta_sha != run_sha:
+            raise RuntimeError(f"[FALLBACK] Same-branch run {expected_run_id} head_sha={run_sha} disagrees with metadata {meta_sha}")
+    for k in FALLBACK_KEYS:
+        os.environ[k] = str(meta.get(k, ""))
+    os.environ["FIRMWARE_DIR"] = fallback_dir
+    os.environ["RELEASE_NOTES_FILE"] = os.path.join(fallback_dir, "release_notes.md")
+
+
+def verify_published_release(repo: str, tag: str, release_id: int, source_sha: str) -> None:
+    post_tag = run_gh(["api", f"repos/{repo}/git/ref/tags/{tag}"], timeout=60)
+    if post_tag.returncode != 0:
+        raise RuntimeError(f"Release tag ref check failed for {tag}: {post_tag.stderr.strip()}")
+    post_tag_obj = json.loads(post_tag.stdout)["object"]
+    if post_tag_obj["type"] != "commit" or post_tag_obj["sha"].lower() != source_sha:
+        raise RuntimeError(f"Release tag {tag} does not point to {source_sha}")
+    post_rel = run_gh(["api", f"repos/{repo}/releases/{release_id}"], timeout=60)
+    if post_rel.returncode != 0:
+        raise RuntimeError(f"Release state verification failed for id={release_id}: {post_rel.stderr.strip()}")
+    post_rel_obj = json.loads(post_rel.stdout)
+    if (
+        post_rel_obj.get("draft") is not False
+        or post_rel_obj.get("tag_name") != tag
+        or (post_rel_obj.get("target_commitish") or "").strip().lower() != source_sha
+    ):
+        raise RuntimeError(f"Release state mismatch for {tag} (id={release_id})")
+
+
+def _fetch_run_state(repo: str, run_id: str, env: dict) -> tuple[str, int]:
+    run_res = subprocess.run(
+        ["gh", "api", f"repos/{repo}/actions/runs/{run_id}"],
+        capture_output=True, text=True, timeout=60, env=env,
+    )
+    if run_res.returncode != 0:
+        raise RuntimeError(f"[FALLBACK] Could not refresh producing run {run_id}: {run_res.stderr.strip()}")
+    run_obj = json.loads(run_res.stdout)
+    return str(run_obj.get("status") or ""), int(run_obj.get("run_attempt") or 0)
+
+
+def verify_fallback_producer_fresh(repo: str) -> None:
+    """For manual fallback recovery, re-verify producing run is completed and artifact matches newest Build [prefix] execution (before & after job scan)."""
+    run_id = (os.environ.get("EXPECTED_FALLBACK_RUN_ID") or "").strip()
+    exp_att_s = (os.environ.get("EXPECTED_FALLBACK_ATTEMPT") or "").strip()
+    exp_pref = (os.environ.get("EXPECTED_FALLBACK_PREFIX") or "").strip()
+    if not (run_id and exp_att_s and exp_pref):
+        return
+    exp_att = int(exp_att_s)
+    env = os.environ.copy()
+    if env.get("ART_TOKEN"):
+        env["GH_TOKEN"] = env["ART_TOKEN"]
+
+    status_before, latest_att_before = _fetch_run_state(repo, run_id, env)
+    if status_before != "completed" or latest_att_before < exp_att:
+        raise RuntimeError(
+            f"[FALLBACK] Refusing release mutation for run {run_id}: status={status_before!r} latest_attempt={latest_att_before} (expected completed & >= {exp_att})"
+        )
+
+    best = None
+    for att in range(1, latest_att_before + 1):
+        jres = subprocess.run(
+            ["gh", "api", "--paginate", f"repos/{repo}/actions/runs/{run_id}/attempts/{att}/jobs?per_page=100"],
+            capture_output=True, text=True, timeout=60, env=env,
+        )
+        if jres.returncode != 0:
+            raise RuntimeError(f"[FALLBACK] Could not refresh attempt {att} jobs for run {run_id}: {jres.stderr.strip()}")
+        dec, idx, s = json.JSONDecoder(), 0, jres.stdout.strip()
+        while idx < len(s):
+            while idx < len(s) and s[idx].isspace():
+                idx += 1
+            if idx >= len(s):
+                break
+            page, idx = dec.raw_decode(s, idx)
+            for job in (page.get("jobs", []) if isinstance(page, dict) else []):
+                m = re.match(r"^Build\s+\[([A-Za-z0-9._-]+)\]", str(job.get("name") or ""))
+                if m and m.group(1) == exp_pref:
+                    jatt = int(job.get("run_attempt") or att)
+                    conc = str(job.get("conclusion") or "")
+                    if best is None or jatt >= best[0]:
+                        best = (jatt, conc)
+    if best is None or best[1] != "success" or best[0] != exp_att:
+        raise RuntimeError(
+            f"[FALLBACK] Artifact for Build [{exp_pref}] attempt {exp_att} superseded or not successful (newest={best!r})"
+        )
+
+    status_after, latest_att_after = _fetch_run_state(repo, run_id, env)
+    if status_after != "completed" or latest_att_after != latest_att_before:
+        raise RuntimeError(
+            f"[FALLBACK] Producing run {run_id} changed during job scan: status={status_after!r} attempt={latest_att_after} (was {latest_att_before})"
+        )
+
+
+def _create_tag_ref_pinned(repo: str, tag: str, source_sha: str) -> None:
+    """Create refs/tags/{tag} -> source_sha while re-verifying producer freshness before every retry."""
+    max_attempts = len(BACKOFF_SCHEDULE) + 1
+    for attempt in range(1, max_attempts + 1):
+        verify_fallback_producer_fresh(repo)
+        try:
+            res = run_gh(
+                ["api", "-X", "POST", f"repos/{repo}/git/refs", "-f", f"ref=refs/tags/{tag}", "-f", f"sha={source_sha}"],
+                timeout=60,
+            )
+        except subprocess.TimeoutExpired:
+            res = None
+            err = "Timeout after 60s"
+        else:
+            if res.returncode == 0:
+                return
+            err = (res.stderr or res.stdout or "").strip()
+            if "reference already exists" in err.lower():
+                chk = run_gh(["api", f"repos/{repo}/git/ref/tags/{tag}"], timeout=60)
+                if chk.returncode == 0:
+                    t_obj = json.loads(chk.stdout)["object"]
+                    if t_obj["type"] == "commit" and t_obj["sha"].lower() == source_sha:
+                        return
+                raise RuntimeError(f"Tag {tag} already exists and does not point to {source_sha}")
+        if attempt < max_attempts and (res is None or is_retryable(err)):
+            wait_s = BACKOFF_SCHEDULE[attempt - 1]
+            print(f"[WARN] create git tag ref {tag} failed (attempt {attempt}/{max_attempts}): {err[:240]} -> sleeping {wait_s}s...", flush=True)
+            time.sleep(wait_s)
+            continue
+        raise RuntimeError(f"create git tag ref {tag} failed after {attempt} attempt(s): {err}")
+
+
+def publish_draft_pinned(repo: str, tag: str, release_id: int, source_sha: str) -> None:
+    """Publish a draft release by numeric release_id while re-verifying producer state & tag ref before every retry."""
+    max_attempts = len(BACKOFF_SCHEDULE) + 1
+    for attempt in range(1, max_attempts + 1):
+        verify_fallback_producer_fresh(repo)
+        pre_tag = run_gh(["api", f"repos/{repo}/git/ref/tags/{tag}"], timeout=60)
+        if pre_tag.returncode == 0:
+            t_obj = json.loads(pre_tag.stdout)["object"]
+            if t_obj["type"] != "commit" or t_obj["sha"].lower() != source_sha:
+                raise RuntimeError(f"Tag {tag} drifted before publish attempt {attempt} (expected {source_sha})")
+        elif "HTTP 404" in pre_tag.stderr:
+            _create_tag_ref_pinned(repo, tag, source_sha)
+        else:
+            raise RuntimeError(f"Could not verify tag {tag} before publish: {pre_tag.stderr.strip()}")
+
+        verify_fallback_producer_fresh(repo)
+        try:
+            res = run_gh(
+                ["api", "-X", "PATCH", f"repos/{repo}/releases/{release_id}", "-F", "draft=false"],
+                timeout=120,
+            )
+        except subprocess.TimeoutExpired:
+            res = None
+            err = "Timeout after 120s"
+        else:
+            if res.returncode == 0:
+                return
+            err = (res.stderr or res.stdout or "").strip()
+
+        if attempt < max_attempts and (res is None or is_retryable(err)):
+            wait_s = BACKOFF_SCHEDULE[attempt - 1]
+            print(f"[WARN] publish release {tag} (id={release_id}) failed (attempt {attempt}/{max_attempts}): {err[:240]} -> sleeping {wait_s}s...", flush=True)
+            time.sleep(wait_s)
+            continue
+        raise RuntimeError(f"publish release {tag} (id={release_id}) failed after {attempt} attempt(s): {err}")
+
+
+def main() -> int:
+    argv = sys.argv[1:]
+    if argv == ["--stage-fallback"]:
+        return stage_fallback()
+    if len(argv) == 2 and argv[0] == "--publish-fallback":
+        load_fallback_env(argv[1])
+        argv = []
+
+    repo = (os.environ.get("GH_REPO") or os.environ.get("GITHUB_REPOSITORY") or "").strip()
+    tag = (os.environ.get("RELEASE_TAG") or "").strip()
+    title = (os.environ.get("RELEASE_TITLE") or tag).strip()
+    notes_file = (os.environ.get("RELEASE_NOTES_FILE") or "release_notes.md").strip()
+    fw_dir = (os.environ.get("FIRMWARE_DIR") or os.environ.get("FIRMWARE") or "").strip()
+
+    source_sha = os.environ.get("RELEASE_SOURCE_SHA", "").strip().lower()
+    passwall = os.environ.get("RELEASE_PASSWALL", "").strip().lower()
+    legacy_workflow = not source_sha and not passwall and not argv
+    if legacy_workflow:
+        # Scheduled builds use the default branch workflow during a rolling update.
+        source_sha = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
+        passwall = "true" if "passwall" in tag.lower() and "nopasswall" not in tag.lower() else "false"
+
+    if not repo or not tag or not fw_dir or not SOURCE_SHA_RE.fullmatch(source_sha) or passwall not in {"true", "false"}:
+        print(
+            "[ERR] Expected GH_REPO, RELEASE_TAG, FIRMWARE_DIR, RELEASE_SOURCE_SHA and RELEASE_PASSWALL.",
+            file=sys.stderr,
+        )
+        return 1
+
+    notes_file = resolve_notes_file(fw_dir, notes_file)
+
+    prepare_only = argv == ["--prepare"]
+    if argv and not prepare_only:
+        raise RuntimeError("Usage: publish-release.py [--prepare | --stage-fallback | --publish-fallback DIR]")
+    has_pw = passwall == "true"
+    if prepare_only or legacy_workflow:
+        normalize_firmware_filenames(fw_dir, tag, has_pw)
+        modem_sha = os.environ.get("EMBEDDED_MODEM_SHA", "")
+        modem_version = os.environ.get("EXPECTED_MODEM_VERSION", "")
+        if modem_sha or modem_version:
+            if not SOURCE_SHA_RE.fullmatch(modem_sha) or not re.fullmatch(r"[0-9]+(?:\.[0-9]+)+-r[0-9]+", modem_version):
+                raise RuntimeError("[ROM GATE] Incomplete modem provenance")
+            with open(os.path.join(fw_dir, "modem-source.json"), "w", encoding="utf-8", newline="\n") as record:
+                json.dump({"firmware_commit": source_sha, "modem_commit": modem_sha,
+                           "modem_version": modem_version}, record, indent=2)
+                record.write("\n")
+    # The publishing job also verifies the asset set immediately before touching GitHub.
+    assets = collect_assets(fw_dir)
+    expected_checksums = verify_rom_release_gate(assets, has_pw)
+    checksum_path = os.path.join(fw_dir, "sha256sums")
+    if prepare_only or legacy_workflow:
+        write_checksums(fw_dir, assets, expected_checksums)
+    if prepare_only:
+        with open(checksum_path, "rb") as csf:
+            cs_digest = hashlib.file_digest(csf, "sha256").hexdigest()
+        print(f"TRUSTED_SHA256SUMS_DIGEST={cs_digest} RELEASE_TAG={tag}", flush=True)
+        if output_path := os.environ.get("GITHUB_OUTPUT"):
+            with open(output_path, "a", encoding="utf-8", newline="\n") as output:
+                output.write("asset_paths<<ASSET_PATHS\n")
+                output.writelines(f"{path}\n" for path in [checksum_path, *assets])
+                output.write("ASSET_PATHS\n")
+        return 0
+    verify_prepared_checksums(checksum_path, assets, expected_checksums)
+    assets.insert(0, checksum_path)
+    expected_remote_meta: dict[str, tuple[int, str]] = {}
+    for p in assets:
+        with open(p, "rb") as af:
+            expected_remote_meta[os.path.basename(p)] = (os.path.getsize(p), hashlib.file_digest(af, "sha256").hexdigest())
+
+    total_batches = (len(assets) + BATCH_SIZE - 1) // BATCH_SIZE
+    print(
+        f">> Publishing release {tag} on {repo}: {len(assets)} files across {total_batches} batch(es).",
+        flush=True,
+    )
+
+    verify_fallback_producer_fresh(repo)
+    release_id, already_published = ensure_draft_release(repo, tag, title, notes_file, source_sha)
+    if already_published:
+        verify_remote_assets(repo, tag, release_id, expected_remote_meta, allow_prune=False)
+        verify_published_release(repo, tag, release_id, source_sha)
+        print(f">> Release {tag} (id={release_id}) is already published with 100% matching tag, assets & SHA-256 digests; skipping re-upload.", flush=True)
+    else:
+        for idx in range(total_batches):
+            batch = assets[idx * BATCH_SIZE : (idx + 1) * BATCH_SIZE]
+            print(
+                f">> Uploading batch {idx + 1}/{total_batches} ({len(batch)} files)...",
+                flush=True,
+            )
+            upload_batch(repo, tag, batch, idx + 1, total_batches)
+            if idx + 1 < total_batches:
+                time.sleep(PACE_SECONDS)
+
+        verify_remote_assets(repo, tag, release_id, expected_remote_meta, allow_prune=True)
+        publish_draft_pinned(repo, tag, release_id, source_sha)
+        verify_published_release(repo, tag, release_id, source_sha)
+        print(f">> Successfully published {tag} (id={release_id}, {len(assets)} assets verified)!", flush=True)
+
+    cleaner = os.path.join(os.path.dirname(os.path.abspath(__file__)), "ci-clean.py")
+    if os.path.isfile(cleaner):
+        res = subprocess.run([sys.executable, cleaner, "--post-publish", "--tag", tag], env=os.environ.copy())
+        if res.returncode != 0:
+            print(f"[WARN] Post-publish cleanup exited {res.returncode} (non-fatal)", flush=True)
+
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
+# [/VERIFIED-GOLDEN]

@@ -1,0 +1,16 @@
+#!/bin/sh
+# [VERIFIED-GOLDEN: part2-wt-led-hotplug | 2026-12-05 | DO NOT MODIFY UNLESS TARGETED]
+case "$ACTION" in
+    add|remove) ;;
+    *) exit 0 ;;
+esac
+case "$(cat /tmp/sysinfo/board_name 2>/dev/null)" in
+    wirelesstag,zx7981pd|wirelesstag,zx7981pd-stock|wirelesstag,zx7981pd-ubootmod) ;;
+    *) exit 0 ;;
+esac
+case "$INTERFACE" in
+    mhi_hwip*|wwan*|rmnet*|usb*|eth2)
+        /usr/bin/wt_led_sync.sh &
+        ;;
+esac
+# [/VERIFIED-GOLDEN]

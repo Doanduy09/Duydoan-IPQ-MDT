@@ -1,0 +1,209 @@
+name: "[Utility] Publish Pending Fallback Releases"
+
+on:
+  workflow_dispatch:
+    inputs:
+      artifact_id:
+        description: "Optional specific artifact ID (leave empty to publish ALL unexpired release-fallback-* artifacts)"
+        required: false
+        default: ""
+        type: string
+
+permissions:
+  contents: write
+  actions: write
+
+concurrency:
+  group: duydoan-release-mutation
+  cancel-in-progress: false
+  queue: max
+
+jobs:
+  publish-fallbacks:
+    name: "Publish Pending Fallback Releases"
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - name: Checkout Publisher Script
+        uses: actions/checkout@v5
+        with:
+          sparse-checkout: .github/scripts
+          persist-credentials: false
+
+      - name: Prepare High-Capacity SSD Scratch Space & Multi-Stream Downloader
+        run: |
+          sudo mkdir -p /mnt/fb_work
+          sudo chown "$USER:$USER" /mnt/fb_work
+          command -v aria2c >/dev/null 2>&1 || (sudo apt-get update -qq && sudo apt-get install -y -qq aria2)
+          df -h / /mnt
+
+      - name: Discover & Publish Pending Fallback Artifacts (Direct SAS Stream)
+        env:
+          ART_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ secrets.RELEASE_TOKEN || secrets.GITHUB_TOKEN }}
+          TARGET_ART_ID: ${{ inputs.artifact_id }}
+        run: |
+          set -euo pipefail
+          GH_TOKEN="$ART_TOKEN" gh api --paginate "repos/$GITHUB_REPOSITORY/actions/artifacts?per_page=100" > /tmp/all_artifacts.json
+          if [ -n "$TARGET_ART_ID" ]; then
+            jq -r --arg id "$TARGET_ART_ID" '.artifacts[] | select((.id | tostring) == $id and (.name | startswith("release-fallback-")) and (.expired | not)) | [.id, .name, (.workflow_run.id // 0)] | @tsv' /tmp/all_artifacts.json > /tmp/pending_fb.tsv
+          else
+            jq -r '.artifacts[] | select((.name | startswith("release-fallback-")) and (.expired | not)) | [.id, .name, (.workflow_run.id // 0)] | @tsv' /tmp/all_artifacts.json > /tmp/pending_fb.tsv
+          fi
+
+          if [ ! -s /tmp/pending_fb.tsv ]; then
+            echo "No pending unexpired release-fallback-* artifacts found."
+            exit 0
+          fi
+
+          cat /tmp/pending_fb.tsv
+          FAIL=0
+          while IFS=$'\t' read -r aid aname wfrid; do
+            [ -n "$aid" ] || continue
+            if [ -z "$wfrid" ] || [ "$wfrid" = "0" ]; then
+              echo "::error::Artifact $aname ($aid) missing producing workflow_run.id" >&2
+              FAIL=1
+              continue
+            fi
+            run_meta=$(GH_TOKEN="$ART_TOKEN" gh api "repos/$GITHUB_REPOSITORY/actions/runs/$wfrid" --jq '[.head_repository.full_name // "", .event // "", .head_branch // "", .head_sha // "", .path // "", .status // "", (.run_attempt // 0)] | @tsv' 2>/dev/null || true)
+            IFS=$'\t' read -r run_repo run_event run_branch run_sha run_path run_status latest_attempt <<< "$run_meta"
+            if [ "$run_status" != "completed" ]; then
+              echo "::warning::Skipping fallback artifact $aname ($aid): producing run $wfrid is not completed (status=${run_status:-unknown})" >&2
+              FAIL=1
+              continue
+            fi
+            case "$run_event" in
+              workflow_dispatch|push|schedule) ;;
+              *)
+                echo "::error::Refusing untrusted fallback artifact $aname ($aid) from run $wfrid (event=$run_event)" >&2
+                FAIL=1
+                continue
+                ;;
+            esac
+            run_path_clean="${run_path%%@*}"
+            case "$run_path_clean" in
+              .github/workflows/build-master.yml|.github/workflows/build-master-passwall.yml|.github/workflows/build-filogic-wed-25.12.yml|.github/workflows/build-qualcomm-nss-25.12.yml|.github/workflows/build-rockchip.yml|.github/workflows/build-qualcommbe-wifi7.yml) ;;
+              *)
+                echo "::error::Refusing fallback artifact $aname ($aid) from disallowed workflow path '$run_path'" >&2
+                FAIL=1
+                continue
+                ;;
+            esac
+            if [ "$run_repo" != "$GITHUB_REPOSITORY" ] || [ -z "$run_branch" ] || [ -z "$run_sha" ]; then
+              echo "::error::Refusing incomplete/untrusted fallback artifact $aname ($aid) from run $wfrid (repo=$run_repo branch=$run_branch sha=$run_sha)" >&2
+              FAIL=1
+              continue
+            fi
+            art_prefix=$(printf '%s' "$aname" | sed -n "s/^release-fallback-\([A-Za-z0-9._-][A-Za-z0-9._-]*\)-r${wfrid}-a\([0-9][0-9]*\)$/\1/p")
+            art_attempt=$(printf '%s' "$aname" | sed -n "s/^release-fallback-\([A-Za-z0-9._-][A-Za-z0-9._-]*\)-r${wfrid}-a\([0-9][0-9]*\)$/\2/p")
+            if [ -z "$art_prefix" ] || [ -z "$art_attempt" ] || [ -z "$latest_attempt" ] || [ "$latest_attempt" -lt "$art_attempt" ]; then
+              echo "::error::Artifact name $aname does not match producing run $wfrid prefix/attempt pattern (latest_attempt=${latest_attempt:-0})" >&2
+              FAIL=1
+              continue
+            fi
+            # Verify this artifact matches the newest successful execution of Build [$art_prefix] across attempts 1..latest_attempt
+            newest_job_meta=$(GH_TOKEN="$ART_TOKEN" python3 - "$GITHUB_REPOSITORY" "$wfrid" "$latest_attempt" "$art_prefix" << 'PYCHK'
+          import json, re, subprocess, sys
+          repo, wfrid, max_att, pref = sys.argv[1], sys.argv[2], int(sys.argv[3]), sys.argv[4]
+          best = None
+          for att in range(1, max_att + 1):
+              res = subprocess.run(["gh", "api", "--paginate", f"repos/{repo}/actions/runs/{wfrid}/attempts/{att}/jobs?per_page=100"], capture_output=True, text=True)
+              if res.returncode != 0:
+                  sys.exit(2)
+              dec, idx, s = json.JSONDecoder(), 0, res.stdout.strip()
+              while idx < len(s):
+                  while idx < len(s) and s[idx].isspace():
+                      idx += 1
+                  if idx >= len(s):
+                      break
+                  page, idx = dec.raw_decode(s, idx)
+                  for job in (page.get("jobs", []) if isinstance(page, dict) else []):
+                      m = re.match(r"^Build\s+\[([A-Za-z0-9._-]+)\]", str(job.get("name") or ""))
+                      if m and m.group(1) == pref:
+                          jatt = int(job.get("run_attempt") or att)
+                          conc = str(job.get("conclusion") or "")
+                          if best is None or jatt >= best[0]:
+                              best = (jatt, conc)
+          if best:
+              print(f"{best[0]}\t{best[1]}")
+          PYCHK
+            ) || newest_job_meta=""
+            IFS=$'\t' read -r newest_att newest_conc <<< "$newest_job_meta"
+            if [ "$newest_conc" != "success" ] || [ "$newest_att" != "$art_attempt" ]; then
+              echo "::error::Refusing stale/superseded fallback artifact $aname ($aid): newest Build [$art_prefix] execution is attempt=${newest_att:-none} conclusion=${newest_conc:-none}" >&2
+              FAIL=1
+              continue
+            fi
+            attempt_jids=$(GH_TOKEN="$ART_TOKEN" gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$wfrid/attempts/$art_attempt/jobs?per_page=100" --jq '.jobs[] | select((.name | startswith("Plan [")) or (.name | startswith("Build "))) | .id' 2>/dev/null || true)
+            trusted_shas=""
+            for jid in $attempt_jids; do
+              [ -n "$jid" ] || continue
+              found_sha=$(GH_TOKEN="$ART_TOKEN" gh api "repos/$GITHUB_REPOSITORY/actions/jobs/$jid/logs" 2>/dev/null | sed -n 's/.*TRUSTED_SOURCE_SHA=\([0-9a-f]\{40\}\).*/\1/p' | sort -u || true)
+              [ -n "$found_sha" ] && trusted_shas="${trusted_shas}${found_sha}"$'\n'
+            done
+            uniq_shas=$(printf '%s' "$trusted_shas" | sed '/^$/d' | sort -u)
+            sha_count=$(printf '%s' "$uniq_shas" | sed '/^$/d' | wc -l)
+            trusted_sha=""
+            if [ "$sha_count" -eq 1 ]; then
+              trusted_sha="$uniq_shas"
+            fi
+            if [ -z "$trusted_sha" ]; then
+              echo "::error::Could not extract unique TRUSTED_SOURCE_SHA from attempt $art_attempt jobs of run $wfrid (found_count=$sha_count)" >&2
+              FAIL=1
+              continue
+            fi
+
+            dir="/mnt/fb_work/fb_${aid}"
+            zip="/mnt/fb_work/fb_${aid}.zip"
+            rm -rf "$dir" "$zip" && mkdir -p "$dir"
+
+            dl_ok=0
+            for attempt in 1 2 3; do
+              echo "=== [$(date +%H:%M:%S)] Resolving fresh SAS URL for $aname ($aid) (attempt $attempt/3) ==="
+              sas_url=$(curl -fsS -o /dev/null -w '%{redirect_url}' \
+                -H "Authorization: Bearer $ART_TOKEN" \
+                -H "Accept: application/vnd.github+json" \
+                -H "X-GitHub-Api-Version: 2022-11-28" \
+                "https://api.github.com/repos/$GITHUB_REPOSITORY/actions/artifacts/$aid/zip" || true)
+              if [ -z "$sas_url" ]; then
+                echo "::warning::Failed to obtain redirect SAS URL for artifact $aid (attempt $attempt)" >&2
+                sleep 10
+                continue
+              fi
+              echo "=== [$(date +%H:%M:%S)] Streaming artifact $aid via 8-stream aria2c to /mnt SSD ==="
+              rm -f "$zip" "${zip}.aria2"
+              if aria2c -x 8 -s 8 -k 16M --file-allocation=none --max-tries=1 --timeout=60 --connect-timeout=20 --summary-interval=15 -d /mnt/fb_work -o "fb_${aid}.zip" "$sas_url"; then
+                dl_ok=1
+                break
+              fi
+              echo "::warning::aria2c download attempt $attempt failed for artifact $aid; refreshing SAS URL..." >&2
+              sleep 10
+            done
+            if [ "$dl_ok" -ne 1 ]; then
+              echo "::error::Failed to download artifact $aname ($aid) after 3 attempts" >&2
+              rm -rf "$dir" "$zip"
+              FAIL=1
+              continue
+            fi
+
+            ls -lh "$zip"
+            echo "=== [$(date +%H:%M:%S)] Extracting $aid ==="
+            if ! unzip -q "$zip" -d "$dir"; then
+              echo "::error::Failed to extract fallback artifact $aname ($aid)" >&2
+              rm -rf "$dir" "$zip"
+              FAIL=1
+              continue
+            fi
+            rm -f "$zip"
+
+            echo "=== [$(date +%H:%M:%S)] Publishing $aname via publish-release.py ==="
+            if EXPECTED_RELEASE_SOURCE_SHA="$trusted_sha" EXPECTED_FALLBACK_RUN_ID="$wfrid" EXPECTED_FALLBACK_ATTEMPT="$art_attempt" EXPECTED_FALLBACK_PREFIX="$art_prefix" EXPECTED_FALLBACK_RUN_BRANCH="$run_branch" EXPECTED_FALLBACK_RUN_SHA="$run_sha" python3 "$GITHUB_WORKSPACE/.github/scripts/publish-release.py" --publish-fallback "$dir"; then
+              echo "=== [$(date +%H:%M:%S)] Published $aname ($aid) -> deleting consumed artifact ==="
+              GH_TOKEN="$ART_TOKEN" gh api -X DELETE "repos/$GITHUB_REPOSITORY/actions/artifacts/$aid" || true
+            else
+              echo "::error::Fallback publish failed for $aname ($aid)" >&2
+              FAIL=1
+            fi
+            rm -rf "$dir"
+          done < /tmp/pending_fb.tsv
+          exit "$FAIL"
