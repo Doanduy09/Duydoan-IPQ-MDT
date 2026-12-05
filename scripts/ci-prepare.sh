@@ -374,6 +374,10 @@ if os.path.isfile(app_sh):
     with open(app_sh, "w", encoding="utf-8", newline="\n") as f:
         f.write(s)
 PW2_EOF
+  if [ -d feeds/luci/applications/luci-app-passwall2 ]; then
+    rm -rf feeds/luci/applications/luci-app-passwall2
+    ./scripts/feeds update -i luci
+  fi
   ./scripts/feeds update -i passwall2
 fi
 
