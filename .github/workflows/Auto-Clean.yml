@@ -69,7 +69,7 @@ jobs:
                       if wr_id <= 0:
                           continue
                       aname = str(art.get("name") or "")
-                      grace_h = 24.0 if aname.startswith("release-fallback-") else 48.0
+                      grace_h = 12.0 if aname.startswith("release-fallback-") else 12.0
                       age_h = 0.0
                       if art.get("created_at"):
                           try:
@@ -247,7 +247,7 @@ jobs:
                           age_h = (now_utc - datetime.fromisoformat(release["createdAt"].replace("Z", "+00:00"))).total_seconds() / 3600.0
                       except Exception:
                           age_h = 0.0
-                  if age_h >= 26.0:
+                  if age_h >= 12.0:
                       print(f"Deleting orphan draft release {tag}", flush=True)
                       res = subprocess.run(["gh", "release", "delete", tag, "--repo", repo, "--yes", "--cleanup-tag"])
                       if res.returncode:
@@ -450,7 +450,7 @@ jobs:
               if wr_id <= 0 or wr_id in active_ids:
                   print(f"🛡️ [GIỮ ARTIFACT ĐANG BUILD] {aname} (run {wr_id})")
                   continue
-              grace_h = 24.0 if aname.startswith("release-fallback-") else 48.0
+              grace_h = 12.0 if aname.startswith("release-fallback-") else 12.0
               age_h = 0.0
               if art.get("created_at"):
                   try:

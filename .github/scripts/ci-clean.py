@@ -21,10 +21,9 @@ import sys
 
 ACTIVE_STATUSES = {"in_progress", "queued", "pending", "waiting", "requested"}
 FAILED_GRACE_HOURS = 6.0
-ARTIFACT_GRACE_HOURS = 48.0
-FALLBACK_ARTIFACT_GRACE_HOURS = 24.0
+ARTIFACT_GRACE_HOURS = 12.0
+FALLBACK_ARTIFACT_GRACE_HOURS = 12.0
 GENERATED_TAG_RE = re.compile(r"(.+-)\d{4}\.\d{2}\.\d{2}-\d{4}(?:-r\d+-a\d+)?")
-RUN_IN_TAG_RE = re.compile(r"-r(\d+)-a\d+$")
 
 ACTIVE_CACHE_PREFIXES = sorted(
     [
@@ -155,7 +154,12 @@ def is_run_completed(repo: str, run_id: int, cache: dict[int, bool]) -> bool:
     return done
 
 
-def purge_completed_artifacts(repo: str, active_ids: set[int], run_cache: dict[int, bool]) -> tuple[set[int], bool]:
+def purge_completed_artifacts(
+    repo: str,
+    active_ids: set[int],
+    run_cache: dict[int, bool],
+    fallback_pub_active: bool = False,
+) -> tuple[set[int], bool]:
     try:
         artifacts = gh_paginated(f"repos/{repo}/actions/artifacts?per_page=100", "artifacts")
     except Exception as exc:
@@ -175,6 +179,9 @@ def purge_completed_artifacts(repo: str, active_ids: set[int], run_cache: dict[i
             if wf_run_id > 0:
                 protected_runs.add(wf_run_id)
             continue
+        if fallback_pub_active and aname.startswith("release-fallback-"):
+            protected_runs.add(wf_run_id)
+            continue
         grace_h = FALLBACK_ARTIFACT_GRACE_HOURS if aname.startswith("release-fallback-") else ARTIFACT_GRACE_HOURS
         age_h = age_hours_utc(str(art.get("created_at") or ""), now_utc)
         if age_h is None or age_h < grace_h:
@@ -190,50 +197,6 @@ def purge_completed_artifacts(repo: str, active_ids: set[int], run_cache: dict[i
             protected_runs.add(wf_run_id)
     print(f">> [PRE-CLEAN] Purged {deleted} completed-run artifact(s) (protected {len(protected_runs)} run(s) with retained artifacts).", flush=True)
     return protected_runs, True
-
-
-def purge_orphan_drafts(
-    repo: str,
-    tag_prefixes: list[str],
-    active_ids: set[int],
-    run_cache: dict[int, bool],
-    protected_runs: set[int] | None = None,
-    fallback_pub_active: bool = False,
-) -> None:
-    if not tag_prefixes:
-        return
-    if fallback_pub_active:
-        print(">> [PRE-CLEAN] Skipping draft purge while Publish Pending Fallback Releases is active.", flush=True)
-        return
-    try:
-        releases = gh_json(["release", "list", "--repo", repo, "--limit", "200", "--json", "tagName,isDraft"])
-    except Exception as exc:
-        print(f"[WARN] release list for draft cleanup failed: {exc}", flush=True)
-        return
-
-    protected = protected_runs or set()
-    prefix_patterns = [re.compile(rf"^{re.escape(p)}-\d{{4}}\.\d{{2}}\.\d{{2}}-") for p in tag_prefixes]
-    deleted = 0
-    for rel in releases:
-        if not rel.get("isDraft"):
-            continue
-        tag = rel.get("tagName", "")
-        if not any(pat.match(tag) for pat in prefix_patterns):
-            continue
-        m = RUN_IN_TAG_RE.search(tag)
-        if not m:
-            continue
-        owner_run_id = int(m.group(1))
-        if owner_run_id in active_ids or owner_run_id in protected or not is_run_completed(repo, owner_run_id, run_cache):
-            continue
-        res = subprocess.run(
-            ["gh", "release", "delete", tag, "--repo", repo, "--yes", "--cleanup-tag"],
-            capture_output=True,
-            text=True,
-        )
-        if res.returncode == 0:
-            deleted += 1
-    print(f">> [PRE-CLEAN] Purged {deleted} orphan draft release(s).", flush=True)
 
 
 RETIRED_CACHE_PREFIXES = (
@@ -397,15 +360,10 @@ def main() -> int:
     if args.pre_build:
         cur_run_id = int(os.environ.get("CUR_RUN_ID") or os.environ.get("GITHUB_RUN_ID") or "0")
         wf_name = (os.environ.get("WF_NAME") or os.environ.get("GITHUB_WORKFLOW") or "").strip()
-        matrix_raw = os.environ.get("MATRIX_JSON", "{}")
-        try:
-            prefixes = [str(item["tag_prefix"]) for item in json.loads(matrix_raw).get("include", []) if item.get("tag_prefix")]
-        except Exception:
-            prefixes = []
-        active_ids, active_ok, _ = get_active_run_ids(repo, cur_run_id)
+        active_ids, active_ok, fallback_pub_active = get_active_run_ids(repo, cur_run_id)
         run_cache: dict[int, bool] = {}
         if active_ok:
-            protected_runs, art_ok = purge_completed_artifacts(repo, active_ids, run_cache)
+            protected_runs, art_ok = purge_completed_artifacts(repo, active_ids, run_cache, fallback_pub_active=fallback_pub_active)
             if art_ok:
                 # Draft deletion is coordinated exclusively by Auto-Clean.yml under the shared duydoan-release-mutation lock
                 purge_old_workflow_runs(repo, wf_name, cur_run_id, keep_success=1, protected_run_ids=protected_runs)
