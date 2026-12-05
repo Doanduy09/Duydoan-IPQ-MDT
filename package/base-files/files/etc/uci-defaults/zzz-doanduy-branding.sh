@@ -29,6 +29,7 @@ case "$_cur_ntp_norm" in
     ''|\
     '0.openwrt.pool.ntp.org 1.openwrt.pool.ntp.org 2.openwrt.pool.ntp.org 3.openwrt.pool.ntp.org'|\
     'ntp.tencent.com ntp.aliyun.com ntp.ntsc.ac.cn cn.ntp.org.cn'|\
+    'time.apple.com time.google.com time.windows.com time.cloudflare.com'|\
     'time.apple.com time1.google.com time.cloudflare.com pool.ntp.org')
         uci -q delete system.ntp.server
         uci -q add_list system.ntp.server='time.cloudflare.com'
@@ -74,7 +75,7 @@ if [ "$_first_boot" -eq 1 ]; then
     if [ -d /www/luci-static/argon ]; then
         _cur_theme="$(uci -q get luci.main.mediaurlbase 2>/dev/null)"
         case "$_cur_theme" in
-            ''|/luci-static/bootstrap|/luci-static/bootstrap-light|/luci-static/bootstrap-dark)
+            ''|/luci-static/bootstrap|/luci-static/bootstrap-light|/luci-static/bootstrap-dark|/luci-static/design)
                 uci -q set luci.main.mediaurlbase='/luci-static/argon'
                 ;;
         esac
@@ -93,7 +94,7 @@ if [ "$_first_boot" -eq 1 ]; then
         [ "$_mode" = "ap" ] || continue
         _cur_ssid="$(uci -q get "wireless.${ifc}.ssid" 2>/dev/null)"
         case "$_cur_ssid" in
-            ''|OpenWrt|OpenWrt-2.4G|OpenWrt-5G|OpenWrt-6G|ImmortalWrt|ImmortalWrt-2.4G|ImmortalWrt-5G|ImmortalWrt-6G|ImmortalWrt_2.4G|ImmortalWrt_5G|ImmortalWrt_6G|LibWrt|LibWrt-2.4G|LibWrt-5G|LibWrt-6G) ;;
+            ''|OpenWrt|OpenWrt-2.4G|OpenWrt-5G|OpenWrt-6G|ImmortalWrt|ImmortalWrt-2.4G|ImmortalWrt-5G|ImmortalWrt-6G|ImmortalWrt_2.4G|ImmortalWrt_5G|ImmortalWrt_6G|LibWrt|LibWrt-2.4G|LibWrt-5G|LibWrt-6G|LEDE|LEDE-2.4G|LEDE-5G|LEDE-6G) ;;
             *) continue ;;
         esac
         dev="$(uci -q get "wireless.${ifc}.device" 2>/dev/null)"

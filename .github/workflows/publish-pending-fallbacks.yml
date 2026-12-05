@@ -82,7 +82,7 @@ jobs:
             esac
             run_path_clean="${run_path%%@*}"
             case "$run_path_clean" in
-              .github/workflows/build-master.yml|.github/workflows/build-master-passwall.yml|.github/workflows/build-filogic-wed-25.12.yml|.github/workflows/build-qualcomm-nss-25.12.yml|.github/workflows/build-rockchip.yml) ;;
+              .github/workflows/build-master.yml|.github/workflows/build-master-passwall.yml|.github/workflows/build-filogic-wed-25.12.yml|.github/workflows/build-qualcomm-nss-25.12.yml|.github/workflows/build-rockchip.yml|.github/workflows/build-qualcommbe-wifi7.yml) ;;
               *)
                 echo "::error::Refusing fallback artifact $aname ($aid) from disallowed workflow path '$run_path'" >&2
                 FAIL=1
