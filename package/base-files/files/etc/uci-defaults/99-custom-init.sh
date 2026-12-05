@@ -38,7 +38,7 @@ if [ "$(uci -q get system.@system[0].doanduy_wifi_init 2>/dev/null)" != "1" ]; t
             for ifc in $(uci -q show wireless | sed -n 's/^wireless\.\([^.=]*\)=wifi-iface$/\1/p'); do
                 _cur_ssid="$(uci -q get "wireless.${ifc}.ssid" 2>/dev/null)"
                 case "$_cur_ssid" in
-                    ''|OpenWrt|OpenWrt*|ImmortalWrt|ImmortalWrt*|LibWrt|LibWrt*|DOANDUY|DOANDUY_*) ;;
+                    ''|OpenWrt|OpenWrt*|ImmortalWrt|ImmortalWrt*|LibWrt|LibWrt*|LEDE|LEDE-2.4G|LEDE-5G|LEDE-6G|LEDE_2.4G|LEDE_5G|LEDE_6G|DOANDUY|DOANDUY_*) ;;
                     *) _wifi_preconfigured=1; break ;;
                 esac
             done

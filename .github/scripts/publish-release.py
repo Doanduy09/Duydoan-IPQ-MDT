@@ -14,8 +14,11 @@ import hashlib
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
+import tarfile
+import tempfile
 import time
 
 BATCH_SIZE = 15
@@ -139,7 +142,7 @@ def verify_prepared_checksums(checksum_path: str, assets: list[str], expected: d
             )
 
 
-def verify_rom_release_gate(assets: list[str], has_pw: bool) -> dict[str, str]:
+def verify_rom_release_gate(assets: list[str], has_pw: bool, prepare_only: bool = False) -> dict[str, str]:
     files = {os.path.basename(path): path for path in assets}
     if "profiles.json" not in files:
         raise RuntimeError("[ROM GATE] Missing profiles.json")
@@ -202,6 +205,8 @@ def verify_rom_release_gate(assets: list[str], has_pw: bool) -> dict[str, str]:
         missing = set(required_pkgs) - packages
         if missing:
             raise RuntimeError(f"[ROM GATE] {name} missing: {', '.join(sorted(missing))}")
+        if not ({"ip-tiny", "ip-full"} & packages):
+            raise RuntimeError(f"[ROM GATE] {name} missing installed iproute2 provider (ip-tiny or ip-full required by Multi-WAN)")
         if has_pw:
             missing = {"luci-app-passwall2", "luci-i18n-passwall2-vi", "sing-box"} - packages
             if missing or "xray-core" in packages:
@@ -237,8 +242,46 @@ def verify_rom_release_gate(assets: list[str], has_pw: bool) -> dict[str, str]:
                 factory = next((files[name] for name in image_names if name.endswith("-sdmc_mt3053-factory.ubi")), None)
                 if not factory or not 14 * 1024**2 <= os.path.getsize(factory) <= 33.5 * 1024**2:
                     raise RuntimeError("[ROM GATE] sdmc_mt3053: factory.ubi missing or outside 14–33.5 MiB")
-        if profile_id == "jdcloud_re-cs-02" and {"athena-led", "luci-app-athena-led"} - packages:
-            raise RuntimeError("[ROM GATE] jdcloud_re-cs-02: missing Athena LED packages")
+        dev_pkgs = {p for p in (profile.get("device_packages") or []) if isinstance(p, str) and not p.startswith("-")}
+        effective_pkgs = packages | dev_pkgs
+        if profile_id == "jdcloud_re-cs-02":
+            if {"athena-led", "luci-app-athena-led"} - effective_pkgs:
+                raise RuntimeError("[ROM GATE] jdcloud_re-cs-02: missing Athena LED packages in manifest/device_packages")
+            sysupg = next(
+                (files[image["name"]] for image in images if image["name"].endswith("-jdcloud_re-cs-02-squashfs-sysupgrade.bin")),
+                None,
+            )
+            if not sysupg:
+                raise RuntimeError("[ROM GATE] jdcloud_re-cs-02: missing squashfs-sysupgrade.bin for Athena LED rootfs verification")
+            if shutil.which("unsquashfs"):
+                with tempfile.TemporaryDirectory() as tmpd:
+                    with tarfile.open(sysupg, "r:*") as tf:
+                        root_member = next(
+                            (m for m in tf.getmembers() if m.isfile() and os.path.basename(m.name) == "root"),
+                            None,
+                        )
+                        if root_member is None:
+                            raise RuntimeError("[ROM GATE] jdcloud_re-cs-02: sysupgrade tar missing squashfs root member")
+                        root_img = os.path.join(tmpd, "root.squashfs")
+                        src = tf.extractfile(root_member)
+                        if src is None:
+                            raise RuntimeError("[ROM GATE] jdcloud_re-cs-02: unreadable squashfs root member")
+                        with src, open(root_img, "wb") as dst:
+                            shutil.copyfileobj(src, dst)
+                    sq_out = subprocess.check_output(["unsquashfs", "-ls", root_img], text=True, stderr=subprocess.DEVNULL)
+                    sq_lines = [ln.strip() for ln in sq_out.splitlines()]
+                    has_bin = any(ln.endswith("/usr/sbin/athena-led") or ln == "usr/sbin/athena-led" for ln in sq_lines)
+                    has_menu = any(
+                        ln.endswith("/usr/share/luci/menu.d/luci-app-athena-led.json")
+                        or ln == "usr/share/luci/menu.d/luci-app-athena-led.json"
+                        for ln in sq_lines
+                    )
+                    if not (has_bin and has_menu):
+                        raise RuntimeError(
+                            f"[ROM GATE] jdcloud_re-cs-02: Athena LED files missing in SquashFS rootfs (bin={has_bin}, menu={has_menu})"
+                        )
+            elif prepare_only:
+                raise RuntimeError("[ROM GATE] jdcloud_re-cs-02: unsquashfs unavailable during --prepare to verify Athena LED rootfs")
     print(f">> [ROM GATE PASS] Verified {len(profiles)} profiles and {len(manifests)} manifests.", flush=True)
     return expected_checksums
 
@@ -811,7 +854,7 @@ def main() -> int:
                 record.write("\n")
     # The publishing job also verifies the asset set immediately before touching GitHub.
     assets = collect_assets(fw_dir)
-    expected_checksums = verify_rom_release_gate(assets, has_pw)
+    expected_checksums = verify_rom_release_gate(assets, has_pw, prepare_only=prepare_only)
     checksum_path = os.path.join(fw_dir, "sha256sums")
     if prepare_only or legacy_workflow:
         write_checksums(fw_dir, assets, expected_checksums)
