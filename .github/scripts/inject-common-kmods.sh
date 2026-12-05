@@ -1,7 +1,7 @@
 #!/bin/sh
-# [VERIFIED-GOLDEN: unified-ipq-mtk-kmod-master | 2026-12-05 | SINGLE SOURCE OF TRUTH ACROSS ALL 5 BRANCHES]
-# Unified Master Kmod, Firmware & Userspace Standard for ALL Qualcomm IPQ, MediaTek, Rockchip & x86 Routers
-# Audited across all 5 branches (master, master-passwall, filogic-wed-25.12, qualcomm-nss-25.12, rockchip)
+# [VERIFIED-GOLDEN: unified-ipq-mtk-kmod-master | 2026-12-05 | SINGLE SOURCE OF TRUTH ACROSS ALL 6 BRANCHES]
+# Unified Master Kmod, Firmware & Userspace Standard for ALL Qualcomm IPQ/QualcommBE, MediaTek, Rockchip & x86 Routers
+# Audited across all 6 branches (master, master-passwall, filogic-wed-25.12, qualcomm-nss-25.12, rockchip, qualcommbe-wifi7)
 set -e
 
 CFG="${1:-.config}"
@@ -585,6 +585,28 @@ EOF
 fi
 
 # ==============================================================================
+# [B2] QUALCOMMBE (IPQ95xx / IPQ53xx) WI-FI 7 & PPE HARDWARE KMODS (qualcommbe-wifi7)
+# ==============================================================================
+if grep -q '^CONFIG_TARGET_qualcommbe=y$' "$CFG"; then
+  # On LEDE-derived qualcommbe-wifi7, package/lean/default-settings is Chinese-only and firewall4 is pure nftables
+  sed -i '/^CONFIG_PACKAGE_default-settings=/d; /^CONFIG_PACKAGE_iptables-nft=/d; /^CONFIG_PACKAGE_ip6tables-nft=/d; /^CONFIG_PACKAGE_iptables-mod-ipopt=/d; /^CONFIG_PACKAGE_kmod-ipt-ipopt=/d' "$CFG"
+  cat << 'EOF' >> "$CFG"
+# CONFIG_PACKAGE_default-settings is not set
+# CONFIG_PACKAGE_iptables-nft is not set
+# CONFIG_PACKAGE_ip6tables-nft is not set
+# CONFIG_PACKAGE_iptables-mod-ipopt is not set
+CONFIG_PACKAGE_iwinfo=y
+CONFIG_PACKAGE_kmod-qcom-ppe=y
+CONFIG_PACKAGE_kmod-qrtr-smd=y
+CONFIG_PACKAGE_kmod-usb-dwc3-qcom=y
+CONFIG_PACKAGE_kmod-phy-realtek=y
+CONFIG_PACKAGE_kmod-phy-aquantia=y
+CONFIG_PACKAGE_kmod-sfp=y
+CONFIG_PACKAGE_cpufreq=y
+EOF
+fi
+
+# ==============================================================================
 # [C] MEDIATEK FILOGIC (MT7981 / MT7986 / MT7987 / MT7988) MANDATORY KMODS
 # ==============================================================================
 if grep -q '^CONFIG_TARGET_mediatek_filogic=y$' "$CFG"; then
@@ -640,6 +662,22 @@ if os.path.isfile(mac_uc):
     s2 = re.sub(r"set \$\{si\}\.ssid='[^']*'", lambda _: target_line, s)
     if s2 != s:
         with open(mac_uc, "w", encoding="utf-8") as f:
+            f.write(s2)
+
+mac_sh = "package/kernel/mac80211/files/lib/wifi/mac80211.sh"
+if os.path.isfile(mac_sh):
+    with open(mac_sh, "r", encoding="utf-8") as f:
+        s = f.read()
+    brand_block = (
+        '[ -n "$ssid" ] || case "$band" in '
+        '2g) ssid="DOANDUY_2.4G" ;; '
+        '5g) ssid="DOANDUY_5G" ;; '
+        '6g) ssid="DOANDUY_6G" ;; '
+        '*) ssid="DOANDUY" ;; esac'
+    )
+    s2 = s.replace('[ -n "$ssid" ] || ssid="LEDE"', brand_block).replace('[ -n "$ssid" ] || ssid="OpenWrt"', brand_block)
+    if s2 != s:
+        with open(mac_sh, "w", encoding="utf-8") as f:
             f.write(s2)
 
 mt_uc = "package/mtk/applications/mtwifi-cfg-ucode/files/lib/wifi/mtwifi.uc"
