@@ -12,6 +12,10 @@ CMD=""
 while [ $# -gt 0 ]; do
     case "$1" in
         -p|-d|--port|--device)
+            if [ $# -lt 2 ] || [ -z "$2" ]; then
+                echo "Lỗi: Thiếu đường dẫn cổng sau $1" >&2
+                exit 1
+            fi
             PORT="$2"
             shift 2
             ;;
@@ -98,20 +102,22 @@ send_at_unlocked() {
     esac
 
     if command -v atinout >/dev/null 2>&1; then
-        res=$(printf '\033%s\r\n' "$c" | timeout 3 atinout - "$p" - 2>/dev/null)
+        res=$(printf '%s\r\n' "$c" | timeout 3 atinout - "$p" - 2>/dev/null)
     fi
     if [ -z "$res" ] && command -v sms_tool >/dev/null 2>&1 && [ "${p#/dev/wwan}" = "$p" ]; then
         res=$(timeout 4 sms_tool -d "$p" at "$c" 2>/dev/null)
     fi
     if [ -z "$res" ] && command -v gcom >/dev/null 2>&1; then
-        local gcom_script="/tmp/gcom_cmd_$$.gcom"
+        local gcom_script
+        gcom_script=$(mktemp /tmp/gcom_cmd.XXXXXX 2>/dev/null || echo "/tmp/gcom_cmd_$$.gcom")
         printf 'send "%s\\r"\nwait 1 "OK"\n' "$c" > "$gcom_script"
         res=$(timeout 3 gcom -d "$p" -s "$gcom_script" 2>/dev/null)
         rm -f "$gcom_script" 2>/dev/null
     fi
     if [ -z "$res" ]; then
-        local tmp_in="/tmp/ati_in_$$.tmp"
-        local tmp_out="/tmp/ati_out_$$.tmp"
+        local tmp_in tmp_out
+        tmp_in=$(mktemp /tmp/ati_in.XXXXXX 2>/dev/null || echo "/tmp/ati_in_$$.tmp")
+        tmp_out=$(mktemp /tmp/ati_out.XXXXXX 2>/dev/null || echo "/tmp/ati_out_$$.tmp")
         printf '%s\r\n' "$c" > "$tmp_in"
         timeout 2 cat "$p" > "$tmp_out" 2>/dev/null &
         local cat_pid=$!
@@ -138,7 +144,7 @@ send_at() {
                     ;;
             esac
             if command -v atinout >/dev/null 2>&1; then
-                res=$(printf "\033%s\r\n" "$c" | timeout 3 atinout - "$p" - 2>/dev/null)
+                res=$(printf "%s\r\n" "$c" | timeout 3 atinout - "$p" - 2>/dev/null)
                 [ -n "$res" ] && { printf "%s\n" "$res"; exit 0; }
             fi
             if command -v sms_tool >/dev/null 2>&1 && [ "${p#/dev/wwan}" = "$p" ]; then
@@ -158,7 +164,7 @@ if [ -n "$CMD" ]; then
     exit $?
 fi
 
-DEVICE_MODEL=$(cat /tmp/sysinfo/model 2>/dev/null || cat /proc/cpuinfo | grep -m1 "machine" | cut -d: -f2 | xargs || echo "OpenWrt Router")
+DEVICE_MODEL=$(cat /tmp/sysinfo/model 2>/dev/null || grep -m1 "machine" /proc/cpuinfo 2>/dev/null | cut -d: -f2 | sed 's/^[[:space:]]*//;s/[[:space:]]*$//' || echo "OpenWrt Router")
 
 echo "=============================================================="
 echo "  🛰️  THÔNG TIN MODEM 5G/LTE - $DEVICE_MODEL"

@@ -56,11 +56,6 @@ start_service() {
                             [ -f "$q" ] && echo 0 > "$q" 2>/dev/null
                         done
                         ;;
-                    r1lan_tun)
-                        for q in "${ifpath}"/queues/rx-*/rps_cpus; do
-                            [ -f "$q" ] && echo 2 > "$q" 2>/dev/null
-                        done
-                        ;;
                 esac
             done
             if [ -r /proc/interrupts ]; then
@@ -135,18 +130,17 @@ start_service() {
         fi
     fi
 
-    for iface in eth0 eth1 eth2 eth3 lan0 lan1 lan2 lan3 lan4 lan5 lan6 lan7 lan8 wan wan_sfp \
-                 10g-1 10g-2 10g-sfp 10g-copper sfp0 sfp1 br-lan \
-                 phy0-ap0 phy1-ap0 phy2-ap0 ra0 rai0 rax0 \
-                 wwan0 mhi_hwip0 rmnet_mhi0 rmnet_mhi0.1; do
-        [ -d "/sys/class/net/$iface" ] && ip link set "$iface" txqueuelen 2048 2>/dev/null
-    done
-    if [ -f /etc/hotplug.d/iface/98-doanduy-wwan-rps ]; then
-        for wifc in $(uci -q show network 2>/dev/null | sed -n "s/^network\.\([^.=]*\)\.proto='duydoan5g'$/\1/p"); do
-            if ifstatus "$wifc" 2>/dev/null | grep -q '"up": true'; then
-                ACTION=ifup INTERFACE="$wifc" sh /etc/hotplug.d/iface/98-doanduy-wwan-rps >/dev/null 2>&1 || true
-            fi
-        done
+    if [ ! -x /usr/bin/device_opt.sh ]; then
+        local _tx_ram_kb
+        _tx_ram_kb=$(awk '/MemTotal/ {print $2}' /proc/meminfo 2>/dev/null || echo 524288)
+        if [ "${_tx_ram_kb:-0}" -gt 280000 ]; then
+            for iface in eth0 eth1 eth2 eth3 lan0 lan1 lan2 lan3 lan4 lan5 lan6 lan7 lan8 wan wan_sfp \
+                         10g-1 10g-2 10g-sfp 10g-copper sfp0 sfp1 \
+                         phy0-ap0 phy1-ap0 phy2-ap0 ra0 rai0 rax0 \
+                         wwan0 mhi_hwip0 rmnet_mhi0 rmnet_mhi0.1; do
+                [ -d "/sys/class/net/$iface" ] && ip link set "$iface" txqueuelen 2048 2>/dev/null
+            done
+        fi
     fi
 }
 # [/VERIFIED-GOLDEN]
