@@ -7,17 +7,19 @@ echo "=========================================================="
 echo ">> [1/4] Embedding DoanDuy Modem Suite & atinout..."
 echo "=========================================================="
 # 1. Embed DoanDuy Modem, Auto-Mesh & SmartHome Suite directly into package/
-modem_sha="${DOANDUY_MODEM_REVISION:-038abaa02b07692c78fd8f91ff5c51366f00eeaa}"
+modem_sha="${DOANDUY_MODEM_REVISION:-9c00a47d94234a9ef74d5ff6c6a01762c1b7a5f4}"
 if [[ ! "$modem_sha" =~ ^[0-9a-f]{40}$ ]]; then
     echo "::error::DoanDuy modem revision must be a full lowercase Git SHA" >&2
     exit 1
 fi
-rm -rf package/luci-app-doanduy-modem /tmp/doanduy-modem
-git init -q /tmp/doanduy-modem
-git -C /tmp/doanduy-modem fetch -q --depth 1 https://github.com/Doanduy09/luci-app-doanduy-modem.git "$modem_sha"
-git -C /tmp/doanduy-modem checkout -q --detach FETCH_HEAD
+modem_tmp="$(mktemp -d)"
+trap 'rm -rf "$modem_tmp"' EXIT
+rm -rf package/luci-app-doanduy-modem
+git init -q "$modem_tmp"
+git -C "$modem_tmp" fetch -q --depth 1 https://github.com/Doanduy09/luci-app-doanduy-modem.git "$modem_sha"
+git -C "$modem_tmp" checkout -q --detach FETCH_HEAD
 echo ">> DoanDuy modem source: $modem_sha"
-cp -r /tmp/doanduy-modem/luci-app-doanduy-modem package/
+cp -r "$modem_tmp/luci-app-doanduy-modem" package/
 modem_makefile=package/luci-app-doanduy-modem/Makefile
 modem_version=$(sed -n 's/^PKG_VERSION[[:space:]]*:=[[:space:]]*//p' "$modem_makefile")
 modem_release=$(sed -n 's/^PKG_RELEASE[[:space:]]*:=[[:space:]]*//p' "$modem_makefile")
@@ -31,7 +33,7 @@ if [[ -n "${GITHUB_ENV:-}" ]]; then
         printf 'EXPECTED_MODEM_VERSION=%s-r%s\n' "$modem_version" "$modem_release"
     } >> "$GITHUB_ENV"
 fi
-rm -rf /tmp/doanduy-modem
+rm -rf "$modem_tmp"
 
 # 2. Ensure atinout exists in package/utils/atinout across all branches (master & 25.12)
 if [ ! -f package/utils/atinout/Makefile ]; then
@@ -256,7 +258,7 @@ for feeds_file in feeds.conf feeds.conf.default; do
     sed -i -E '/^[[:space:]]*src-[^[:space:]]+[[:space:]]+(qmodem[[:space:]]|[^[:space:]]+[[:space:]]+[^[:space:]]*\/QModem([.;/[:space:]]|$))/Id' "$feeds_file"
   fi
 done
-./scripts/feeds update -a || ./scripts/feeds update -f -a || true
+./scripts/feeds update -a || ./scripts/feeds update -f -a
 ACTIVE_FEEDS_CONF="feeds.conf.default"
 [ -f feeds.conf ] && ACTIVE_FEEDS_CONF="feeds.conf"
 while read -r ftype fname _rest; do
@@ -422,7 +424,9 @@ for xd in files/etc/init.d files/etc/uci-defaults files/usr/bin files/etc/hotplu
 done
 for d in files/etc files/usr package/base-files/files/etc/uci-defaults package/base-files/files/usr/bin \
          package/luci-app-doanduy-modem/root target/linux/mediatek/filogic/base-files/lib/upgrade \
-         target/linux/ipq40xx/base-files/lib/upgrade target/linux/rockchip/armv8/base-files/etc/init.d \
+         target/linux/mediatek/filogic/base-files/etc target/linux/ipq40xx/base-files/lib/upgrade \
+         target/linux/ramips/mt7621/base-files/lib/upgrade target/linux/qualcommax/base-files \
+         target/linux/rockchip/armv8/base-files/etc/init.d target/linux/rockchip/armv8/base-files/etc/hotplug.d \
          target/linux/qualcommbe/ipq95xx/base-files/lib/upgrade target/linux/qualcommbe/ipq53xx/base-files/lib/upgrade; do
   [ -d "$d" ] || continue
   while IFS= read -r sf; do

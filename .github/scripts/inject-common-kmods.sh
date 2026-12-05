@@ -108,6 +108,7 @@ CONFIG_PACKAGE_coreutils-nohup=y
 CONFIG_PACKAGE_coreutils-sort=y
 CONFIG_PACKAGE_coreutils-stat=y
 CONFIG_PACKAGE_flock=y
+CONFIG_PACKAGE_conntrack=y
 CONFIG_PACKAGE_curl=y
 CONFIG_PACKAGE_wget-ssl=y
 CONFIG_PACKAGE_jq=y
@@ -229,6 +230,7 @@ CONFIG_PACKAGE_coreutils-nohup=y
 CONFIG_PACKAGE_coreutils-sort=y
 CONFIG_PACKAGE_coreutils-stat=y
 CONFIG_PACKAGE_flock=y
+CONFIG_PACKAGE_conntrack=y
 CONFIG_PACKAGE_curl=y
 CONFIG_PACKAGE_wget-ssl=y
 CONFIG_PACKAGE_jq=y
@@ -478,6 +480,7 @@ CONFIG_PACKAGE_coreutils-nohup=y
 CONFIG_PACKAGE_coreutils-sort=y
 CONFIG_PACKAGE_coreutils-stat=y
 CONFIG_PACKAGE_flock=y
+CONFIG_PACKAGE_conntrack=y
 CONFIG_PACKAGE_curl=y
 CONFIG_PACKAGE_wget-ssl=y
 CONFIG_PACKAGE_jq=y
@@ -513,6 +516,11 @@ CONFIG_PACKAGE_nano=y
 CONFIG_VERSIONOPT=y
 CONFIG_VERSION_DIST="Doanduy"
 EOF
+fi
+
+# Ensure iproute2 (`ip rule` / `ip route table`) is present for Multi-WAN on all targets (avoid duplicating ip-full on PassWall builds)
+if ! grep -qE '^CONFIG_PACKAGE_(ip-full|luci-app-passwall2?)=[ym]$' "$CFG"; then
+  echo "CONFIG_PACKAGE_ip-tiny=y" >> "$CFG"
 fi
 
 # PassWall extra legacy iptables TProxy kmod if available
@@ -588,13 +596,21 @@ fi
 # [B2] QUALCOMMBE (IPQ95xx / IPQ53xx) WI-FI 7 & PPE HARDWARE KMODS (qualcommbe-wifi7)
 # ==============================================================================
 if grep -q '^CONFIG_TARGET_qualcommbe=y$' "$CFG"; then
-  # On LEDE-derived qualcommbe-wifi7, package/lean/default-settings is Chinese-only and firewall4 is pure nftables
-  sed -i '/^CONFIG_PACKAGE_default-settings=/d; /^CONFIG_PACKAGE_iptables-nft=/d; /^CONFIG_PACKAGE_ip6tables-nft=/d; /^CONFIG_PACKAGE_iptables-mod-ipopt=/d; /^CONFIG_PACKAGE_kmod-ipt-ipopt=/d' "$CFG"
+  # On LEDE-derived qualcommbe-wifi7, package/lean/default-settings is Chinese-only, firewall4 is pure nftables,
+  # and IPQ53xx 0:HLOS physical eMMC partition is 7 MiB (7168k): disable DWARF/BTF/BPF_EVENTS kernel bloat.
+  sed -i '/^CONFIG_PACKAGE_default-settings=/d; /^CONFIG_PACKAGE_iptables-nft=/d; /^CONFIG_PACKAGE_ip6tables-nft=/d; /^CONFIG_PACKAGE_iptables-mod-ipopt=/d; /^CONFIG_PACKAGE_kmod-ipt-ipopt=/d; /^CONFIG_KERNEL_DEBUG_INFO/d; /^CONFIG_KERNEL_BPF_EVENTS=/d; /^CONFIG_KERNEL_KPROBES=/d; /^CONFIG_KERNEL_BPF_STREAM_PARSER=/d; /^CONFIG_COLLECT_KERNEL_DEBUG=/d' "$CFG"
   cat << 'EOF' >> "$CFG"
 # CONFIG_PACKAGE_default-settings is not set
 # CONFIG_PACKAGE_iptables-nft is not set
 # CONFIG_PACKAGE_ip6tables-nft is not set
 # CONFIG_PACKAGE_iptables-mod-ipopt is not set
+# CONFIG_COLLECT_KERNEL_DEBUG is not set
+# CONFIG_KERNEL_DEBUG_INFO is not set
+# CONFIG_KERNEL_DEBUG_INFO_BTF is not set
+# CONFIG_KERNEL_DEBUG_INFO_BTF_MODULES is not set
+# CONFIG_KERNEL_BPF_EVENTS is not set
+# CONFIG_KERNEL_KPROBES is not set
+# CONFIG_KERNEL_BPF_STREAM_PARSER is not set
 CONFIG_PACKAGE_iwinfo=y
 CONFIG_PACKAGE_kmod-qcom-ppe=y
 CONFIG_PACKAGE_kmod-qrtr-smd=y
