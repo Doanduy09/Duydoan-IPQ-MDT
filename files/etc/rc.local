@@ -1,9 +1,13 @@
 # Put your custom commands here that should be executed once
 # the system init finished. By default this file does nothing.
-# [VERIFIED-GOLDEN: part2-rc-local-pcie-rescan | 2026-11-26 | DO NOT MODIFY UNLESS TARGETED]
+# [VERIFIED-GOLDEN: part2-rc-local-pcie-rescan | 2026-12-05 | DO NOT MODIFY UNLESS TARGETED]
 
-# Rescan PCIe bus on every boot so M.2 5G modems (FM350-GL/RM520N) enumerate reliably after cold reboot
-[ -f /sys/bus/pci/rescan ] && echo 1 > /sys/bus/pci/rescan 2>/dev/null || true
+# Rescan PCIe bus only on MediaTek/Qualcomm ARM64 M.2 modem boards when no MHI/WWAN device enumerated yet
+if [ "$(uname -m 2>/dev/null)" = "aarch64" ] && ! grep -qi rockchip /proc/device-tree/compatible /sys/firmware/devicetree/base/compatible 2>/dev/null; then
+    if [ ! -e /dev/wwan0at0 ] && [ ! -e /dev/mhi_DUN ] && [ -f /sys/bus/pci/rescan ]; then
+        echo 1 > /sys/bus/pci/rescan 2>/dev/null || true
+    fi
+fi
 
 # Disable PCIe runtime PM only for wireless/WWAN PCIe controllers (class 0x0d*, 0x0280*)
 for pdev in /sys/bus/pci/devices/*; do
@@ -13,6 +17,5 @@ for pdev in /sys/bus/pci/devices/*; do
     esac
 done
 
-[ -x /etc/init.d/sysfixtime ] && /etc/init.d/sysfixtime boot >/dev/null 2>&1 &
 exit 0
 # [/VERIFIED-GOLDEN]

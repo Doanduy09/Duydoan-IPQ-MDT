@@ -565,7 +565,7 @@
 			port@0 {
 				reg = <0>;
 				label = "lan2";
-				hy-handle = <&phy0>;
+				phy-handle = <&phy0>;
 			};
 
 			port@1 {

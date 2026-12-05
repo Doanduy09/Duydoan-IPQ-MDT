@@ -25,7 +25,7 @@ set_interface_core() {
 
 	local irq=$(get_device_irq "$device")
 
-	echo "${core_mask}" > /proc/irq/${irq}/smp_affinity
+	[ -n "${irq}" ] && [ -w "/proc/irq/${irq}/smp_affinity" ] && echo "${core_mask}" > "/proc/irq/${irq}/smp_affinity"
 }
 
 case "$(board_name)" in
@@ -39,7 +39,8 @@ firefly,rk3568-roc-pc|\
 friendlyarm,nanopi-r3s|\
 friendlyarm,nanopi-r5c|\
 graperain,g3568-v2|\
-linkease,easepi-r1|\
+hinlink,h28k|\
+hinlink,h66k|\
 lunzn,fastrhino-r66s|\
 mmbox,anas3035|\
 nlnet,xiguapi-v3|\
@@ -65,6 +66,7 @@ friendlyarm,nanopi-r2c-plus|\
 friendlyarm,nanopi-r2s|\
 friendlyarm,nanopi-r2s-plus|\
 radxa,rockpi-e|\
+radxa,rock-pi-e-v3|\
 xunlong,orangepi-r1-plus|\
 xunlong,orangepi-r1-plus-lts)
 	set_interface_core 2 "eth0"
@@ -86,13 +88,17 @@ friendlyarm,nanopi-r5s)
 	set_interface_core 4 "eth1"
 	set_interface_core 8 "eth2"
 	;;
-friendlyarm,nanopi-r6s|\
-radxa,rock-5a|\
-radxa,rock-5c)
+friendlyarm,nanopi-r6s)
 	set_interface_core 10 "eth0"
 	set_interface_core 20 "eth1"
 	set_interface_core 40 "eth2"
 	;;
+radxa,rock-5a|\
+radxa,rock-5c)
+	set_interface_core 10 "eth0"
+	;;
+hinlink,h68k|\
+linkease,easepi-r1|\
 lunzn,fastrhino-r68s)
 	set_interface_core 1 "eth0"
 	set_interface_core 2 "eth1"

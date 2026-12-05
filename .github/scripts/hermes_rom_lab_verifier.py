@@ -13,13 +13,17 @@ Performs 4 Real Hardware/Emulation QA Gates in RAM (/dev/shm) without disk thras
 """
 
 import argparse
+import bz2
 import fcntl
+import gzip
 import hashlib
 import html
 import json
+import lzma
 import os
 import re
 import shutil
+import struct
 import subprocess
 import sys
 import tarfile
@@ -74,15 +78,59 @@ def parse_sha256sums(path: str) -> dict:
     return out
 
 
-def find_matching_releases(repo: str, run_started_iso: str, branch: str, passed_jobs: list, explicit_tags: list, latest_per_platform: bool, run_id: str = ""):
+def _decode_gh_json_stream(raw_txt: str) -> list:
+    items = []
+    dec = json.JSONDecoder()
+    idx = 0
+    s = (raw_txt or "").strip()
+    while idx < len(s):
+        while idx < len(s) and s[idx].isspace():
+            idx += 1
+        if idx >= len(s):
+            break
+        obj, idx = dec.raw_decode(s, idx)
+        items.append(obj)
+    return items
+
+
+def fetch_run_job_attempts(repo: str, run_id: str, max_attempt: int) -> dict[str, int]:
+    """Return {tag_prefix: producing_run_attempt} using attempt-specific jobs endpoints through max_attempt."""
+    latest_exec: dict[str, tuple[int, str]] = {}
+    for att in range(1, max_attempt + 1):
+        res = run_cmd(
+            ["gh", "api", f"repos/{repo}/actions/runs/{run_id}/attempts/{att}/jobs?per_page=100", "--paginate"],
+            timeout=60,
+            retries=4,
+        )
+        if res.returncode != 0:
+            raise RuntimeError(f"gh api run jobs failed for run {run_id} attempt {att}: {res.stderr}")
+        for page in _decode_gh_json_stream(res.stdout):
+            jobs = page.get("jobs", []) if isinstance(page, dict) else []
+            for job in jobs:
+                name = str(job.get("name") or "")
+                m = re.match(r"^Build\s+\[([A-Za-z0-9._-]+)\]", name)
+                if not m:
+                    continue
+                job_att = int(job.get("run_attempt") or att)
+                conc = str(job.get("conclusion") or "")
+                prev = latest_exec.get(m.group(1))
+                if prev is None or job_att >= prev[0]:
+                    latest_exec[m.group(1)] = (job_att, conc)
+    return {pref: att for pref, (att, conc) in latest_exec.items() if conc == "success"}
+
+
+def find_matching_releases(repo: str, run_started_iso: str, branch: str, passed_jobs: list, explicit_tags: list, latest_per_platform: bool, run_id: str = "", run_attempt: str = ""):
     res = run_cmd(
-        ["gh", "api", f"repos/{repo}/releases?per_page=30"],
-        timeout=45,
+        ["gh", "api", f"repos/{repo}/releases?per_page=100", "--paginate"],
+        timeout=60,
         retries=4,
     )
     if res.returncode != 0:
         raise RuntimeError(f"gh api releases failed: {res.stderr}")
-    raw_rels = json.loads(res.stdout or "[]")
+    raw_rels = []
+    for obj in _decode_gh_json_stream(res.stdout):
+        if isinstance(obj, list):
+            raw_rels.extend(obj)
     releases = [
         {
             "tagName": r.get("tag_name", ""),
@@ -94,15 +142,31 @@ def find_matching_releases(repo: str, run_started_iso: str, branch: str, passed_
         if not r.get("draft")
     ]
 
+    if run_id:
+        if not run_attempt or not str(run_attempt).isdigit() or int(run_attempt) < 1:
+            raise RuntimeError("Run-scoped verification (--run-id) requires positive integer --run-attempt")
+        max_att = int(run_attempt)
+        job_attempts = fetch_run_job_attempts(repo, str(run_id), max_att)
+        if not job_attempts:
+            return []
+        run_tag_re = re.compile(rf"^(.+)-\d{{4}}\.\d{{2}}\.\d{{2}}-\d{{4}}-r{re.escape(str(run_id))}-a(\d+)$")
+        scoped = []
+        for r in releases:
+            tname = r.get("tagName", "")
+            m = run_tag_re.fullmatch(tname)
+            if not m:
+                continue
+            var_pref, tag_att = m.group(1), int(m.group(2))
+            if var_pref in job_attempts and tag_att == job_attempts[var_pref]:
+                scoped.append(tname)
+        if explicit_tags:
+            wanted = set(explicit_tags)
+            return [t for t in scoped if t in wanted]
+        return scoped
+
     if explicit_tags:
         wanted = set(explicit_tags)
         return [r["tagName"] for r in releases if r.get("tagName") in wanted]
-
-    if run_id:
-        run_pat = re.compile(rf"-r{re.escape(str(run_id))}(?:-a\d+)?$")
-        by_run = [r["tagName"] for r in releases if run_pat.search(r.get("tagName", ""))]
-        if by_run:
-            return by_run
 
     if latest_per_platform:
         seen_prefix = set()
@@ -143,13 +207,365 @@ def find_matching_releases(repo: str, run_started_iso: str, branch: str, passed_
     for r in releases:
         tag = r.get("tagName", "")
         t_low = tag.lower()
-        if ("24.10" in t_low and "24" in b_low) or ("master-passwall" in t_low and b_low == "master-passwall") or (
-            "duydoan-master-" in t_low and "passwall" not in t_low and b_low == "master"
+        if ("rockchip" in t_low and b_low == "rockchip") or (
+            "master-passwall" in t_low and "rockchip" not in t_low and b_low == "master-passwall"
+        ) or (
+            "duydoan-master-" in t_low and "passwall" not in t_low and "rockchip" not in t_low and b_low == "master"
         ) or ("6.12" in t_low and ("25.12" in b_low or any("6.12" in j.lower() for j in passed_jobs))):
             matched.append(tag)
             if len(matched) >= max(1, len(passed_jobs)):
                 break
     return matched
+
+
+def is_valid_raw_kernel_header(khdr: bytes) -> bool:
+    """Validate executable raw kernel headers (excludes bare FDT/DTB and unverified uImage magic)."""
+    return bool(
+        (len(khdr) >= 0x40 and khdr[0x38:0x3C] == b"ARM\x64")
+        or (len(khdr) >= 0x28 and khdr[0x24:0x28] == b"\x18\x28\x6f\x01")
+        or (len(khdr) >= 0x206 and khdr[0x202:0x206] == b"HdrS")
+        or khdr[:4] == b"\x7fELF"
+    )
+
+
+def _validate_mips_lzma_loader(raw: bytes) -> bool:
+    """Validate OpenWrt MT7621/MIPS raw lzma-loader payload and decompress its embedded LZMA kernel to EOF."""
+    if len(raw) < 512 * 1024 or b"OpenWrt kernel loader for MIPS" not in raw[:32768]:
+        return False
+    scan_limit = min(len(raw) - 16, 32768)
+    for off in range(0, scan_limit, 4):
+        prop = raw[off]
+        if prop >= 225:
+            continue
+        dict_sz = struct.unpack_from("<I", raw, off + 1)[0]
+        if dict_sz < 0x10000 or dict_sz > 0x4000000 or (dict_sz & (dict_sz - 1)) != 0:
+            continue
+        try:
+            decomp = lzma.LZMADecompressor(format=lzma.FORMAT_ALONE)
+            dec = decomp.decompress(raw[off:])
+            if not decomp.eof:
+                continue
+        except Exception:
+            continue
+        if len(dec) >= 1024 * 1024 and (is_valid_raw_kernel_header(dec[:1024]) or b"Linux version " in dec):
+            return True
+    return False
+
+
+def validate_legacy_uimage(data: bytes) -> bool:
+    """Verify legacy U-Boot uImage header CRC, declared length, payload CRC, strict decompression, and kernel payload."""
+    if len(data) < 64 or data[:4] != b"\x27\x05\x19\x56":
+        return False
+    _magic, hcrc, _time, size, _load, _ep, dcrc, _os, ih_arch, ih_type, ih_comp = struct.unpack_from(">IIIIIIIBBBB", data, 0)
+    if ih_type != 2 or size <= 0 or 64 + size > len(data):
+        return False
+    hdr_zeroed = data[:4] + b"\x00\x00\x00\x00" + data[8:64]
+    if (zlib.crc32(hdr_zeroed) & 0xFFFFFFFF) != hcrc:
+        return False
+    payload = data[64 : 64 + size]
+    if (zlib.crc32(payload) & 0xFFFFFFFF) != dcrc:
+        return False
+    try:
+        if ih_comp == 0:
+            raw = payload
+        elif ih_comp == 1:
+            if payload[:2] != b"\x1f\x8b":
+                return False
+            raw = gzip.decompress(payload)
+        elif ih_comp == 2:
+            if payload[:3] != b"BZh":
+                return False
+            raw = bz2.decompress(payload)
+        elif ih_comp == 3:
+            raw = lzma.decompress(payload, format=lzma.FORMAT_ALONE)
+        else:
+            return False
+    except Exception:
+        return False
+    if len(raw) >= 512 * 1024 and is_valid_raw_kernel_header(raw[:1024]):
+        return True
+    if ih_arch == 5:  # IH_ARCH_MIPS
+        if ih_comp == 0:
+            return _validate_mips_lzma_loader(raw)
+        return len(raw) >= 1024 * 1024 and b"Linux version " in raw
+    return False
+
+
+def _parse_fdt_tree(blob: bytes) -> tuple[dict, int] | None:
+    """Minimal exact U-Boot/libfdt binary parser returning (root_node_dict, totalsize). Preserves all raw property bytes verbatim."""
+    if len(blob) < 40 or blob[:4] != b"\xd0\x0d\xfe\xed":
+        return None
+    magic, totalsize, off_dt_struct, off_dt_strings, _off_rsv, _ver, _lcv, _cpu, size_strings, size_struct = struct.unpack_from(">10I", blob, 0)
+    if magic != 0xD00DFEED or totalsize < 40 or totalsize > len(blob):
+        return None
+    if off_dt_struct + size_struct > totalsize or off_dt_strings + size_strings > totalsize:
+        return None
+
+    def read_cstr(buf: bytes, pos: int, limit: int) -> tuple[str, int] | None:
+        end = buf.find(b"\x00", pos, limit)
+        if end < 0:
+            return None
+        return buf[pos:end].decode("utf-8", errors="surrogateescape"), end + 1
+
+    struct_end = off_dt_struct + size_struct
+    strings_end = off_dt_strings + size_strings
+    pos = off_dt_struct
+    stack: list[dict] = []
+    root: dict | None = None
+    saw_end = False
+
+    while pos + 4 <= struct_end:
+        token = struct.unpack_from(">I", blob, pos)[0]
+        pos += 4
+        if token == 1:  # FDT_BEGIN_NODE
+            res = read_cstr(blob, pos, struct_end)
+            if res is None:
+                return None
+            name, pos = res
+            pos = (pos + 3) & ~3
+            node = {"props": {}, "children": {}}
+            if stack:
+                if name in stack[-1]["children"]:
+                    return None
+                stack[-1]["children"][name] = node
+            else:
+                if root is not None or name != "":
+                    return None
+                root = node
+            stack.append(node)
+        elif token == 2:  # FDT_END_NODE
+            if not stack:
+                return None
+            stack.pop()
+        elif token == 3:  # FDT_PROP
+            if not stack or stack[-1]["children"] or pos + 8 > struct_end:
+                return None
+            plen, nameoff = struct.unpack_from(">II", blob, pos)
+            pos += 8
+            if pos + plen > struct_end:
+                return None
+            pdata = blob[pos : pos + plen]
+            pos = (pos + plen + 3) & ~3
+            nres = read_cstr(blob, off_dt_strings + nameoff, strings_end)
+            if nres is None or nres[0] in stack[-1]["props"]:
+                return None
+            stack[-1]["props"][nres[0]] = pdata
+        elif token == 4:  # FDT_NOP
+            continue
+        elif token == 9:  # FDT_END
+            if stack or pos != struct_end:
+                return None
+            saw_end = True
+            break
+        else:
+            return None
+
+    if not saw_end or root is None or stack:
+        return None
+    return root, totalsize
+
+
+def _fdt_raw_str(props: dict, key: str) -> str | None:
+    """Decode an exact NUL-terminated FDT string property WITHOUT trimming whitespace."""
+    raw = props.get(key)
+    if not raw or not raw.endswith(b"\x00"):
+        return None
+    val = raw[:-1]
+    if b"\x00" in val:
+        return None
+    try:
+        return val.decode("ascii")
+    except UnicodeDecodeError:
+        return None
+
+
+def extract_and_validate_fit_kernel(fit_path: str, dumpimage_out: str, work: str, out_kernel_path: str | None = None) -> bool:
+    """Parse raw FIT FDT directly (verbatim U-Boot semantics), verify exact hashes & declared compression, and validate kernel payload."""
+    with open(fit_path, "rb") as ff:
+        fit_bytes = ff.read()
+    parsed = _parse_fdt_tree(fit_bytes)
+    if parsed is None:
+        return False
+    root, totalsize = parsed
+
+    configs_node = root["children"].get("configurations")
+    images_node = root["children"].get("images")
+    if not configs_node or not images_node:
+        return False
+
+    default_cfg = _fdt_raw_str(configs_node["props"], "default")
+    if not default_cfg:
+        return False
+    cfg_node = configs_node["children"].get(default_cfg)
+    if not cfg_node:
+        return False
+
+    kname = _fdt_raw_str(cfg_node["props"], "kernel")
+    if not kname:
+        return False
+    knode = images_node["children"].get(kname)
+    if not knode:
+        return False
+
+    kprops = knode["props"]
+    if _fdt_raw_str(kprops, "type") != "kernel":
+        return False
+    comp = _fdt_raw_str(kprops, "compression") if "compression" in kprops else "none"
+    if comp is None:
+        return False
+    arch = _fdt_raw_str(kprops, "arch") or ""
+
+    # Validate width of every present external descriptor before applying U-Boot precedence (data-position -> data-offset -> data)
+    for dkey in ("data-position", "data-offset", "data-size"):
+        if dkey in kprops and len(kprops[dkey]) != 4:
+            return False
+    if "data-position" in kprops:
+        if "data-size" not in kprops:
+            return False
+        dpos = struct.unpack_from(">I", kprops["data-position"], 0)[0]
+        dsize = struct.unpack_from(">I", kprops["data-size"], 0)[0]
+        if dpos < totalsize or dsize <= 0 or dpos + dsize > len(fit_bytes):
+            return False
+        stored_bytes = fit_bytes[dpos : dpos + dsize]
+    elif "data-offset" in kprops:
+        if "data-size" not in kprops:
+            return False
+        doff = struct.unpack_from(">I", kprops["data-offset"], 0)[0]
+        dsize = struct.unpack_from(">I", kprops["data-size"], 0)[0]
+        dpos = ((totalsize + 3) & ~3) + doff
+        if dsize <= 0 or dpos + dsize > len(fit_bytes):
+            return False
+        stored_bytes = fit_bytes[dpos : dpos + dsize]
+    elif "data" in kprops:
+        if "data-size" in kprops:
+            return False
+        stored_bytes = kprops["data"]
+    else:
+        return False
+
+    # Verify EVERY child hash* subnode verbatim against U-Boot's exact case-sensitive allowlist
+    for cname, cnode in knode["children"].items():
+        if not cname.startswith("hash"):
+            continue
+        algo = _fdt_raw_str(cnode["props"], "algo")
+        expected_val = cnode["props"].get("value")
+        if algo is None or not expected_val:
+            return False
+        if algo == "crc32":
+            actual_val = struct.pack(">I", zlib.crc32(stored_bytes) & 0xFFFFFFFF)
+        elif algo in ("md5", "sha1", "sha256", "sha384", "sha512"):
+            actual_val = hashlib.new(algo, stored_bytes).digest()
+        else:
+            return False
+        if actual_val != expected_val:
+            return False
+
+    try:
+        if comp == "lzma":
+            raw = lzma.decompress(stored_bytes, format=lzma.FORMAT_ALONE)
+        elif comp == "gzip":
+            if stored_bytes[:2] != b"\x1f\x8b":
+                return False
+            raw = gzip.decompress(stored_bytes)
+        elif comp == "bzip2":
+            if stored_bytes[:3] != b"BZh":
+                return False
+            raw = bz2.decompress(stored_bytes)
+        elif comp == "none":
+            raw = stored_bytes
+        else:
+            return False
+    except Exception:
+        return False
+
+    ok = (len(raw) >= 512 * 1024 and is_valid_raw_kernel_header(raw[:1024])) or (
+        arch in ("mips", "mips64") and len(raw) >= 1024 * 1024 and b"Linux version " in raw
+    )
+    if ok and out_kernel_path:
+        with open(out_kernel_path, "wb") as kf:
+            kf.write(raw)
+    return ok
+
+
+def validate_kernel_file(kpath: str, work: str) -> bool:
+    """Validate a raw kernel binary, legacy uImage (with CRCs), OR FIT image boot-config kernel payload."""
+    if not os.path.isfile(kpath) or os.path.getsize(kpath) < 512 * 1024:
+        return False
+    with open(kpath, "rb") as kf:
+        khdr = kf.read(1024)
+    if khdr[:4] == b"\x27\x05\x19\x56":
+        with open(kpath, "rb") as kf:
+            return validate_legacy_uimage(kf.read())
+    if khdr[:4] == b"\xd0\x0d\xfe\xed":
+        di = run_cmd(["dumpimage", "-l", kpath], timeout=30)
+        if di.returncode != 0:
+            return False
+        return extract_and_validate_fit_kernel(kpath, di.stdout, work)
+    return is_valid_raw_kernel_header(khdr)
+
+
+def extract_boot_partition_kernel(rom_bytes: bytes, work: str, out_kernel: str) -> bool:
+    """Parse GPT or MBR partition tables from disk images (Rockchip/x86) and extract a validated boot-partition kernel."""
+    part_slices: list[tuple[int, int]] = []
+    if len(rom_bytes) >= 1024 and rom_bytes[512:520] == b"EFI PART":
+        part_lba, num_parts, ent_size = struct.unpack_from("<QII", rom_bytes, 512 + 72)
+        if ent_size >= 128 and num_parts <= 128:
+            base_off = part_lba * 512
+            for i in range(num_parts):
+                off = base_off + i * ent_size
+                if off + 56 > len(rom_bytes):
+                    break
+                ptype_guid = rom_bytes[off : off + 16]
+                if ptype_guid == b"\x00" * 16:
+                    continue
+                first_lba, last_lba = struct.unpack_from("<QQ", rom_bytes, off + 32)
+                if last_lba >= first_lba and (last_lba + 1) * 512 <= len(rom_bytes):
+                    part_slices.append((first_lba * 512, (last_lba + 1) * 512))
+    elif len(rom_bytes) >= 512 and rom_bytes[510:512] == b"\x55\xaa":
+        for i in range(4):
+            off = 446 + i * 16
+            ptype = rom_bytes[off + 4]
+            lba_start, lba_count = struct.unpack_from("<II", rom_bytes, off + 8)
+            if ptype in (0, 0xEE) or lba_count == 0:
+                continue
+            start_b = lba_start * 512
+            end_b = (lba_start + lba_count) * 512
+            if end_b <= len(rom_bytes):
+                part_slices.append((start_b, end_b))
+
+    if not part_slices:
+        return False
+
+    debugfs_bin = shutil.which("debugfs") or ("/usr/sbin/debugfs" if os.path.isfile("/usr/sbin/debugfs") else None)
+    sevenz_bin = shutil.which("7z")
+    kernel_candidates = ("kernel.img", "boot/vmlinuz", "vmlinuz", "Image")
+
+    for idx, (start_b, end_b) in enumerate(part_slices[:4]):
+        if end_b - start_b > 128 * 1024 * 1024:
+            continue
+        part_img = os.path.join(work, f"boot_part_{idx}.img")
+        with open(part_img, "wb") as pf:
+            pf.write(rom_bytes[start_b:end_b])
+        if debugfs_bin:
+            for kname in kernel_candidates:
+                if os.path.exists(out_kernel):
+                    os.remove(out_kernel)
+                run_cmd([debugfs_bin, "-R", f"dump /{kname} {out_kernel}", part_img], timeout=30)
+                if validate_kernel_file(out_kernel, work):
+                    return True
+        if sevenz_bin:
+            for kname in kernel_candidates:
+                if os.path.exists(out_kernel):
+                    os.remove(out_kernel)
+                p = subprocess.run([sevenz_bin, "e", "-so", part_img, kname], capture_output=True, timeout=30)
+                if p.returncode == 0 and len(p.stdout) > 512 * 1024:
+                    with open(out_kernel, "wb") as kf:
+                        kf.write(p.stdout)
+                    if validate_kernel_file(out_kernel, work):
+                        return True
+    if os.path.exists(out_kernel):
+        os.remove(out_kernel)
+    return False
 
 
 def verify_single_release(repo: str, tag: str) -> dict:
@@ -269,6 +685,7 @@ def verify_single_release(repo: str, tag: str) -> dict:
             if (
                 "squashfs-sysupgrade.itb" in n
                 or "squashfs-sysupgrade.bin" in n
+                or "squashfs-nand-sysupgrade.bin" in n
                 or "squashfs-sysupgrade.img.gz" in n
                 or "squashfs-combined-efi.img.gz" in n
             ) and asset_map[n] > 4 * 1024 * 1024
@@ -334,17 +751,8 @@ def verify_single_release(repo: str, tag: str) -> dict:
             if di.returncode == 0 and "Kernel Image" in di.stdout and "Flat Device Tree" in di.stdout:
                 result["flash_format"] = "FIT (.itb/.bin U-Boot + Sysupgrade)"
                 result["flash_ok"] = True
-                kcomp = os.path.join(work, "kernel.comp")
-                if run_cmd(["dumpimage", "-T", "flat_dt", "-p", "0", "-o", kcomp, rom_path], timeout=30).returncode == 0 and os.path.isfile(kcomp):
-                    # Decompress lzma / gzip / raw
-                    for dec_cmd in (["lzma", "-dc", kcomp], ["gzip", "-dc", kcomp]):
-                        p = subprocess.run(dec_cmd, capture_output=True, timeout=30)
-                        if p.returncode == 0 and len(p.stdout) > 1024 * 1024:
-                            with open(kernel_raw_path, "wb") as kf:
-                                kf.write(p.stdout)
-                            break
-                    if not os.path.isfile(kernel_raw_path):
-                        shutil.copyfile(kcomp, kernel_raw_path)
+                if extract_and_validate_fit_kernel(rom_path, di.stdout, work, kernel_raw_path):
+                    result["kernel_image_ok"] = True
             else:
                 result["ok"] = False
                 result["errors"].append("FIT header lỗi khi kiểm tra bằng dumpimage -l")
@@ -422,6 +830,9 @@ def verify_single_release(repo: str, tag: str) -> dict:
                     if e_machine == 183:  # EM_AARCH64
                         q = shutil.which("qemu-aarch64-static")
                         qemu_prefix = [q, "-L", sqroot] if q else None
+                    elif e_machine == 40:  # EM_ARM (ARMv7 ipq40xx)
+                        q = shutil.which("qemu-arm-static")
+                        qemu_prefix = [q, "-L", sqroot] if q else None
                     elif e_machine == 8:  # EM_MIPS
                         q = shutil.which("qemu-mipsel-static" if e_data == 1 else "qemu-mips-static")
                         qemu_prefix = [q, "-L", sqroot] if q else None
@@ -459,24 +870,26 @@ def verify_single_release(repo: str, tag: str) -> dict:
             result["ok"] = False
             result["errors"].append("Không trích xuất được phân vùng SquashFS từ ROM mẫu!")
 
-        # Gate 4B: Verify Kernel header only when kernel image was extracted or embedded cleanly
-        if os.path.isfile(kernel_raw_path):
-            with open(kernel_raw_path, "rb") as kf:
-                khdr = kf.read(256)
-            # ARM64 Linux Image magic 'ARM\x64' at offset 0x38, FIT 0xd00dfeed, legacy uImage 0x27051956, or ELF
-            if (
-                (len(khdr) >= 0x40 and khdr[0x38:0x3C] == b"ARM\x64")
-                or khdr[:4] in (b"\xd0\x0d\xfe\xed", b"\x27\x05\x19\x56", b"\x7fELF")
-            ):
+        # Gate 4B: Extract boot-partition kernel for MBR/GPT disk images (Rockchip/x86) if not already extracted
+        if not os.path.isfile(kernel_raw_path) and sample_name.endswith(".img.gz"):
+            extract_boot_partition_kernel(rom_bytes, work, kernel_raw_path)
+
+        # Strict kernel payload verification (FIT must unpack & validate its configured kernel image; no bare FDT/magic fallback)
+        if not result["kernel_image_ok"] and os.path.isfile(kernel_raw_path):
+            if validate_kernel_file(kernel_raw_path, work):
                 result["kernel_image_ok"] = True
             else:
                 result["ok"] = False
-                result["errors"].append("Header kernel đã giải nén không khớp chuẩn ARM64/FIT/uImage/ELF!")
-        elif result["flash_ok"] and (
-            rom_bytes[:4] in (b"\xd0\x0d\xfe\xed", b"\x27\x05\x19\x56")
-            or b"EFI PART" in rom_bytes[:4096]
-        ):
-            result["kernel_image_ok"] = True
+                result["errors"].append("Header kernel đã giải nén không khớp chuẩn ARM64/ARM32/x86/uImage/ELF!")
+        elif not result["kernel_image_ok"] and result["flash_ok"] and rom_bytes[:4] == b"\x27\x05\x19\x56":
+            if validate_legacy_uimage(rom_bytes):
+                result["kernel_image_ok"] = True
+            else:
+                result["ok"] = False
+                result["errors"].append("Legacy uImage không qua được kiểm tra CRC/kích thước/payload kernel!")
+        if not result["kernel_image_ok"]:
+            result["ok"] = False
+            result["errors"].append("Không xác thực được ảnh kernel trong ROM mẫu!")
 
     except Exception as e:
         result["ok"] = False
@@ -520,6 +933,9 @@ def main() -> int:
     ap = argparse.ArgumentParser(description="Hermes Debian VM Virtual Lab ROM Verifier")
     ap.add_argument("--repo", default="Doanduy09/Duydoan-IPQ-MTK")
     ap.add_argument("--run-id", default="")
+    ap.add_argument("--run-attempt", default="")
+    ap.add_argument("--expected-count", type=int, default=0)
+    ap.add_argument("--expected-prefixes", default="")
     ap.add_argument("--branch", default="")
     ap.add_argument("--run-started-at", default="")
     ap.add_argument("--passed-jobs", default="")
@@ -542,6 +958,7 @@ def main() -> int:
             args.tag,
             args.latest_all,
             args.run_id,
+            args.run_attempt,
         )
         results = [verify_single_release(args.repo, t) for t in tags]
 
@@ -577,7 +994,20 @@ def main() -> int:
                 if not tg_ok:
                     print(f"[WARN] Telegram send failed: rc={tg_res.returncode} body={(tg_res.stdout or tg_res.stderr)[:200]}", file=sys.stderr, flush=True)
 
-        return 0 if (bool(results) and all(r["ok"] for r in results)) else 2
+        def parse_variant_prefix(tag_str: str) -> str:
+            m_var = re.fullmatch(r"(.+)-\d{4}\.\d{2}\.\d{2}-\d{4}(?:-r\d+-a\d+)?", tag_str)
+            return m_var.group(1) if m_var else tag_str
+
+        expected_prefixes = [p.strip() for p in args.expected_prefixes.split(",") if p.strip()]
+        verified_variants = {
+            parse_variant_prefix(r["tag"])
+            for r in results
+            if r["ok"] and r["kernel_image_ok"]
+        }
+        expected_min = max(args.expected_count, len(passed_jobs) if args.run_id else 0, len(set(expected_prefixes)))
+        count_ok = bool(results) and (expected_min == 0 or len(verified_variants) >= expected_min)
+        prefixes_ok = all(pref in verified_variants for pref in expected_prefixes)
+        return 0 if (count_ok and prefixes_ok and all(r["ok"] and r["kernel_image_ok"] for r in results)) else 2
 
 
 if __name__ == "__main__":

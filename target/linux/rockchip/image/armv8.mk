@@ -77,8 +77,8 @@ define Device/9tripod_x3568-v4
   DEVICE_MODEL := X3568
   DEVICE_VARIANT := v4
   DEVICE_DTS := rk3568-9tripod-x3568-v4
-  SUPPORTED_DEVICES := ninetripod,x3568-v4
-  DEVICE_PACKAGES := blkdiscard block-mount kmod-ata-ahci-dwc kmod-nvme kmod-hwmon-pwmfan \
+  SUPPORTED_DEVICES += ninetripod,x3568-v4
+  DEVICE_PACKAGES := blkdiscard block-mount kmod-ata-ahci-dwc kmod-button-hotplug kmod-nvme kmod-hwmon-pwmfan \
 	kmod-input-adc-keys kmod-rtc-pcf8563 kmod-brcmfmac wpad-openssl \
 	brcmfmac-firmware-43752-sdio brcmfmac-nvram-43752-sdio
   UBOOT_DEVICE_NAME := 9tripod-x3568-v4-rk3568
@@ -311,7 +311,7 @@ define Device/graperain_g3568-v2
   DEVICE_MODEL := G3568
   DEVICE_VARIANT := v2
   DEVICE_DTS := rk3568-graperain-g3568-v2
-  DEVICE_PACKAGES := blkdiscard block-mount kmod-ata-ahci-dwc kmod-nvme kmod-hwmon-pwmfan \
+  DEVICE_PACKAGES := blkdiscard block-mount kmod-ata-ahci-dwc kmod-button-hotplug kmod-nvme kmod-hwmon-pwmfan \
 	kmod-input-adc-keys kmod-rtc-pcf8563 kmod-brcmfmac wpad-openssl \
 	brcmfmac-firmware-4356-sdio brcmfmac-nvram-4356-sdio
   UBOOT_DEVICE_NAME := graperain-g3568-v2-rk3568
@@ -411,7 +411,7 @@ define Device/nlnet_xiguapi-v3
   $(Device/rk3568)
   DEVICE_VENDOR := NLnet
   DEVICE_MODEL := XiGuaPi V3
-  DEVICE_PACKAGES := kmod-hwmon-pwmfan kmod-input-adc-keys
+  DEVICE_PACKAGES := kmod-button-hotplug kmod-hwmon-pwmfan kmod-input-adc-keys
 endef
 TARGET_DEVICES += nlnet_xiguapi-v3
 
@@ -477,7 +477,7 @@ define Device/radxa_rock-2a
   DEVICE_VENDOR := Radxa
   DEVICE_MODEL := ROCK 2A
   UBOOT_DEVICE_NAME := rock-2-rk3528
-  DEVICE_PACKAGES := kmod-button-hotplug kmod-input-adc-keys
+  DEVICE_PACKAGES := kmod-aic8800-usb kmod-button-hotplug kmod-input-adc-keys wpad-openssl
 endef
 TARGET_DEVICES += radxa_rock-2a
 
@@ -486,7 +486,7 @@ define Device/radxa_rock-2f
   DEVICE_VENDOR := Radxa
   DEVICE_MODEL := ROCK 2F
   UBOOT_DEVICE_NAME := rock-2-rk3528
-  DEVICE_PACKAGES := kmod-button-hotplug kmod-input-adc-keys
+  DEVICE_PACKAGES := kmod-aic8800-usb kmod-button-hotplug kmod-input-adc-keys wpad-openssl
 endef
 TARGET_DEVICES += radxa_rock-2f
 
@@ -607,6 +607,8 @@ define Device/radxa_rock-pi-e
   DEVICE_VENDOR := Radxa
   DEVICE_MODEL := ROCK Pi E
   SUPPORTED_DEVICES := radxa,rockpi-e
+  DEVICE_COMPAT_VERSION := 2.0
+  DEVICE_COMPAT_MESSAGE := ROCK Pi E v1.x (DDR3) only; v3.0 (DDR4) requires radxa_rock-pi-e-v3 image
   DEVICE_PACKAGES := kmod-button-hotplug kmod-input-adc-keys kmod-rtw88-8723du kmod-rtw88-8821cu \
 	kmod-usb-net-cdc-ncm kmod-usb-net-rndis wpad-openssl
 endef
@@ -616,7 +618,7 @@ define Device/radxa_rock-pi-e-v3
   $(Device/rk3328)
   DEVICE_VENDOR := Radxa
   DEVICE_MODEL := ROCK Pi E v3.0
-  DEVICE_DTS := rk3328-rock-pi-e
+  DEVICE_DTS := rk3328-rock-pi-e-v3
   UBOOT_DEVICE_NAME := rock-pi-e-v3-rk3328
   DEVICE_PACKAGES := kmod-button-hotplug kmod-input-adc-keys kmod-rtw88-8723du kmod-rtw88-8821cu \
 	kmod-usb-net-cdc-ncm kmod-usb-net-rndis wpad-openssl

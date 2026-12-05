@@ -29,7 +29,7 @@
 	gpio-leds {
 		compatible = "gpio-leds";
 		pinctrl-names = "default";
-		pinctrl-0 = <&power_led_pin>, <&sata0_pins>, <&sata1_pins>, <&sata2_pins>;
+		pinctrl-0 = <&power_led_pin>;
 
 		power_led: led-0 {
 			color = <LED_COLOR_ID_RED>;
@@ -690,7 +690,7 @@
 &sdhci {
 	bus-width = <8>;
 	max-frequency = <200000000>;
-	mmc-hs200_1_8v;
+	mmc-hs200-1_8v;
 	non-removable;
 	pinctrl-names = "default";
 	pinctrl-0 = <&emmc_bus8 &emmc_clk &emmc_cmd &emmc_datastrobe>;
