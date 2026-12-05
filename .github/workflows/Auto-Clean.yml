@@ -18,8 +18,9 @@ on:
         type: string
 
 concurrency:
-  group: duydoan-auto-clean
+  group: duydoan-release-mutation
   cancel-in-progress: false
+  queue: max
 
 permissions:
   contents: write
@@ -165,13 +166,37 @@ jobs:
           now_utc = datetime.now(timezone.utc)
           active_ids = set()
           active_ok = True
+          fallback_pub_active = False
           for st in ("in_progress", "queued", "waiting", "pending", "requested"):
               try:
-                  for r in json.loads(subprocess.check_output(["gh", "run", "list", "--repo", repo, "--status", st, "--limit", "100", "--json", "databaseId"], text=True)):
+                  for r in json.loads(subprocess.check_output(["gh", "run", "list", "--repo", repo, "--status", st, "--limit", "100", "--json", "databaseId,workflowName"], text=True)):
                       active_ids.add(int(r["databaseId"]))
+                      if "Publish Pending Fallback" in str(r.get("workflowName") or ""):
+                          fallback_pub_active = True
               except Exception:
                   active_ok = False
                   break
+          fallback_artifact_runs = set()
+          try:
+              fb_raw = subprocess.check_output(
+                  ["gh", "api", f"repos/{repo}/actions/artifacts?per_page=100", "--paginate"],
+                  text=True,
+              ).strip()
+              fb_dec = json.JSONDecoder()
+              fb_idx = 0
+              while fb_idx < len(fb_raw):
+                  fb_obj, fb_idx = fb_dec.raw_decode(fb_raw, fb_idx)
+                  for art in fb_obj.get("artifacts", []):
+                      if art.get("expired"):
+                          continue
+                      if str(art.get("name") or "").startswith("release-fallback-"):
+                          wr = int((art.get("workflow_run") or {}).get("id") or 0)
+                          if wr > 0:
+                              fallback_artifact_runs.add(wr)
+                  while fb_idx < len(fb_raw) and fb_raw[fb_idx].isspace():
+                      fb_idx += 1
+          except Exception:
+              active_ok = False
           releases = json.loads(subprocess.check_output(
               ["gh", "release", "list", "--repo", repo, "--limit", "200",
                "--json", "tagName,createdAt,publishedAt,isLatest,isDraft,isImmutable,isPrerelease"],
@@ -179,27 +204,19 @@ jobs:
           ))
           prefixes = [
               "Duydoan-Master-MediaTek-Filogic-All-",
-              "Duydoan-Master-Qualcomm-IPQ60xx-All-",
-              "Duydoan-Master-Qualcomm-IPQ807x-All-",
-              "Duydoan-Master-Passwall-MediaTek-Filogic-All-",
-              "Duydoan-Master-Passwall-Qualcomm-IPQ60xx-All-",
-              "Duydoan-Master-Passwall-Qualcomm-IPQ807x-All-",
-              "Duydoan-Master-x86-64-",
-              "Duydoan-Master-Passwall-x86-64-",
               "Duydoan-Master-Ramips-MT7621-",
+              "Duydoan-Master-IPQ40xx-",
+              "Duydoan-Master-x86-64-",
+              "Duydoan-Master-Passwall-MediaTek-Filogic-All-",
               "Duydoan-Master-Passwall-Ramips-MT7621-",
+              "Duydoan-Master-Passwall-IPQ40xx-",
+              "Duydoan-Master-Passwall-x86-64-",
               "Duydoan-Master-Rockchip-ARMv8-All-",
               "Duydoan-Master-Passwall-Rockchip-ARMv8-All-",
               "Duydoan-6.12-FullNSS-IPQ60xx-",
               "Duydoan-6.12-FullNSS-IPQ60xx-Passwall-",
               "Duydoan-6.12-FullNSS-IPQ807x-",
               "Duydoan-6.12-FullNSS-IPQ807x-Passwall-",
-              "Duydoan-6.12-Filogic-WED-",
-              "Duydoan-6.12-Filogic-WED-Passwall-",
-              "Duydoan-6.12-Filogic-MT7981-WED-",
-              "Duydoan-6.12-Filogic-MT7981-WED-Passwall-",
-              "Duydoan-6.12-Filogic-MT7986-WED-",
-              "Duydoan-6.12-Filogic-MT7986-WED-Passwall-",
               "Duydoan-6.12-Filogic-MT7981-HNAT-WED-",
               "Duydoan-6.12-Filogic-MT7981-HNAT-WED-Passwall-",
               "Duydoan-6.12-Filogic-MT7986-HNAT-WED-",
@@ -215,10 +232,10 @@ jobs:
               if not (match and match[1] in prefixes):
                   continue
               if release["isDraft"] and not release["isImmutable"]:
-                  if not active_ok:
+                  if not active_ok or fallback_pub_active:
                       continue
                   rm = run_in_tag.search(tag)
-                  if rm and int(rm.group(1)) in active_ids:
+                  if rm and (int(rm.group(1)) in active_ids or int(rm.group(1)) in fallback_artifact_runs):
                       continue
                   age_h = 0.0
                   if release.get("createdAt"):
@@ -226,7 +243,7 @@ jobs:
                           age_h = (now_utc - datetime.fromisoformat(release["createdAt"].replace("Z", "+00:00"))).total_seconds() / 3600.0
                       except Exception:
                           age_h = 0.0
-                  if age_h >= 2.0:
+                  if age_h >= 26.0:
                       print(f"Deleting orphan draft release {tag}", flush=True)
                       res = subprocess.run(["gh", "release", "delete", tag, "--repo", repo, "--yes", "--cleanup-tag"])
                       if res.returncode:
@@ -235,13 +252,51 @@ jobs:
               if not release["isDraft"] and release["publishedAt"]:
                   groups[match[1]].append(release)
 
+          run_attempt_in_tag = re.compile(r"-r(\d+)(?:-a(\d+))?$")
+          def release_rank(rel):
+              rm = run_attempt_in_tag.search(str(rel.get("tagName") or ""))
+              return (
+                  int(rm.group(1)) if rm else 0,
+                  int(rm.group(2)) if (rm and rm.group(2)) else 0,
+                  str(rel.get("publishedAt") or ""),
+              )
+
           for group in groups.values():
-              ordered = sorted(group, key=lambda release: release["publishedAt"], reverse=True)
+              if not active_ok:
+                  print("Skipping superseded release prune (fail-closed: active run lookup failed).", flush=True)
+                  break
+              ordered = sorted(group, key=release_rank, reverse=True)
               stable = [release["tagName"] for release in ordered if not release["isPrerelease"]]
               keep = set(stable[:1])
               for release in ordered:
                   tag = release["tagName"]
                   if tag in keep or release["isImmutable"] or release["isPrerelease"]:
+                      continue
+                  rm = run_attempt_in_tag.search(tag)
+                  if not rm:
+                      print(f"Keeping release {tag} (missing producer run ID in tag).", flush=True)
+                      continue
+                  if int(rm.group(1)) in active_ids:
+                      print(f"Keeping release {tag} (producing run {rm.group(1)} still active / awaiting audit).", flush=True)
+                      continue
+                  prod_res = subprocess.run(
+                      ["gh", "api", f"repos/{repo}/actions/runs/{rm.group(1)}", "--jq", ".status"],
+                      capture_output=True, text=True, timeout=30,
+                  )
+                  prod_st = (prod_res.stdout or "").strip()
+                  if prod_res.returncode == 0:
+                      if prod_st != "completed":
+                          print(f"Keeping release {tag} (producer run {rm.group(1)} status={prod_st!r} != 'completed').", flush=True)
+                          continue
+                  elif "HTTP 404" not in (prod_res.stderr or ""):
+                      print(f"Keeping release {tag} (fail-closed: producer run {rm.group(1)} lookup failed).", flush=True)
+                      continue
+                  try:
+                      pub_age_h = (now_utc - datetime.fromisoformat(str(release.get("publishedAt") or "").replace("Z", "+00:00"))).total_seconds() / 3600.0
+                  except Exception:
+                      pub_age_h = 0.0
+                  if pub_age_h < 2.0:
+                      print(f"Keeping recent release {tag} (published {pub_age_h:.2f}h ago < 2.0h audit grace window).", flush=True)
                       continue
                   print(f"Deleting superseded release {tag}", flush=True)
                   result = subprocess.run(["gh", "release", "delete", tag, "--repo", repo, "--yes", "--cleanup-tag"])
@@ -264,15 +319,13 @@ jobs:
               raise SystemExit(0)
 
           active_prefixes = [
-              "wrt-master-qualcomm-ipq60xx-",
-              "wrt-master-qualcomm-ipq807x-",
               "wrt-master-mediatek-filogic-",
               "wrt-master-ramips-mt7621-",
+              "wrt-master-ipq40xx-generic-",
               "wrt-master-x86-64-",
-              "wrt-master-passwall-qualcomm-ipq60xx-",
-              "wrt-master-passwall-qualcomm-ipq807x-",
               "wrt-master-passwall-mediatek-filogic-",
               "wrt-master-passwall-ramips-mt7621-",
+              "wrt-master-passwall-ipq40xx-generic-",
               "wrt-master-passwall-x86-64-",
               "wrt612-qualcomm-nss-25.12-qualcomm-ipq60xx-",
               "wrt612-qualcomm-nss-25.12-qualcomm-ipq807x-",
@@ -284,15 +337,31 @@ jobs:
           sorted_prefixes = sorted(active_prefixes, key=len, reverse=True)
 
           try:
-              out = subprocess.check_output(
-                  ["gh", "cache", "list", "--repo", repo, "--sort", "created_at", "--order", "desc", "--limit", "100", "--json", "id,key,ref,createdAt"],
+              raw = subprocess.check_output(
+                  ["gh", "api", f"repos/{repo}/actions/caches?per_page=100", "--paginate"],
                   text=True,
-              )
-              caches = json.loads(out)
+              ).strip()
+              dec = json.JSONDecoder()
+              idx = 0
+              caches = []
+              while idx < len(raw):
+                  obj, idx = dec.raw_decode(raw, idx)
+                  caches.extend(obj.get("actions_caches", []))
+                  while idx < len(raw) and raw[idx].isspace():
+                      idx += 1
+              caches.sort(key=lambda c: str(c.get("created_at") or ""), reverse=True)
           except Exception as e:
               print(f"Cache list warning: {e}")
               raise SystemExit(0)
 
+          retired_prefixes = (
+              "ccache-25-",
+              "wrt-x86-64-",
+              "wrt-master-qualcomm-ipq60xx-",
+              "wrt-master-qualcomm-ipq807x-",
+              "wrt-master-passwall-qualcomm-ipq60xx-",
+              "wrt-master-passwall-qualcomm-ipq807x-",
+          )
           kept = set()
           for c in caches:
               cid = str(c.get("id", ""))
@@ -304,8 +373,8 @@ jobs:
                   ckey.startswith("wrt612-filogic-wed-25.12-mediatek-filogic-mt7981-")
                   or ckey.startswith("wrt612-filogic-wed-25.12-mediatek-filogic-mt7986-")
               )
-              if ckey.startswith("ccache-25-") or ckey.startswith("wrt-x86-64-") or is_obsolete_612:
-                  print(f"Delete legacy cache: {ckey} (id={cid})")
+              if any(ckey.startswith(rp) for rp in retired_prefixes) or is_obsolete_612:
+                  print(f"Delete retired cache: {ckey} [{cref}] (id={cid})")
                   subprocess.run(["gh", "cache", "delete", cid, "--repo", repo], check=False)
                   continue
               matched = next((p for p in sorted_prefixes if ckey.startswith(p)), None)

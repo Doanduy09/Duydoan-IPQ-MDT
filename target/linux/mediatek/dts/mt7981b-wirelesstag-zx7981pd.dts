@@ -9,7 +9,7 @@
 
 / {
 	model = "Wireless-Tag ZX7981PD (5G CPE DOAN BANG DUY)";
-	compatible = "wirelesstag,zx7981pd", "cmcc,rax3000m-stock", "mediatek,mt7981";
+	compatible = "wirelesstag,zx7981pd", "mediatek,mt7981";
 
 	chosen: chosen {
 		stdout-path = "serial0:115200n8";
@@ -17,7 +17,7 @@
 
 	memory {
 		device_type = "memory";
-		reg = <0 0x40000000 0 0x40000000>;
+		reg = <0 0x40000000 0 0x20000000>;
 	};
 };
 

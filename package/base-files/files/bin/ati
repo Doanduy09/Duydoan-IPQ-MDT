@@ -1,1 +1,2 @@
-/usr/bin/ati
+#!/bin/sh
+exec /usr/bin/ati "$@"

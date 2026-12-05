@@ -3,6 +3,7 @@
 # Multi-Core RPS Steering strictly for 5G WWAN & USB-Ethernet hotplug add events (prevents hotplug storm)
 [ "$ACTION" = "add" ] || exit 0
 [ "$(uci -q get system.@system[0].doanduy_opt_disabled 2>/dev/null)" = "1" ] && exit 0
+[ -d /sys/module/qca_nss_drv ] || [ -x /etc/init.d/qca-nss-ecm ] && exit 0
 
 case "$INTERFACE" in
     wwan*|usb*|rmnet*|mhi*) ;;
@@ -18,7 +19,7 @@ esac
 
 MASK_VAL=0
 MAX_FREQ=0
-for cpu in $(awk '/^processor[[:space:]]*:/ { print $3 }' /proc/cpuinfo 2>/dev/null); do
+for cpu in $(awk -F: '/^processor/ { gsub(/[^0-9]/,"",$2); print $2 }' /proc/cpuinfo 2>/dev/null); do
     case "$cpu" in
         ''|*[!0-9]*) continue ;;
     esac
@@ -30,7 +31,7 @@ for cpu in $(awk '/^processor[[:space:]]*:/ { print $3 }' /proc/cpuinfo 2>/dev/n
     [ "$freq" -gt "$MAX_FREQ" ] && MAX_FREQ="$freq"
 done
 
-for cpu in $(awk '/^processor[[:space:]]*:/ { print $3 }' /proc/cpuinfo 2>/dev/null); do
+for cpu in $(awk -F: '/^processor/ { gsub(/[^0-9]/,"",$2); print $2 }' /proc/cpuinfo 2>/dev/null); do
     case "$cpu" in
         ''|*[!0-9]*) continue ;;
     esac
@@ -46,7 +47,7 @@ for cpu in $(awk '/^processor[[:space:]]*:/ { print $3 }' /proc/cpuinfo 2>/dev/n
     MASK_VAL=$(( MASK_VAL | (1 << cpu) ))
 done
 if [ "$MASK_VAL" -eq 0 ]; then
-    for cpu in $(awk '/^processor[[:space:]]*:/ { print $3 }' /proc/cpuinfo 2>/dev/null); do
+    for cpu in $(awk -F: '/^processor/ { gsub(/[^0-9]/,"",$2); print $2 }' /proc/cpuinfo 2>/dev/null); do
         case "$cpu" in
             ''|*[!0-9]*) continue ;;
         esac
@@ -60,12 +61,10 @@ MASK="$(printf '%x' "$MASK_VAL")"
 
 if [ -x /etc/init.d/mtk_smp ]; then
     if command -v flock >/dev/null 2>&1; then
-        flock -w 5 /var/lock/mtk_smp_hotplug.lock /etc/init.d/mtk_smp restart >/dev/null 2>&1 || true
-    else
-        /etc/init.d/mtk_smp restart >/dev/null 2>&1 || true
+        flock -n /var/lock/mtk_smp_hotplug.lock /etc/init.d/mtk_smp restart >/dev/null 2>&1 || true
     fi
 fi
 for q in "/sys/class/net/${INTERFACE}"/queues/rx-*/rps_cpus; do
-    [ -f "$q" ] && echo "$MASK" 2>/dev/null > "$q" || true
+    [ -f "$q" ] && echo "$MASK" > "$q" 2>/dev/null || true
 done
 # [/VERIFIED-GOLDEN]

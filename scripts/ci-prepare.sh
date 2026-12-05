@@ -257,17 +257,16 @@ for feeds_file in feeds.conf feeds.conf.default; do
   fi
 done
 ./scripts/feeds update -a || ./scripts/feeds update -f -a || true
-if [ ! -s feeds/packages.index ] || [ ! -s feeds/luci.index ]; then
-  echo "[FATAL] Core OpenWrt feeds (packages/luci) failed to update!" >&2
-  exit 1
-fi
-
-# Fix +wget-any virtual dependency on opkg branches (where USE_APK depends on BROKEN)
-if [ -f config/Config-build.in ] && awk '/config USE_APK/,/comment /' config/Config-build.in | grep -q 'depends on BROKEN'; then
-  for fd in feeds/luci feeds/packages feeds/all; do
-    [ -d "$fd" ] && find "$fd" -type f \( -name 'Makefile' -o -name '*.mk' \) -exec sed -i 's/+wget-any/+wget-ssl/g' {} + || true
-  done
-fi
+ACTIVE_FEEDS_CONF="feeds.conf.default"
+[ -f feeds.conf ] && ACTIVE_FEEDS_CONF="feeds.conf"
+while read -r ftype fname _rest; do
+  case "$ftype" in src-*) ;; *) continue ;; esac
+  [ -n "$fname" ] || continue
+  if [ ! -s "feeds/${fname}.index" ]; then
+    echo "[FATAL] Feed '${fname}' failed to update (missing/empty feeds/${fname}.index)!" >&2
+    exit 1
+  fi
+done < "$ACTIVE_FEEDS_CONF"
 
 # Optimize mtwifi.uc wireless defaults (US, noscan=1, whnat=1)
 MTWIFI_UC="package/mtk/applications/mtwifi-cfg-ucode/files/lib/wifi/mtwifi.uc"
@@ -340,7 +339,7 @@ if os.path.isfile(mk):
     s = re.sub(r"default PACKAGE_\$\(PKG_NAME\)_Basic_Core_All[^\n]*", "default PACKAGE_$(PKG_NAME)_Basic_Core_SingBox", s)
     s = s.replace("default PACKAGE_$(PKG_NAME)_Basic_Core_Xray", "default PACKAGE_$(PKG_NAME)_Basic_Core_SingBox")
     for opt in ("INCLUDE_Haproxy", "INCLUDE_Shadowsocks_Rust_Client", "INCLUDE_ShadowsocksR_Libev_Client", "INCLUDE_Simple_Obfs", "INCLUDE_V2ray_Plugin"):
-        s = re.sub(rf"(config PACKAGE_\$\(PKG_NAME\)_{opt}\n(?:[^\n]*\n)*?\t)default y[^\n]*", r"\1default n", s)
+        s = re.sub(rf"(config PACKAGE_\$\(PKG_NAME\)_{opt}\n(?:[^\n]+\n)*?\t)default y[^\n]*", r"\1default n", s)
     with open(mk, "w", encoding="utf-8", newline="\n") as f:
         f.write(s)
 
@@ -403,24 +402,6 @@ PYEOF
 ./scripts/feeds install -a
 
 for f in \
-  feeds/all/fibocom_QMI_WWAN/src/qmi_wwan_f.c; do
-  if [ -f "$f" ]; then
-    sed -i 's/^int qma_setting_store/static int qma_setting_store/g' "$f"
-    sed -i 's/int qma_setting_store/static int qma_setting_store/g' "$f"
-    sed -i 's/static static int qma_setting_store/static int qma_setting_store/g' "$f"
-  fi
-done
-
-for f in \
-  feeds/all/simcom_QMI_WWAN/src/qmi_wwan_s.c; do
-  if [ -f "$f" ]; then
-    sed -i 's/^struct sk_buff \*qmi_wwan_tx_fixup/static struct sk_buff \*qmi_wwan_tx_fixup/g' "$f"
-    sed -i 's/struct sk_buff \*qmi_wwan_tx_fixup/static struct sk_buff \*qmi_wwan_tx_fixup/g' "$f"
-    sed -i 's/static static struct sk_buff \*qmi_wwan_tx_fixup/static struct sk_buff \*qmi_wwan_tx_fixup/g' "$f"
-  fi
-done
-
-for f in \
   feeds/nss_packages/qca-nss-ecm/Makefile \
   package/feeds/nss_packages/qca-nss-ecm/Makefile; do
   if [ -f "$f" ]; then
@@ -436,7 +417,8 @@ for xd in files/etc/init.d files/etc/uci-defaults files/usr/bin files/etc/hotplu
   [ -d "$xd" ] && find "$xd" -type f -exec chmod +x {} + 2>/dev/null || true
 done
 for d in files/etc files/usr package/base-files/files/etc/uci-defaults package/base-files/files/usr/bin \
-         package/luci-app-doanduy-modem/root target/linux/mediatek/filogic/base-files/lib/upgrade; do
+         package/luci-app-doanduy-modem/root target/linux/mediatek/filogic/base-files/lib/upgrade \
+         target/linux/ipq40xx/base-files/lib/upgrade target/linux/rockchip/armv8/base-files/etc/init.d; do
   [ -d "$d" ] || continue
   while IFS= read -r sf; do
     [ -f "$sf" ] || continue

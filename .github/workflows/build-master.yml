@@ -1,12 +1,10 @@
-# [VERIFIED-GOLDEN: workflow-master-v2 | 2026-11-26 | DO NOT MODIFY UNLESS TARGETED]
-name: "[master] Build Filogic + MT7621 (Xiaomi 3G/3Pro, Viettel) + x86-64 (K6.18) [Không PassWall]"
+# [VERIFIED-GOLDEN: workflow-master-v3 | 2026-12-05 | DO NOT MODIFY UNLESS TARGETED]
+name: "[master] Build Filogic + MT7621 + IPQ40xx (R619AC) + x86-64 (K6.18) [Không PassWall]"
 
-run-name: "[master] Build ${{ inputs.target || 'all (Filogic + MT7621 + x86-64)' }} (SNAPSHOT K6.18) [Không PassWall]"
+run-name: "[master] Build ${{ inputs.target || 'all (Filogic + MT7621 + IPQ40xx + x86-64)' }} (SNAPSHOT K6.18) [Không PassWall]"
 
 on:
-  schedule:
-    # 00:45 AM ICT hàng ngày (17:45 UTC) — chạy sau sync-immortalwrt (00:17 ICT, dư 28p đệm an toàn)
-    - cron: '45 17 * * *'
+  # Driven nightly by Debian VM wave orchestrator (/usr/local/bin/daily_github_firmware_trigger.sh) with -r master -f release=true.
   workflow_dispatch:
     inputs:
       target:
@@ -18,6 +16,7 @@ on:
           - all
           - mediatek-filogic
           - ramips-mt7621
+          - ipq40xx-generic
           - x86-64
       modem_revision:
         description: 'Commit modem để build thử (40 ký tự, yêu cầu release=false)'
@@ -30,7 +29,7 @@ on:
         type: boolean
 
 concurrency:
-  group: duydoan-wrt-master-${{ inputs.target || 'all' }}
+  group: duydoan-wrt-master-${{ inputs.target || 'all' }}-${{ inputs.release }}-${{ inputs.modem_revision || 'default' }}
   cancel-in-progress: ${{ github.event_name == 'push' }}
 
 permissions:
@@ -62,6 +61,10 @@ jobs:
           SOURCE_BRANCH: master
           EVENT_REF: ${{ github.ref }}
           EVENT_SHA: ${{ github.sha }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          HAS_RELEASE_TOKEN: ${{ secrets.RELEASE_TOKEN != '' }}
+          RELEASE_ENABLED: ${{ github.event_name != 'workflow_dispatch' || inputs.release != false }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch || 'master' }}
         run: |
           if [[ "$EVENT_REF" == "refs/heads/$SOURCE_BRANCH" ]]; then
             sha="$EVENT_SHA"
@@ -71,6 +74,15 @@ jobs:
             sha=${result%%$'\t'*}
           fi
           [[ "$sha" =~ ^[0-9a-f]{40}$ ]]
+          if [[ "$RELEASE_ENABLED" == "true" && "$HAS_RELEASE_TOKEN" != "true" ]]; then
+            wf_src=$(gh api "repos/$GITHUB_REPOSITORY/contents/.github/workflows?ref=$sha" --jq '[.[] | {name, sha}] | sort_by(.name)' 2>/dev/null || true)
+            wf_def=$(gh api "repos/$GITHUB_REPOSITORY/contents/.github/workflows?ref=$DEFAULT_BRANCH" --jq '[.[] | {name, sha}] | sort_by(.name)' 2>/dev/null || true)
+            if [[ -z "$wf_src" || -z "$wf_def" || "$wf_src" != "$wf_def" ]]; then
+              echo "::error::RELEASE_TOKEN secret is not configured and .github/workflows at $sha differs from $DEFAULT_BRANCH; GITHUB_TOKEN cannot create a release/tag for modified workflow files (HTTP 403). Sync .github/workflows with $DEFAULT_BRANCH or set RELEASE_TOKEN." >&2
+              exit 1
+            fi
+          fi
+          echo "TRUSTED_SOURCE_SHA=$sha SOURCE_BRANCH=$SOURCE_BRANCH"
           echo "sha=$sha" >> "$GITHUB_OUTPUT"
       - name: Generate Build Matrix for master
         id: set-matrix
@@ -110,6 +122,17 @@ jobs:
               },
               {
                   "ref": branch_ref,
+                  "id": "ipq40xx-generic",
+                  "title": f"Qualcomm IPQ40xx (P&W R619AC 128M / 64M | K6.18){badge}",
+                  "job_title": f"[master] Qualcomm IPQ40xx (P&W R619AC | K6.18){badge}",
+                  "config": "ipq40xx_generic.config",
+                  "target_dir": "bin/targets/ipq40xx/generic",
+                  "tag_prefix": f"{prefix}-IPQ40xx",
+                  "release_title": f"[master] Duydoan-SNAPSHOT-K6.18 Qualcomm IPQ40xx [P&W R619AC 128M/64M]{badge} Release",
+                  "copy_itb_to_bin": False
+              },
+              {
+                  "ref": branch_ref,
                   "id": "x86-64",
                   "title": f"x86/64 Soft-Router & VM (K6.18 | UEFI+BIOS | Intel/Realtek/VirtIO/NVMe){badge}",
                   "job_title": f"[master] x86/64 (K6.18){badge}",
@@ -127,7 +150,7 @@ jobs:
               selected = [t for t in items if t["id"] == target]
 
           if not selected:
-              raise SystemExit(f"Target {target!r} is unavailable on {branch_ref}; choose all, mediatek-filogic, ramips-mt7621, or x86-64")
+              raise SystemExit(f"Target {target!r} is unavailable on {branch_ref}; choose all, mediatek-filogic, ramips-mt7621, ipq40xx-generic, or x86-64")
 
           print(json.dumps({"include": selected}))
           PYEOF
@@ -156,7 +179,7 @@ jobs:
         run: python3 "$GITHUB_WORKSPACE/.github/scripts/ci-clean.py" --pre-build
 
   build:
-    name: "Build ${{ matrix.job_title }}"
+    name: "Build [${{ matrix.tag_prefix }}] ${{ matrix.job_title }}"
     needs: plan
     runs-on: ubuntu-latest
     timeout-minutes: 240
@@ -166,7 +189,7 @@ jobs:
 
     env:
       EXPECTED_BUILD_TARGET: ${{ matrix.target_dir }}
-      REQUIRED_DEVICE_PROFILE: ${{ matrix.id == 'mediatek-filogic' && 'asus_tuf-ax6000,viettel_32x6,viettel_nr3053,sdmc_mt3053' || (matrix.id == 'ramips-mt7621' && 'viettel_vap-120wd,xiaomi_mi-router-3g,xiaomi_mi-router-3-pro' || '') }}
+      REQUIRED_DEVICE_PROFILE: ${{ matrix.id == 'mediatek-filogic' && 'asus_tuf-ax6000,viettel_32x6,viettel_nr3053,sdmc_mt3053' || (matrix.id == 'ramips-mt7621' && 'viettel_vap-120wd,xiaomi_mi-router-3g,xiaomi_mi-router-3-pro' || (matrix.id == 'ipq40xx-generic' && 'p2w_r619ac-128m,p2w_r619ac-64m' || '')) }}
 
     steps:
       - name: Checkout Branch (master)
@@ -183,6 +206,7 @@ jobs:
           # OpenWrt getver.sh uses the local tracking branch. Keep it pinned to this SHA.
           git update-ref "refs/remotes/origin/$SOURCE_BRANCH" "$sha"
           git switch -C "$SOURCE_BRANCH" --track "origin/$SOURCE_BRANCH"
+          echo "TRUSTED_SOURCE_SHA=$sha SOURCE_BRANCH=$SOURCE_BRANCH"
           echo "RELEASE_SOURCE_SHA=$sha" >> "$GITHUB_ENV"
 
       - name: Free Disk, Mount /mnt SSD & Install Build Dependencies
@@ -310,6 +334,13 @@ jobs:
             echo "CONFIG_PACKAGE_bridger=y" >> .config
             echo "CONFIG_PACKAGE_luci-app-turboacc=y" >> .config
             echo "CONFIG_PACKAGE_luci-i18n-turboacc-vi=y" >> .config
+          elif [ "${{ matrix.id }}" = "ipq40xx-generic" ]; then
+            sed -i '/CONFIG_PACKAGE_athena-led/d; /CONFIG_PACKAGE_luci-app-athena-led/d' .config
+            echo "# CONFIG_PACKAGE_athena-led is not set" >> .config
+            echo "# CONFIG_PACKAGE_luci-app-athena-led is not set" >> .config
+            echo "CONFIG_PACKAGE_bridger=y" >> .config
+            echo "CONFIG_PACKAGE_luci-app-turboacc=y" >> .config
+            echo "CONFIG_PACKAGE_luci-i18n-turboacc-vi=y" >> .config
           elif [ "${{ matrix.id }}" = "x86-64" ]; then
             sed -i '/CONFIG_PACKAGE_athena-led/d; /CONFIG_PACKAGE_luci-app-athena-led/d' .config
             echo "# CONFIG_PACKAGE_athena-led is not set" >> .config
@@ -366,12 +397,13 @@ jobs:
         id: compile
         env:
           CCACHE_DIR: /mnt/build_wrt/.ccache
-          CCACHE_MAXSIZE: 1.5G
+          CCACHE_MAXSIZE: 750M
           CCACHE_COMPRESS: 1
           CMAKE_POLICY_VERSION_MINIMUM: "3.5"
         run: |
           echo -e "$(nproc) thread compile for [master] ${{ matrix.title }}"
           make -j$(nproc) || make -j1 V=s
+          ccache -M 750M -c || true
           ccache -s || true
           echo "status=success" >> "$GITHUB_OUTPUT"
 
@@ -414,6 +446,7 @@ jobs:
       - name: Generate Dynamic Release Notes (Verified from profiles.json & manifest)
         if: steps.organize.outputs.status == 'success' && (github.event_name != 'workflow_dispatch' || inputs.release != false)
         env:
+          MATRIX_ID: ${{ matrix.id }}
           MATRIX_TITLE: ${{ matrix.title }}
           MATRIX_RELEASE_TITLE: ${{ matrix.release_title }}
         run: |
@@ -497,8 +530,15 @@ jobs:
           lines.extend([
               "",
               "#### ⚠️ Lưu Ý Flash An Toàn:",
-              "- **Viettel / SDMC NR3053**: Bản U-Boot gốc chọn `sdmc_mt3053` (`factory.ubi` -> `sysupgrade.bin`); bản U-BootMod chọn `viettel_nr3053` (`.itb`). **Viettel 32X6 (256MB/128MB, 1W+2L)** chỉ dùng ảnh `viettel_32x6` (`.itb`) — TUYỆT ĐỐI KHÔNG flash chéo ảnh/FIP giữa NR3053 và 32X6.",
-              "- **Xiaomi Mi Router 3G / 3 Pro & Viettel vAP-120WD (`ramips-mt7621`)**: Mi 3G cài mới nạp `kernel1.bin` + `rootfs0.bin` (nâng cấp dùng `sysupgrade.bin`); Mi 3 Pro & Viettel vAP-120WD cài mới dùng `factory.bin` (nâng cấp dùng `sysupgrade.bin`).",
+          ])
+          mid = os.environ.get("MATRIX_ID", "")
+          if mid == "mediatek-filogic":
+              lines.append("- **Viettel / SDMC NR3053**: Bản U-Boot gốc chọn `sdmc_mt3053` (`factory.ubi` -> `sysupgrade.bin`); bản U-BootMod chọn `viettel_nr3053` (`.itb`). **Viettel 32X6 (256MB/128MB, 1W+2L)** chỉ dùng ảnh `viettel_32x6` (`.itb`) — TUYỆT ĐỐI KHÔNG flash chéo ảnh/FIP giữa NR3053 và 32X6.")
+          elif mid == "ramips-mt7621":
+              lines.append("- **Xiaomi Mi Router 3G / 3 Pro & Viettel vAP-120WD (`ramips-mt7621`)**: Mi 3G cài mới nạp `kernel1.bin` + `rootfs0.bin` (nâng cấp dùng `sysupgrade.bin`); Mi 3 Pro & Viettel vAP-120WD cài mới dùng `factory.bin` (nâng cấp dùng `sysupgrade.bin`).")
+          elif mid == "ipq40xx-generic":
+              lines.append("- **P&W R619AC (`ipq40xx-generic`)**: Bản `p2w_r619ac-128m` yêu cầu máy đã mod bảng phân vùng **MIBIB 128MiB** (`qcom-ipq4019-r619ac-128m.dts`); bản gốc 64MiB dùng `p2w_r619ac-64m` (`factory.bin` / `factory.ubi` / `sysupgrade.bin`).")
+          lines.extend([
               "- **Không giữ cấu hình cũ (`Keep settings`)** khi chuyển từ bản **Full-NSS** sang **Không NSS** hoặc đổi giữa các nhánh Kernel khác nhau.",
               "- Đối chiếu mã kiểm tra trong tệp `sha256sums` đi kèm trước khi nạp firmware.",
           ])
@@ -516,23 +556,8 @@ jobs:
           if-no-files-found: error
           retention-days: 3
 
-      - name: Create GitHub Release (Batched & Rate-Limit Resilient)
-        id: publish
-        continue-on-error: true
+      - name: Stage Release Payload
         if: steps.organize.outputs.status == 'success' && (github.event_name != 'workflow_dispatch' || inputs.release != false)
-        env:
-          GH_TOKEN: ${{ secrets.RELEASE_TOKEN || secrets.GITHUB_TOKEN }}
-          GH_REPO: ${{ github.repository }}
-          RELEASE_BRANCH: master
-          RELEASE_TAG: ${{ matrix.tag_prefix }}-${{ env.BUILD_DATE }}-r${{ github.run_id }}-a${{ github.run_attempt }}
-          RELEASE_PASSWALL: 'false'
-          RELEASE_TITLE: ${{ env.FINAL_RELEASE_TITLE }} ${{ env.BUILD_DATE }}
-          RELEASE_NOTES_FILE: release_notes.md
-          FIRMWARE_DIR: ${{ env.FIRMWARE }}
-        run: python3 "$GITHUB_WORKSPACE/.github/scripts/publish-release.py"
-
-      - name: Stage Fallback Release Payload
-        if: steps.publish.outcome == 'failure'
         env:
           GH_REPO: ${{ github.repository }}
           RELEASE_BRANCH: master
@@ -543,8 +568,8 @@ jobs:
           FIRMWARE_DIR: ${{ env.FIRMWARE }}
         run: python3 "$GITHUB_WORKSPACE/.github/scripts/publish-release.py" --stage-fallback
 
-      - name: Upload Fallback Release Artifact
-        if: steps.publish.outcome == 'failure'
+      - name: Upload Staged Release Artifact
+        if: steps.organize.outputs.status == 'success' && (github.event_name != 'workflow_dispatch' || inputs.release != false)
         uses: actions/upload-artifact@v6
         with:
           name: release-fallback-${{ matrix.tag_prefix }}-r${{ github.run_id }}-a${{ github.run_attempt }}
@@ -556,30 +581,178 @@ jobs:
           retention-days: 1
 
   release-fallback:
-    name: "Publish Fallback Releases [master]"
+    name: "Publish Releases [master]"
     needs: [plan, build]
     if: ${{ !cancelled() && (needs.build.result == 'success' || needs.build.result == 'failure') && (github.event_name != 'workflow_dispatch' || inputs.release != false) }}
+    concurrency:
+      group: duydoan-release-mutation
+      cancel-in-progress: false
+      queue: max
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 60
     permissions:
       contents: write
       actions: write
     steps:
-      - name: Check Pending Fallback Releases
+      - name: Check Staged Releases
         id: check
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          RUN_ID: ${{ github.run_id }}
+          RUN_ATTEMPT: ${{ github.run_attempt }}
+          SOURCE_SHA: ${{ needs.plan.outputs.source_sha }}
+          MATRIX_JSON: ${{ needs.plan.outputs.matrix }}
+          OUT_TSV: ${{ runner.temp }}/fallback_artifacts.tsv
         run: |
-          ATTEMPT_SUFFIX="-r${GITHUB_RUN_ID}-a${GITHUB_RUN_ATTEMPT}"
-          gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts?per_page=100" > /tmp/run_artifacts.json
-          jq -r --arg suf "$ATTEMPT_SUFFIX" '.artifacts[] | select((.name | startswith("release-fallback-")) and (.name | endswith($suf)) and (.expired | not)) | [.id, .name] | @tsv' /tmp/run_artifacts.json > /tmp/fallback_artifacts.tsv
-          if [ -s /tmp/fallback_artifacts.tsv ]; then
-            echo "has_fallback=true" >> "$GITHUB_OUTPUT"
-            cp -f /tmp/fallback_artifacts.tsv "${{ runner.temp }}/fallback_artifacts.tsv"
-          else
-            echo "has_fallback=false" >> "$GITHUB_OUTPUT"
-            echo "No pending fallback releases."
-          fi
+          python3 - << 'PYEOF'
+          import hashlib, json, os, re, subprocess, sys
+
+          repo = os.environ["GH_REPO"]
+          run_id = os.environ["RUN_ID"]
+          max_att = int(os.environ["RUN_ATTEMPT"])
+          source_sha = os.environ["SOURCE_SHA"].strip().lower()
+          out_tsv = os.environ["OUT_TSV"]
+
+          def gh_pages(endpoint: str):
+              res = subprocess.run(["gh", "api", "--paginate", endpoint], capture_output=True, text=True, check=True)
+              dec, idx, s, out = json.JSONDecoder(), 0, res.stdout.strip(), []
+              while idx < len(s):
+                  while idx < len(s) and s[idx].isspace():
+                      idx += 1
+                  if idx >= len(s):
+                      break
+                  obj, idx = dec.raw_decode(s, idx)
+                  out.append(obj)
+              return out
+
+          def verify_existing_published(rel_id: int, tag_name: str, job_id: int) -> None:
+              log_res = subprocess.run(["gh", "api", f"repos/{repo}/actions/jobs/{job_id}/logs"], capture_output=True, text=True)
+              if log_res.returncode != 0:
+                  raise RuntimeError(f"Cannot fetch producer job {job_id} logs to verify {tag_name}")
+              m_cs = re.search(r"TRUSTED_SHA256SUMS_DIGEST=([0-9a-f]{64})\s+RELEASE_TAG=(\S+)", log_res.stdout)
+              if not m_cs or m_cs.group(2) != tag_name:
+                  raise RuntimeError(f"Producer job {job_id} missing matching TRUSTED_SHA256SUMS_DIGEST for {tag_name}")
+              trusted_cs_hex = m_cs.group(1).lower()
+
+              tag_res = subprocess.run(["gh", "api", f"repos/{repo}/git/ref/tags/{tag_name}"], capture_output=True, text=True)
+              if tag_res.returncode != 0:
+                  raise RuntimeError(f"Tag ref missing for {tag_name}")
+              t_obj = json.loads(tag_res.stdout)["object"]
+              if t_obj.get("type") != "commit" or (t_obj.get("sha") or "").lower() != source_sha:
+                  raise RuntimeError(f"Tag {tag_name} does not point to pinned commit {source_sha}")
+
+              rel_res = subprocess.run(["gh", "api", f"repos/{repo}/releases/{rel_id}"], capture_output=True, text=True)
+              if rel_res.returncode != 0:
+                  raise RuntimeError(f"Cannot verify release {rel_id} ({tag_name})")
+              rel_obj = json.loads(rel_res.stdout)
+              if rel_obj.get("draft") is not False or rel_obj.get("tag_name") != tag_name or (rel_obj.get("target_commitish") or "").strip().lower() != source_sha:
+                  raise RuntimeError(f"Release {tag_name} (id={rel_id}) state/target mismatch")
+
+              remote_assets = {}
+              for page in gh_pages(f"repos/{repo}/releases/{rel_id}/assets?per_page=100"):
+                  for a in (page if isinstance(page, list) else []):
+                      d = str(a.get("digest") or "")
+                      if a.get("state") != "uploaded" or not d.startswith("sha256:"):
+                          raise RuntimeError(f"Release {tag_name} asset {a.get('name')} not uploaded/missing digest")
+                      remote_assets[str(a["name"])] = d.split(":", 1)[1].lower()
+              if remote_assets.get("sha256sums") != trusted_cs_hex:
+                  raise RuntimeError(f"Release {tag_name} sha256sums digest disagrees with producer log")
+
+              dl = subprocess.run(["gh", "release", "download", tag_name, "--repo", repo, "-p", "sha256sums", "-O", "-"], capture_output=True)
+              if dl.returncode != 0 or hashlib.sha256(dl.stdout).hexdigest().lower() != trusted_cs_hex:
+                  raise RuntimeError(f"Downloaded sha256sums for {tag_name} failed digest check")
+              expected = {}
+              for line in dl.stdout.decode("utf-8", errors="strict").splitlines():
+                  s = line.strip()
+                  if not s:
+                      continue
+                  ml = re.fullmatch(r"([0-9a-fA-F]{64})\s+\*?(.+)", s)
+                  if not ml:
+                      raise RuntimeError(f"Malformed sha256sums entry in {tag_name}: {s!r}")
+                  expected[ml.group(2).lstrip("./")] = ml.group(1).lower()
+              if not expected or (set(expected.keys()) | {"sha256sums"}) != set(remote_assets.keys()):
+                  raise RuntimeError(f"Asset set mismatch for published release {tag_name}")
+              for fname, exp_hex in expected.items():
+                  if remote_assets.get(fname) != exp_hex:
+                      raise RuntimeError(f"Asset digest mismatch for {fname} in published release {tag_name}")
+
+          planned_prefixes = [
+              str(it["tag_prefix"])
+              for it in json.loads(os.environ.get("MATRIX_JSON", "{}")).get("include", [])
+              if it.get("tag_prefix")
+          ]
+          if not planned_prefixes:
+              print("::error::Empty planned matrix prefixes; refusing release discovery.", file=sys.stderr)
+              sys.exit(1)
+
+          latest_exec = {}
+          for att in range(1, max_att + 1):
+              for page in gh_pages(f"repos/{repo}/actions/runs/{run_id}/attempts/{att}/jobs?per_page=100"):
+                  for job in (page.get("jobs", []) if isinstance(page, dict) else []):
+                      m = re.match(r"^Build\s+\[([A-Za-z0-9._-]+)\]", str(job.get("name") or ""))
+                      if not m:
+                          continue
+                      job_att = int(job.get("run_attempt") or att)
+                      conc = str(job.get("conclusion") or "")
+                      jid = int(job.get("id") or 0)
+                      prev = latest_exec.get(m.group(1))
+                      if prev is None or job_att >= prev[0]:
+                          latest_exec[m.group(1)] = (job_att, conc, jid)
+
+          unresolved = [
+              p for p in planned_prefixes
+              if p not in latest_exec or latest_exec[p][2] <= 0 or not latest_exec[p][1]
+          ]
+          if unresolved:
+              print(f"::error::Missing resolved producer job(s) for planned prefix(es): {', '.join(unresolved)}", file=sys.stderr)
+              sys.exit(1)
+
+          succeeded = {pref: (att, jid) for pref, (att, conc, jid) in latest_exec.items() if pref in planned_prefixes and conc == "success"}
+
+          art_map = {}
+          for page in gh_pages(f"repos/{repo}/actions/runs/{run_id}/artifacts?per_page=100"):
+              for art in (page.get("artifacts", []) if isinstance(page, dict) else []):
+                  if not art.get("expired") and str(art.get("name") or "").startswith("release-fallback-"):
+                      art_map[str(art["name"])] = int(art["id"])
+
+          published = {}
+          tag_re = re.compile(rf"^(.+)-\d{{4}}\.\d{{2}}\.\d{{2}}-\d{{4}}-r{re.escape(run_id)}-a(\d+)$")
+          for page in gh_pages(f"repos/{repo}/releases?per_page=100"):
+              for rel in (page if isinstance(page, list) else []):
+                  if rel.get("draft"):
+                      continue
+                  tname = str(rel.get("tag_name") or "")
+                  m = tag_re.fullmatch(tname)
+                  if m:
+                      published[(m.group(1), int(m.group(2)))] = (int(rel["id"]), tname)
+
+          rows, missing = [], []
+          for pref, (att, jid) in sorted(succeeded.items()):
+              aname = f"release-fallback-{pref}-r{run_id}-a{att}"
+              if (pref, att) in published:
+                  rel_id, tname = published[(pref, att)]
+                  verify_existing_published(rel_id, tname, jid)
+                  print(f">> Verified already-published {tname} (id={rel_id}, producer log/tag/assets/digests 100% matched); skipping.", flush=True)
+                  if aname in art_map:
+                      subprocess.run(["gh", "api", "-X", "DELETE", f"repos/{repo}/actions/artifacts/{art_map[aname]}"], check=False)
+              elif aname in art_map:
+                  rows.append((art_map[aname], aname))
+              else:
+                  missing.append(aname)
+
+          if missing:
+              print(f"::error::Missing staged release artifact(s) for succeeded build(s): {', '.join(missing)}", file=sys.stderr)
+              sys.exit(1)
+
+          with open(out_tsv, "w", encoding="utf-8", newline="\n") as f:
+              for aid, aname in rows:
+                  f.write(f"{aid}\t{aname}\n")
+
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8", newline="\n") as out:
+              out.write(f"has_fallback={'true' if rows else 'false'}\n")
+          print(f">> Found {len(rows)} staged release artifact(s) to publish.", flush=True)
+          PYEOF
 
       - name: Checkout Publisher Script
         if: steps.check.outputs.has_fallback == 'true'
@@ -592,6 +765,7 @@ jobs:
       - name: Publish Fallback Releases (Fresh Token)
         if: steps.check.outputs.has_fallback == 'true'
         env:
+          ART_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GH_TOKEN: ${{ secrets.RELEASE_TOKEN || secrets.GITHUB_TOKEN }}
           EXPECTED_RELEASE_SOURCE_SHA: ${{ needs.plan.outputs.source_sha }}
         run: |
@@ -608,10 +782,10 @@ jobs:
             dl_ok=0
             for attempt in 1 2 3; do
               sas_url=$(curl -fsS -o /dev/null -w '%{redirect_url}' \
-                -H "Authorization: Bearer $GH_TOKEN" \
+                -H "Authorization: Bearer $ART_TOKEN" \
                 -H "Accept: application/vnd.github+json" \
                 -H "X-GitHub-Api-Version: 2022-11-28" \
-                "https://api.github.com/repos/$GITHUB_REPOSITORY/actions/artifacts/$aid/zip")
+                "https://api.github.com/repos/$GITHUB_REPOSITORY/actions/artifacts/$aid/zip" || true)
               [ -n "$sas_url" ] || { sleep 10; continue; }
               rm -f "$zip" "${zip}.aria2"
               if aria2c -x 8 -s 8 -k 16M --file-allocation=none --max-tries=1 --timeout=60 --connect-timeout=20 --summary-interval=15 -d /mnt/fb_work -o "fb_${aid}.zip" "$sas_url"; then
@@ -628,7 +802,7 @@ jobs:
             fi
             rm -f "$zip"
             if python3 "$GITHUB_WORKSPACE/.github/scripts/publish-release.py" --publish-fallback "$dir"; then
-              gh api -X DELETE "repos/$GITHUB_REPOSITORY/actions/artifacts/$aid" || true
+              GH_TOKEN="$ART_TOKEN" gh api -X DELETE "repos/$GITHUB_REPOSITORY/actions/artifacts/$aid" || true
             else
               echo "::error::Fallback publish failed for $aname ($aid)" >&2
               failed=$((failed + 1))
@@ -652,7 +826,7 @@ jobs:
       - name: Prune Superseded Caches for master
         run: |
           set -euo pipefail
-          for tid in qualcomm-ipq60xx qualcomm-ipq807x mediatek-filogic ramips-mt7621 x86-64; do
+          for tid in mediatek-filogic ramips-mt7621 ipq40xx-generic x86-64; do
             prefix="wrt-master-${tid}-"
             kept=0
             while IFS=$'\t' read -r cid ckey; do
@@ -678,6 +852,8 @@ jobs:
           BUILD_RESULT: ${{ (needs.build.result == 'success' && (needs.release-fallback.result == 'success' || needs.release-fallback.result == 'skipped')) && 'success' || needs.build.result == 'cancelled' && 'cancelled' || 'failure' }}
           REPO: ${{ github.repository }}
           RUN_ID: ${{ github.run_id }}
+          RUN_ATTEMPT: ${{ github.run_attempt }}
+          MATRIX_JSON: ${{ needs.plan.outputs.matrix }}
           BRANCH: "master"
           WORKFLOW_NAME: ${{ github.workflow }}
           VM_WEBHOOK_URL: ${{ secrets.VM_WEBHOOK_URL }}
@@ -697,12 +873,19 @@ jobs:
           secret = os.environ.get("VM_WEBHOOK_SECRET", "").strip().encode("utf-8")
           repo = os.environ.get("REPO", "")
           run_id = os.environ.get("RUN_ID", "")
+          run_attempt = os.environ.get("RUN_ATTEMPT", "1")
+          try:
+              expected_prefixes = [str(it["tag_prefix"]) for it in json.loads(os.environ.get("MATRIX_JSON", "{}")).get("include", []) if it.get("tag_prefix")]
+          except Exception:
+              expected_prefixes = []
           delivered = False
           for attempt in range(1, 4):
               payload = {
                   "event": "build_completed",
                   "repo": repo,
                   "run_id": run_id,
+                  "run_attempt": run_attempt,
+                  "expected_tag_prefixes": expected_prefixes,
                   "branch": "master",
                   "workflow": os.environ.get("WORKFLOW_NAME", ""),
                   "result": os.environ.get("BUILD_RESULT", "unknown"),
