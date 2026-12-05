@@ -439,7 +439,7 @@ config KERNEL_DEBUG_KERNEL
 
 config KERNEL_DEBUG_INFO
 	bool "Compile the kernel with debug information"
-	depends on !TARGET_qualcommax && !TARGET_ipq806x
+	depends on !TARGET_qualcommax && !TARGET_ipq806x && !TARGET_qualcommbe
 	default y if !SMALL_FLASH
 	select KERNEL_DEBUG_KERNEL
 	help
@@ -563,7 +563,7 @@ config KERNEL_KPROBE_EVENTS
 
 config KERNEL_BPF_EVENTS
 	bool "Compile the kernel with BPF event support"
-	depends on !TARGET_qualcommax && !TARGET_ipq806x
+	depends on !TARGET_qualcommax && !TARGET_ipq806x && !TARGET_qualcommbe
 	default y if !SMALL_FLASH
 	select KERNEL_KPROBES
 	help
@@ -574,7 +574,7 @@ config KERNEL_BPF_EVENTS
 
 config KERNEL_BPF_STREAM_PARSER
 	bool "Enable BPF stream parser support"
-	depends on !TARGET_qualcommax && !TARGET_ipq806x
+	depends on !TARGET_qualcommax && !TARGET_ipq806x && !TARGET_qualcommbe
 	default y if !SMALL_FLASH
 	help
 	  Enable BPF socket maps and stream parsing required by dae/daed.
