@@ -398,6 +398,7 @@ platform_check_image() {
 	gatonetworks,gdsp|\
 	globitel,bt-r320|\
 	h3c,magic-nx30-pro|\
+	imou,hx21|\
 	imou,lc-hx3001|\
 	jcg,q30-pro|\
 	jdcloud,re-cp-03|\
@@ -409,6 +410,8 @@ platform_check_image() {
 	nokia,ea0326gmp|\
 	netis,eap930-v1|\
 	netis,n6-v2|\
+	netis,nx30v2|\
+	netis,nx31|\
 	netis,nx32u|\
 	openwrt,one|\
 	netcore,n60|\
@@ -416,7 +419,9 @@ platform_check_image() {
 	qihoo,360t7|\
 	qihoo,360t7-ubi|\
 	routerich,ax3000-ubootmod|\
+	routerich,be7200|\
 	ruijie,rg-x60-new-ubi|\
+	snr,snr-cpe-ax2|\
 	teralink,tl3020-256mb|\
 	tplink,tl-7dr7230-v1|\
 	tplink,tl-7dr7230-v2|\
@@ -432,7 +437,8 @@ platform_check_image() {
 	xiaomi,redmi-router-ax6000-ubootmod|\
 	xiaomi,mi-router-wr30u-ubootmod|\
 	wirelesstag,zx7981pd-ubootmod|\
-	zyxel,ex5601-t0-ubootmod)
+	zyxel,ex5601-t0-ubootmod|\
+	zyxel,wx5600-t0-ubootmod)
 		fit_check_image "$1"
 		return $?
 		;;

@@ -1,6 +1,6 @@
 # Duydoan ImmortalWrt Firmware Suite (`25.12` Kernel 6.12 Full-NSS / HNAT-WED • `SNAPSHOT` Kernel 6.18)
 
-Hệ thống biên dịch tự động Multi-Target cho router **Qualcomm IPQ60xx / IPQ807x** và **MediaTek Filogic (MT7981 / MT7986 / MT7987 / MT7988)**, tích hợp sẵn trình quay số 5G & Nhà Thông Minh `luci-app-doanduy-modem`, LuCI Argon Tiếng Việt, nhận diện đồng nhất `DOANDUY` (`DOANDUY_2.4G` / `DOANDUY_5G` / `DOANDUY_6G`).
+Hệ thống biên dịch tự động Multi-Target cho router **Qualcomm IPQ60xx / IPQ807x / IPQ40xx (P&W R619AC)**, **MediaTek Filogic (MT7981 / MT7986 / MT7987 / MT7988)**, **Ramips MT7621**, **Rockchip ARMv8 (70 bo mạch)** và **x86-64**, tích hợp sẵn trình quay số 5G & Nhà Thông Minh `luci-app-doanduy-modem`, LuCI Argon Tiếng Việt, Wake-on-LAN, ttyd và nhận diện đồng nhất `DOANDUY` (`DOANDUY_2.4G` / `DOANDUY_5G` / `DOANDUY_6G`).
 
 ## Build thử trình quay số DoanDuy
 
@@ -16,21 +16,23 @@ gói đã dùng để build.
 
 ---
 
-## 🗂️ Bảng Ánh Xạ 5 Nhánh Chiến Lược ↔ 7 Kịch Bản & Lịch Build Tự Động Hàng Đêm (ICT / GMT+7)
+## 🗂️ Bảng Ánh Xạ 5 Nhánh Chiến Lược ↔ 8 Kịch Bản & Điều Phối Tự Động Hàng Đêm (ICT / GMT+7)
 
-> **Lịch cron đặt trên nhánh mặc định `master`:** 2 tác vụ hệ thống (`00:07` Auto-Clean, `00:17` Sync) chạy trước 28 phút; 5 pipeline build chính giãn cách đều **40–45 phút** (`00:45`, `01:25`, `02:05`, `02:45`, `03:30`) để không bao giờ đụng trần 20 job đồng thời của GitHub Actions và hoàn tất sạch trước 05:30 sáng mỗi ngày:
+> **Kiến trúc Single Orchestrator (chống trùng lịch & vượt trần 20 job):** Máy ảo Debian (`/usr/local/bin/daily_github_firmware_trigger.sh`, crontab `00:05 ICT`) là bộ điều phối duy nhất gọi API theo từng đợt (`-r master -f release=true`, chỉ kích đợt tiếp theo khi số job đang chạy `<= 4`), còn GitHub Actions giữ duy nhất lịch dự phòng `Auto-Clean` lúc `00:07 ICT` (`7 17 * * *` UTC). Toàn bộ 18 Release (13 cache prefix ≤ 6 GB) hoàn tất sạch trước 05:30 sáng mỗi ngày:
 
-| STT | Lịch Tự Động (ICT) | Cron (UTC) | Nhánh Nguồn | Nền Tảng & Kernel | Tăng Tốc Phần Cứng | Dòng Máy Build | PassWall | Kịch Bản GitHub Actions |
+| STT | Thứ Tự Đêm (ICT) | Nguồn Điều Phối | Nhánh Nguồn | Nền Tảng & Kernel | Tăng Tốc Phần Cứng | Dòng Máy Build | PassWall | Kịch Bản GitHub Actions |
 | :-: | :-: | :-: | :--- | :--- | :--- | :--- | :--- | :--- |
-| **1** | **00:07** | `7 17 * * *` | *(Hệ thống)* | Auto-Clean | Giữ 1 release/nhóm & cache mới nhất, bảo vệ run đang chạy | — | — | `Auto-Clean & Release Purge` |
-| **2** | **00:17** | `17 17 * * *` | `master`, `master-passwall`, `rockchip` | Sync Upstream | Đồng bộ `immortalwrt:master` (bảo toàn config & DTS DOANDUY) | — | — | `Sync Upstream ImmortalWrt (master->SNAPSHOT)` |
-| **3** | **00:45** | `45 17 * * *` | **`master`** *(default)* | **ImmortalWrt `SNAPSHOT`** (`Kernel 6.18`, `apk`) | `mt76` + **PPE HNAT/WED** + `bridger` | **Filogic** (`NR3053`, `32X6`, TUF-AX6000, AX3000T...) + **Ramips MT7621** (**Xiaomi 3G**, **Xiaomi 3 Pro**, **Viettel vAP-120WD**) + **x86-64** | ❌ `[Không PassWall]` | `[master] Build Filogic + MT7621 (Xiaomi 3G/3Pro, Viettel) + x86-64 (K6.18) [Không PassWall]` |
-| **4** | **01:25** | `25 18 * * *` | **`filogic-wed-25.12`** | **ImmortalWrt `25.12`** (`Kernel 6.12`, `apk`) | **`mt_wifi` + HNAT/WED** (`kmod-mediatek_hnat` + `warp`) | **MediaTek Filogic:** `MT7981` (**Viettel NR3053**, **Viettel 32X6**, 98 máy) + `MT7986` (25 máy) | ⚙️ `false` / `true` / `both` | `[filogic-wed-25.12] Build MediaTek MT7981 + MT7986 (Kernel 6.12 \| mt_wifi + HNAT/WED)` |
-| **5** | **02:05** | `5 19 * * *` | **`qualcomm-nss-25.12`** | **ImmortalWrt `25.12`** (`Kernel 6.12`, `apk`) | **Full-NSS 12.5** (`NSS-LibWrt` + `sqm-scripts-nss`) | **Qualcomm IPQ:** `IPQ60xx` (AX6600...) + `IPQ807x` (`ALL_PROFILES`) | ⚙️ `false` / `true` / `both` | `[qualcomm-nss-25.12] Build Qualcomm IPQ60xx + IPQ807x (Kernel 6.12 \| Full-NSS 12.5)` |
-| **6** | **02:45** | `45 19 * * *` | **`master-passwall`** | **ImmortalWrt `SNAPSHOT`** (`Kernel 6.18`, `apk`) | `mt76` + **PPE HNAT/WED** + `bridger` | **Filogic** (`NR3053`, `32X6`, ...) + **Ramips MT7621** (**Xiaomi 3G**, **Xiaomi 3 Pro**) + **x86-64** | ✅ `[Có PassWall 2]` (`sing-box`, `nftables`, `chinadns-ng`, `geoview`, `Tiếng Việt`) | `[master-passwall] Build Filogic + MT7621 (Xiaomi 3G/3Pro) + x86-64 (K6.18) [Có PassWall]` |
-| **7** | **03:30** | `30 20 * * *` | **`rockchip`** | **ImmortalWrt `SNAPSHOT`** (`Kernel 6.18`, `apk`) | Mainline NFTables Flow Offload + BBR | **Rockchip ARMv8:** `NanoPi R2S..R6S`, `R66S/R68S`, `T68M`, `OPi5+` | ⚙️ `false` / `true` / `both` | `[rockchip] Build Rockchip ARMv8 (R2S..R6S, R66S/R68S, T68M, OPi5+) (K6.18)` |
+| **1** | **00:05 / 00:07** | Debian VM + Cron `7 17 * * *` | *(Hệ thống)* | Auto-Clean | Giữ 1 release/nhóm (xếp theo Run ID) & 1 cache/prefix | — | — | `Auto-Clean & Release Purge` |
+| **2** | **Đợt 0 (chờ xong)** | Debian VM | `master`, `master-passwall`, `rockchip` | Sync Upstream | Đồng bộ `immortalwrt:master` (bảo toàn config, DTS & Rockchip patches) | — | — | `Sync Upstream ImmortalWrt (master->SNAPSHOT)` |
+| **3** | **Đợt 1** | Debian VM | **`master`** *(default)* | **ImmortalWrt `SNAPSHOT`** (`Kernel 6.18`, `apk`) | `mt76` + **PPE HNAT/WED** + `bridger` | **Filogic** (`NR3053`, `32X6`, TUF-AX6000...) + **MT7621** (`Mi 3G`, `3 Pro`, `vAP-120WD`) + **IPQ40xx** (`P&W R619AC 128M/64M`) + **x86-64** | ❌ `[Không PassWall]` | `[master] Build Filogic + MT7621 + IPQ40xx (R619AC) + x86-64 (K6.18) [Không PassWall]` |
+| **4** | **Đợt 1** | Debian VM | **`rockchip`** | **ImmortalWrt `SNAPSHOT`** (`Kernel 6.18`, `apk`) | Mainline NFTables Flow Offload + BBR | **Rockchip ARMv8 (70 bo mạch):** `NanoPi R2S..R6S/R76S`, `R66S/R68S`, `T68M`, `OPi5+`, `Radxa 2A/2F/5A/5B/5C`... | ⚙️ `false` / `true` / `both` | `[rockchip] Build Rockchip ARMv8 (70 Boards: R2S..R6S, R66S/R68S, T68M, OPi5+, Radxa) (K6.18)` |
+| **5** | **Đợt 2** | Debian VM | **`master-passwall`** | **ImmortalWrt `SNAPSHOT`** (`Kernel 6.18`, `apk`) | `mt76` + **PPE HNAT/WED** + `bridger` | **Filogic** + **MT7621** (`Mi 3G`, `3 Pro`) + **IPQ40xx** (`P&W R619AC 128M`) + **x86-64** | ✅ `[Có PassWall 2]` (`sing-box`, `nftables`, `chinadns-ng`, `geoview`, `Tiếng Việt`) | `[master-passwall] Build Filogic + MT7621 + IPQ40xx (R619AC 128M) + x86-64 (K6.18) [Có PassWall]` |
+| **6** | **Đợt 2** | Debian VM | **`filogic-wed-25.12`** | **ImmortalWrt `25.12`** (`Kernel 6.12`, `apk`) | **`mt_wifi` + HNAT/WED** (`kmod-mediatek_hnat` + `warp`) | **MediaTek Filogic:** `MT7981` (`NR3053`, `32X6`, `sdmc_mt3053`...) + `MT7986` (`TUF-AX4200/AX6000`...) | ⚙️ `false` / `true` / `both` | `[filogic-wed-25.12] Build MediaTek MT7981 + MT7986 (Kernel 6.12 \| mt_wifi + HNAT/WED)` |
+| **7** | **Đợt 3** | Debian VM | **`qualcomm-nss-25.12`** | **ImmortalWrt `25.12`** (`Kernel 6.12`, `apk`) | **Full-NSS 12.5** (`NSS-LibWrt` + `sqm-scripts-nss`) | **Qualcomm IPQ:** `IPQ60xx` (`JDC AX6600`...) + `IPQ807x` (`ALL_PROFILES` + Flash Guard) | ⚙️ `false` / `true` / `both` | `[qualcomm-nss-25.12] Build Qualcomm IPQ60xx + IPQ807x (Kernel 6.12 \| Full-NSS 12.5)` |
+| **8** | **Cuối đêm (nếu cần)** | Debian VM / Thủ công | *(Tiện ích)* | Fallback Publisher | Tự động phát hành các artifact `release-fallback-*` chưa xuất bản | — | — | `[Utility] Publish Pending Fallback Releases` |
 
-> **Lưu ý thiết bị Viettel & Xiaomi MT7621:**
+> **Lưu ý thiết bị Viettel, Xiaomi MT7621 & P&W R619AC (`ipq40xx`):**
+> - **P&W R619AC (`qcom-ipq4019`)**: **`p2w_r619ac-128m`** có trên cả `master` (NoPassWall) và `master-passwall` (PassWall 2 Sing-Box) — **yêu cầu máy đã mod bảng phân vùng MIBIB 128MiB** (`qcom-ipq4019-r619ac-128m.dts`). Bản **`p2w_r619ac-64m`** chỉ build trên `master` (NoPassWall) để đảm bảo dung lượng overlay.
 > - **Viettel SDMC NR3053** (`512MB RAM / 256MB NAND / 1W+3L`): `sdmc_mt3053` (U-Boot gốc `.bin`/`factory.ubi`) và `viettel_nr3053` (U-BootMod `.itb`) có trên `filogic-wed-25.12`, `master`, `master-passwall`.
 > - **Viettel 32X6** (`256MB RAM / 128MB NAND / 1W+2L`): `viettel_32x6` (U-BootMod `.itb`) có trên `filogic-wed-25.12`, `master`, `master-passwall` — **TUYỆT ĐỐI KHÔNG flash chéo ảnh/FIP với NR3053**.
 > - **Viettel vAP-120WD** (`MT7621AT`, `128MB RAM / 128MB NAND`): có trên `master` (`ramips-mt7621`, **Không PassWall** để tránh OOM trên RAM 128MB).
@@ -44,7 +46,7 @@ gói đã dùng để build.
 ## 🧭 Chọn Nhanh Bản ROM Phù Hợp
 
 - **Router Qualcomm IPQ60xx / IPQ807x (JDC AX6600, Swaiot S10-SKY, Xiaomi AX3600/AX6/AX9000...):**
-  - Chọn nhánh **`qualcomm-nss-25.12`** (Kernel 6.12 + **Full-NSS 12.5**, nhẹ CPU, NAT/PPPoE tốc độ cao, hỗ trợ cả biến thể `Không PassWall` và `Có PassWall 2`). *(Hai nhánh `master` / `master-passwall` hiện build ma trận Filogic + MT7621 + x86-64).*
+  - Chọn nhánh **`qualcomm-nss-25.12`** (Kernel 6.12 + **Full-NSS 12.5**, nhẹ CPU, NAT/PPPoE tốc độ cao, hỗ trợ cả biến thể `Không PassWall` và `Có PassWall 2`). *(Hai nhánh `master` / `master-passwall` build ma trận Filogic + MT7621 + IPQ40xx R619AC + x86-64).*
 - **Router MediaTek Filogic (ASUS TUF-AX4200/AX6000, Viettel NR3053, Cudy, Xiaomi AX3000T/AX6000...):**
   - Muốn **`mt_wifi` + HNAT/WED** (sóng Wi-Fi khỏe từ driver hãng MediaTek + HNAT/WED phần cứng) 👉 chọn **`filogic-wed-25.12`** (Kernel 6.12).
   - Muốn **`mt76` + PPE HNAT/WED / MT7988 / Wi-Fi 7 / Kernel 6.18** 👉 chọn **`master`** hoặc **`master-passwall`**.

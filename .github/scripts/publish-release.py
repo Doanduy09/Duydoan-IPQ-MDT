@@ -25,15 +25,13 @@ SKIP_NAMES = {"release_notes.md", "release-fallback.json"}
 FALLBACK_META_NAME = "release-fallback.json"
 FALLBACK_KEYS = ("GH_REPO", "RELEASE_TAG", "RELEASE_TITLE", "RELEASE_SOURCE_SHA", "RELEASE_BRANCH", "RELEASE_PASSWALL", "EXPECTED_BUILD_TARGET", "REQUIRED_DEVICE_PROFILE", "EXPECTED_MODEM_VERSION")
 SOURCE_SHA_RE = re.compile(r"[0-9a-f]{40}")
-TARGET_TAIL_RE = re.compile(r"((?:qualcommax-ipq60xx|qualcommax-ipq807x|mediatek-filogic|x86-64|rockchip-armv8|ramips-mt7621).*)$")
+TARGET_TAIL_RE = re.compile(r"((?:qualcommax-ipq60xx|qualcommax-ipq807x|ipq40xx-generic|mediatek-filogic|x86-64|rockchip-armv8|ramips-mt7621).*)$")
 
 
 def compute_doanduy_prefix(tag: str, has_pw: bool) -> str:
     t_low = tag.lower()
     pw_tag = "PassWall" if has_pw else "NoPassWall"
-    if "24.10" in t_low or "immortalwrt-24" in t_low:
-        ver_tag = "24.10"
-    elif "6.12-fullnss" in t_low or "25.12-nss" in t_low or "qualcomm-nss" in t_low:
+    if "6.12-fullnss" in t_low or "25.12-nss" in t_low or "qualcomm-nss" in t_low:
         ver_tag = "25.12-NSS"
     elif "6.12-filogic" in t_low or "25.12-wed" in t_low or "filogic-wed" in t_low or "hnat" in t_low:
         ver_tag = "25.12-HNAT-WED"
@@ -185,7 +183,7 @@ def verify_rom_release_gate(assets: list[str], has_pw: bool) -> dict[str, str]:
         "kmod-usb-net-cdc-mbim",
         "kmod-usb-serial-option",
     ]
-    if target != "ramips-mt7621":
+    if target not in {"ramips-mt7621", "ipq40xx-generic"}:
         required_pkgs.extend([
             "kmod-wwan",
             "kmod-mhi-bus",
@@ -310,35 +308,26 @@ def run_with_backoff(desc: str, args, timeout=300) -> None:
         raise RuntimeError(f"{desc} failed after {attempt} attempt(s): {err}")
 
 
-def resolve_branch_head_sha(repo: str, branch: str) -> str:
-    if not branch:
-        return ""
-    res = run_gh(["api", f"repos/{repo}/git/ref/heads/{branch}"], timeout=60)
-    if res.returncode != 0:
-        return ""
-    try:
-        sha = json.loads(res.stdout)["object"]["sha"].strip().lower()
-    except Exception:
-        return ""
-    return sha if SOURCE_SHA_RE.fullmatch(sha) else ""
-
-
-def ensure_draft_release(repo: str, tag: str, title: str, notes_file: str, source_sha: str, branch: str = "") -> None:
-    allowed_shas = {source_sha}
-    branch_head_sha = resolve_branch_head_sha(repo, branch) if branch else ""
-    if branch_head_sha:
-        allowed_shas.add(branch_head_sha)
-    default_head_sha = (os.environ.get("GITHUB_SHA") or "").strip().lower()
-    if SOURCE_SHA_RE.fullmatch(default_head_sha):
-        allowed_shas.add(default_head_sha)
-
-    view_args = ["release", "view", tag, "--repo", repo, "--json", "isDraft,targetCommitish"]
+def ensure_draft_release(repo: str, tag: str, title: str, notes_file: str, source_sha: str) -> tuple[int, bool]:
+    """Ensure a draft release exists strictly at `source_sha`.
+    Returns `(release_id, already_published)`. If the release is already published at `source_sha`,
+    the caller verifies remote asset names, sizes, `uploaded` state, and SHA-256 digests before
+    treating a retried fallback as complete.
+    """
+    view_args = ["release", "view", tag, "--repo", repo, "--json", "databaseId,isDraft,targetCommitish"]
     response = run_gh(view_args, timeout=60)
-    existing_draft = response.returncode == 0
-    if existing_draft:
+    existing_release = response.returncode == 0
+    existing_id = 0
+    already_published = False
+    if existing_release:
         existing = json.loads(response.stdout)
-        if not existing["isDraft"] or existing["targetCommitish"].lower() not in allowed_shas:
-            raise RuntimeError(f"Release {tag} already exists and is not a draft for {source_sha}")
+        existing_id = int(existing.get("databaseId") or 0)
+        existing_commitish = (existing.get("targetCommitish") or "").strip().lower()
+        if existing_commitish != source_sha:
+            raise RuntimeError(
+                f"Release {tag} already exists at {existing_commitish or 'unknown'} (expected exact source_sha {source_sha})"
+            )
+        already_published = not bool(existing.get("isDraft"))
     elif "release not found" not in response.stderr.lower():
         raise RuntimeError(f"Could not check release {tag}: {response.stderr.strip()}")
 
@@ -346,47 +335,50 @@ def ensure_draft_release(repo: str, tag: str, title: str, notes_file: str, sourc
     tag_response = run_gh(["api", f"repos/{repo}/git/ref/tags/{tag}"], timeout=60)
     if tag_response.returncode == 0:
         target = json.loads(tag_response.stdout)["object"]
-        if target["type"] != "commit" or target["sha"].lower() not in allowed_shas:
+        if target["type"] != "commit" or target["sha"].lower() != source_sha:
             raise RuntimeError(f"Tag {tag} already exists and does not point to {source_sha}")
-    elif "HTTP 404" not in tag_response.stderr:
+    elif "HTTP 404" in tag_response.stderr:
+        if already_published:
+            raise RuntimeError(f"Published release {tag} is missing required Git tag ref pointing to {source_sha}")
+    else:
         raise RuntimeError(f"Could not check tag {tag}: {tag_response.stderr.strip()}")
-    if existing_draft:
-        return
+    if existing_release:
+        return existing_id, already_published
 
     notes_args = ["--notes-file", notes_file] if os.path.isfile(notes_file) else ["--notes", title]
-    candidates = [source_sha]
-    if branch_head_sha and branch_head_sha not in candidates:
-        candidates.append(branch_head_sha)
-    if default_head_sha and SOURCE_SHA_RE.fullmatch(default_head_sha) and default_head_sha not in candidates:
-        candidates.append(default_head_sha)
-
-    for idx, target_sha in enumerate(candidates):
-        create_args = ["release", "create", tag, "--repo", repo, "--draft", "--target", target_sha, "--title", title, *notes_args]
+    create_args = ["release", "create", tag, "--repo", repo, "--draft", "--target", source_sha, "--title", title, *notes_args]
+    max_attempts = len(BACKOFF_SCHEDULE) + 1
+    for attempt in range(1, max_attempts + 1):
+        verify_fallback_producer_fresh(repo)
         try:
-            run_with_backoff(f"create draft release {tag}", create_args, timeout=120)
-            if target_sha != source_sha:
-                print(
-                    f"[WARN] Draft release {tag} targeted {target_sha[:12]} instead of older source_sha {source_sha[:12]} "
-                    f"(GitHub workflows:write guard on commit predating workflow edits; built provenance preserved in release_notes.md & modem-source.json).",
-                    flush=True,
-                )
-            return
-        except RuntimeError as exc:
-            if "resource not accessible by integration" in str(exc).lower() and idx + 1 < len(candidates):
-                print(
-                    f"[WARN] create draft release {tag} targeting {target_sha[:12]} hit GitHub workflows:write 403; "
-                    f"retrying with {candidates[idx + 1][:12]}...",
-                    flush=True,
-                )
-                continue
-            raise
+            cres = run_gh(create_args, timeout=120)
+        except subprocess.TimeoutExpired:
+            cres = None
+            cerr = "Timeout after 120s"
+        else:
+            if cres.returncode == 0:
+                break
+            cerr = (cres.stderr or cres.stdout or "").strip()
+        if attempt < max_attempts and (cres is None or is_retryable(cerr)):
+            wait_s = BACKOFF_SCHEDULE[attempt - 1]
+            print(f"[WARN] create draft release {tag} failed (attempt {attempt}/{max_attempts}): {cerr[:240]} -> sleeping {wait_s}s...", flush=True)
+            time.sleep(wait_s)
+            continue
+        raise RuntimeError(f"create draft release {tag} failed after {attempt} attempt(s): {cerr}")
+    created = run_gh(view_args, timeout=60)
+    if created.returncode != 0:
+        raise RuntimeError(f"Created draft release {tag} could not be verified: {created.stderr.strip()}")
+    created_meta = json.loads(created.stdout)
+    if (created_meta.get("targetCommitish") or "").strip().lower() != source_sha:
+        raise RuntimeError(f"Created draft release {tag} target mismatch (expected {source_sha})")
+    return int(created_meta.get("databaseId") or 0), False
 
 
 MIN_FW_IMAGE_BYTES = 4 * 1024 * 1024
 MIN_KERNEL_IMAGE_BYTES = 1 * 1024 * 1024
 SPLIT_KERNEL_RE = re.compile(r"-squashfs-kernel\d*\.bin$", re.I)
 FW_IMAGE_RE = re.compile(
-    r"(?:-squashfs-[^/]+|-(?:factory|sysupgrade|initramfs[^/]*)\.(?:bin|itb|ubi|trx|img))$",
+    r"(?:-squashfs-[^/]+|-(?:factory|sysupgrade|initramfs[^/]*)\.(?:bin|itb|ubi|trx|img|img\.gz))$",
     re.I,
 )
 
@@ -423,54 +415,85 @@ def collect_assets(fw_dir: str):
     return meta_first + fw_files
 
 
-def _fetch_remote_draft_assets(repo: str, tag: str) -> list[dict]:
+def _fetch_remote_release_assets(repo: str, release_id: int) -> list[dict]:
+    if release_id <= 0:
+        raise RuntimeError("Missing numeric release_id for remote asset verification")
     max_attempts = len(BACKOFF_SCHEDULE) + 1
     res = None
     err = ""
     for attempt in range(1, max_attempts + 1):
         try:
-            res = run_gh(["release", "view", tag, "--repo", repo, "--json", "assets"], timeout=60)
+            res = run_gh(["api", f"repos/{repo}/releases/{release_id}/assets?per_page=100", "--paginate"], timeout=90)
         except subprocess.TimeoutExpired:
             res = None
-            err = "Timeout after 60s"
+            err = "Timeout after 90s"
         else:
             if res.returncode == 0:
-                return json.loads(res.stdout).get("assets", [])
+                raw = (res.stdout or "").strip()
+                if not raw:
+                    return []
+                dec = json.JSONDecoder()
+                idx = 0
+                items: list[dict] = []
+                while idx < len(raw):
+                    while idx < len(raw) and raw[idx].isspace():
+                        idx += 1
+                    if idx >= len(raw):
+                        break
+                    obj, idx = dec.raw_decode(raw, idx)
+                    if isinstance(obj, list):
+                        items.extend(obj)
+                return items
             err = (res.stderr or res.stdout or "").strip()
         if attempt < max_attempts and (res is None or is_retryable(err)):
             time.sleep(BACKOFF_SCHEDULE[attempt - 1])
             continue
-        raise RuntimeError(f"Could not inspect remote draft assets for {tag}: {err}")
+        raise RuntimeError(f"Could not inspect remote release assets (id={release_id}): {err}")
     return []
 
 
-def reconcile_draft_assets(repo: str, tag: str, expected_sizes: dict[str, int]) -> None:
-    remote_assets = _fetch_remote_draft_assets(repo, tag)
-    remote_map = {a["name"]: int(a.get("size", -1)) for a in remote_assets}
-    expected_names = set(expected_sizes)
-    stale = sorted(set(remote_map) - expected_names)
-    for name in stale:
-        print(f">> Pruning stale draft asset before publish: {name}", flush=True)
-        run_with_backoff(
-            f"delete stale asset {name}",
-            ["release", "delete-asset", tag, name, "--repo", repo, "--yes"],
-            timeout=120,
-        )
+def verify_remote_assets(
+    repo: str,
+    tag: str,
+    release_id: int,
+    expected_meta: dict[str, tuple[int, str]],
+    allow_prune: bool = True,
+) -> None:
+    remote_assets = _fetch_remote_release_assets(repo, release_id)
+    remote_by_name = {a["name"]: a for a in remote_assets if a.get("name")}
+    expected_names = set(expected_meta)
+    stale = sorted(set(remote_by_name) - expected_names)
     if stale:
-        remote_assets = _fetch_remote_draft_assets(repo, tag)
-        remote_map = {a["name"]: int(a.get("size", -1)) for a in remote_assets}
-        remaining_stale = sorted(set(remote_map) - expected_names)
+        if not allow_prune:
+            raise RuntimeError(f"[ROM GATE] Published release {tag} has unexpected asset(s): {', '.join(stale)}")
+        for name in stale:
+            print(f">> Pruning stale draft asset before publish: {name}", flush=True)
+            run_with_backoff(
+                f"delete stale asset {name}",
+                ["release", "delete-asset", tag, name, "--repo", repo, "--yes"],
+                timeout=120,
+            )
+        remote_assets = _fetch_remote_release_assets(repo, release_id)
+        remote_by_name = {a["name"]: a for a in remote_assets if a.get("name")}
+        remaining_stale = sorted(set(remote_by_name) - expected_names)
         if remaining_stale:
             raise RuntimeError(f"[ROM GATE] Remote draft {tag} still has stale asset(s): {', '.join(remaining_stale)}")
-    bad_state = [a["name"] for a in remote_assets if a.get("state") and str(a.get("state")).lower() != "uploaded"]
+    bad_state = [a["name"] for a in remote_assets if str(a.get("state") or "").lower() != "uploaded"]
     if bad_state:
-        raise RuntimeError(f"[ROM GATE] Remote draft {tag} has incomplete asset state: {', '.join(sorted(bad_state))}")
-    missing = sorted(expected_names - set(remote_map))
+        raise RuntimeError(f"[ROM GATE] Remote release {tag} has non-uploaded asset state: {', '.join(sorted(bad_state))}")
+    missing = sorted(expected_names - set(remote_by_name))
     if missing:
-        raise RuntimeError(f"[ROM GATE] Remote draft {tag} missing expected asset(s): {', '.join(missing)}")
-    size_mismatch = [n for n, sz in expected_sizes.items() if remote_map.get(n) != sz]
+        raise RuntimeError(f"[ROM GATE] Remote release {tag} missing expected asset(s): {', '.join(missing)}")
+    size_mismatch = [n for n, (sz, _) in expected_meta.items() if int(remote_by_name[n].get("size", -1)) != sz]
     if size_mismatch:
-        raise RuntimeError(f"[ROM GATE] Remote draft {tag} asset size mismatch: {', '.join(sorted(size_mismatch))}")
+        raise RuntimeError(f"[ROM GATE] Remote release {tag} asset size mismatch: {', '.join(sorted(size_mismatch))}")
+    digest_mismatch = [
+        n
+        for n, (_, sha) in expected_meta.items()
+        if str(remote_by_name[n].get("digest") or "").strip().lower() != f"sha256:{sha}"
+    ]
+    if digest_mismatch:
+        raise RuntimeError(f"[ROM GATE] Remote release {tag} asset SHA-256 mismatch: {', '.join(sorted(digest_mismatch))}")
 
 
 def upload_batch(repo: str, tag: str, batch_paths, batch_idx: int, total_batches: int) -> None:
@@ -551,10 +574,190 @@ def load_fallback_env(fallback_dir: str) -> None:
     meta_sha = str(meta.get("RELEASE_SOURCE_SHA", "")).strip().lower()
     if expected_sha and meta_sha != expected_sha:
         raise RuntimeError(f"[FALLBACK] RELEASE_SOURCE_SHA mismatch: metadata={meta_sha!r}, workflow={expected_sha!r}")
+    expected_run_id = (os.environ.get("EXPECTED_FALLBACK_RUN_ID") or "").strip()
+    expected_attempt = (os.environ.get("EXPECTED_FALLBACK_ATTEMPT") or "").strip()
+    expected_prefix = (os.environ.get("EXPECTED_FALLBACK_PREFIX") or "").strip()
+    meta_tag = str(meta.get("RELEASE_TAG", "")).strip()
+    if expected_prefix:
+        pm = re.fullmatch(r"(.+)-\d{4}\.\d{2}\.\d{2}-\d{4}-r(\d+)-a(\d+)", meta_tag)
+        if not pm or pm.group(1) != expected_prefix:
+            raise RuntimeError(f"[FALLBACK] RELEASE_TAG {meta_tag!r} prefix disagrees with expected {expected_prefix!r}")
+    if expected_run_id:
+        rm = re.search(r"-r(\d+)-a(\d+)$", meta_tag)
+        if not rm or rm.group(1) != expected_run_id:
+            raise RuntimeError(f"[FALLBACK] RELEASE_TAG {meta_tag!r} does not match producing run ID {expected_run_id}")
+        if expected_attempt and rm.group(2) != expected_attempt:
+            raise RuntimeError(f"[FALLBACK] RELEASE_TAG {meta_tag!r} attempt disagrees with artifact attempt {expected_attempt}")
+        if not expected_sha:
+            raise RuntimeError("[FALLBACK] Manual fallback recovery requires EXPECTED_RELEASE_SOURCE_SHA from trusted producer")
+        meta_branch = str(meta.get("RELEASE_BRANCH", "")).strip()
+        if not meta_branch or not SOURCE_SHA_RE.fullmatch(meta_sha):
+            raise RuntimeError("[FALLBACK] Missing RELEASE_BRANCH or valid RELEASE_SOURCE_SHA in fallback metadata")
+        cmp_res = run_gh(["api", f"repos/{meta_repo}/compare/{meta_sha}...{meta_branch}"], timeout=60)
+        if cmp_res.returncode != 0:
+            raise RuntimeError(f"[FALLBACK] Could not verify {meta_sha} on {meta_branch}: {cmp_res.stderr.strip()}")
+        cmp_status = json.loads(cmp_res.stdout).get("status", "")
+        if cmp_status not in {"identical", "ahead"}:
+            raise RuntimeError(f"[FALLBACK] Commit {meta_sha} is not on branch {meta_branch} (compare status={cmp_status!r})")
+        run_branch = (os.environ.get("EXPECTED_FALLBACK_RUN_BRANCH") or "").strip()
+        run_sha = (os.environ.get("EXPECTED_FALLBACK_RUN_SHA") or "").strip().lower()
+        if run_branch and run_branch == meta_branch and SOURCE_SHA_RE.fullmatch(run_sha) and meta_sha != run_sha:
+            raise RuntimeError(f"[FALLBACK] Same-branch run {expected_run_id} head_sha={run_sha} disagrees with metadata {meta_sha}")
     for k in FALLBACK_KEYS:
         os.environ[k] = str(meta.get(k, ""))
     os.environ["FIRMWARE_DIR"] = fallback_dir
     os.environ["RELEASE_NOTES_FILE"] = os.path.join(fallback_dir, "release_notes.md")
+
+
+def verify_published_release(repo: str, tag: str, release_id: int, source_sha: str) -> None:
+    post_tag = run_gh(["api", f"repos/{repo}/git/ref/tags/{tag}"], timeout=60)
+    if post_tag.returncode != 0:
+        raise RuntimeError(f"Release tag ref check failed for {tag}: {post_tag.stderr.strip()}")
+    post_tag_obj = json.loads(post_tag.stdout)["object"]
+    if post_tag_obj["type"] != "commit" or post_tag_obj["sha"].lower() != source_sha:
+        raise RuntimeError(f"Release tag {tag} does not point to {source_sha}")
+    post_rel = run_gh(["api", f"repos/{repo}/releases/{release_id}"], timeout=60)
+    if post_rel.returncode != 0:
+        raise RuntimeError(f"Release state verification failed for id={release_id}: {post_rel.stderr.strip()}")
+    post_rel_obj = json.loads(post_rel.stdout)
+    if (
+        post_rel_obj.get("draft") is not False
+        or post_rel_obj.get("tag_name") != tag
+        or (post_rel_obj.get("target_commitish") or "").strip().lower() != source_sha
+    ):
+        raise RuntimeError(f"Release state mismatch for {tag} (id={release_id})")
+
+
+def _fetch_run_state(repo: str, run_id: str, env: dict) -> tuple[str, int]:
+    run_res = subprocess.run(
+        ["gh", "api", f"repos/{repo}/actions/runs/{run_id}"],
+        capture_output=True, text=True, timeout=60, env=env,
+    )
+    if run_res.returncode != 0:
+        raise RuntimeError(f"[FALLBACK] Could not refresh producing run {run_id}: {run_res.stderr.strip()}")
+    run_obj = json.loads(run_res.stdout)
+    return str(run_obj.get("status") or ""), int(run_obj.get("run_attempt") or 0)
+
+
+def verify_fallback_producer_fresh(repo: str) -> None:
+    """For manual fallback recovery, re-verify producing run is completed and artifact matches newest Build [prefix] execution (before & after job scan)."""
+    run_id = (os.environ.get("EXPECTED_FALLBACK_RUN_ID") or "").strip()
+    exp_att_s = (os.environ.get("EXPECTED_FALLBACK_ATTEMPT") or "").strip()
+    exp_pref = (os.environ.get("EXPECTED_FALLBACK_PREFIX") or "").strip()
+    if not (run_id and exp_att_s and exp_pref):
+        return
+    exp_att = int(exp_att_s)
+    env = os.environ.copy()
+    if env.get("ART_TOKEN"):
+        env["GH_TOKEN"] = env["ART_TOKEN"]
+
+    status_before, latest_att_before = _fetch_run_state(repo, run_id, env)
+    if status_before != "completed" or latest_att_before < exp_att:
+        raise RuntimeError(
+            f"[FALLBACK] Refusing release mutation for run {run_id}: status={status_before!r} latest_attempt={latest_att_before} (expected completed & >= {exp_att})"
+        )
+
+    best = None
+    for att in range(1, latest_att_before + 1):
+        jres = subprocess.run(
+            ["gh", "api", "--paginate", f"repos/{repo}/actions/runs/{run_id}/attempts/{att}/jobs?per_page=100"],
+            capture_output=True, text=True, timeout=60, env=env,
+        )
+        if jres.returncode != 0:
+            raise RuntimeError(f"[FALLBACK] Could not refresh attempt {att} jobs for run {run_id}: {jres.stderr.strip()}")
+        dec, idx, s = json.JSONDecoder(), 0, jres.stdout.strip()
+        while idx < len(s):
+            while idx < len(s) and s[idx].isspace():
+                idx += 1
+            if idx >= len(s):
+                break
+            page, idx = dec.raw_decode(s, idx)
+            for job in (page.get("jobs", []) if isinstance(page, dict) else []):
+                m = re.match(r"^Build\s+\[([A-Za-z0-9._-]+)\]", str(job.get("name") or ""))
+                if m and m.group(1) == exp_pref:
+                    jatt = int(job.get("run_attempt") or att)
+                    conc = str(job.get("conclusion") or "")
+                    if best is None or jatt >= best[0]:
+                        best = (jatt, conc)
+    if best is None or best[1] != "success" or best[0] != exp_att:
+        raise RuntimeError(
+            f"[FALLBACK] Artifact for Build [{exp_pref}] attempt {exp_att} superseded or not successful (newest={best!r})"
+        )
+
+    status_after, latest_att_after = _fetch_run_state(repo, run_id, env)
+    if status_after != "completed" or latest_att_after != latest_att_before:
+        raise RuntimeError(
+            f"[FALLBACK] Producing run {run_id} changed during job scan: status={status_after!r} attempt={latest_att_after} (was {latest_att_before})"
+        )
+
+
+def _create_tag_ref_pinned(repo: str, tag: str, source_sha: str) -> None:
+    """Create refs/tags/{tag} -> source_sha while re-verifying producer freshness before every retry."""
+    max_attempts = len(BACKOFF_SCHEDULE) + 1
+    for attempt in range(1, max_attempts + 1):
+        verify_fallback_producer_fresh(repo)
+        try:
+            res = run_gh(
+                ["api", "-X", "POST", f"repos/{repo}/git/refs", "-f", f"ref=refs/tags/{tag}", "-f", f"sha={source_sha}"],
+                timeout=60,
+            )
+        except subprocess.TimeoutExpired:
+            res = None
+            err = "Timeout after 60s"
+        else:
+            if res.returncode == 0:
+                return
+            err = (res.stderr or res.stdout or "").strip()
+            if "reference already exists" in err.lower():
+                chk = run_gh(["api", f"repos/{repo}/git/ref/tags/{tag}"], timeout=60)
+                if chk.returncode == 0:
+                    t_obj = json.loads(chk.stdout)["object"]
+                    if t_obj["type"] == "commit" and t_obj["sha"].lower() == source_sha:
+                        return
+                raise RuntimeError(f"Tag {tag} already exists and does not point to {source_sha}")
+        if attempt < max_attempts and (res is None or is_retryable(err)):
+            wait_s = BACKOFF_SCHEDULE[attempt - 1]
+            print(f"[WARN] create git tag ref {tag} failed (attempt {attempt}/{max_attempts}): {err[:240]} -> sleeping {wait_s}s...", flush=True)
+            time.sleep(wait_s)
+            continue
+        raise RuntimeError(f"create git tag ref {tag} failed after {attempt} attempt(s): {err}")
+
+
+def publish_draft_pinned(repo: str, tag: str, release_id: int, source_sha: str) -> None:
+    """Publish a draft release by numeric release_id while re-verifying producer state & tag ref before every retry."""
+    max_attempts = len(BACKOFF_SCHEDULE) + 1
+    for attempt in range(1, max_attempts + 1):
+        verify_fallback_producer_fresh(repo)
+        pre_tag = run_gh(["api", f"repos/{repo}/git/ref/tags/{tag}"], timeout=60)
+        if pre_tag.returncode == 0:
+            t_obj = json.loads(pre_tag.stdout)["object"]
+            if t_obj["type"] != "commit" or t_obj["sha"].lower() != source_sha:
+                raise RuntimeError(f"Tag {tag} drifted before publish attempt {attempt} (expected {source_sha})")
+        elif "HTTP 404" in pre_tag.stderr:
+            _create_tag_ref_pinned(repo, tag, source_sha)
+        else:
+            raise RuntimeError(f"Could not verify tag {tag} before publish: {pre_tag.stderr.strip()}")
+
+        verify_fallback_producer_fresh(repo)
+        try:
+            res = run_gh(
+                ["api", "-X", "PATCH", f"repos/{repo}/releases/{release_id}", "-F", "draft=false"],
+                timeout=120,
+            )
+        except subprocess.TimeoutExpired:
+            res = None
+            err = "Timeout after 120s"
+        else:
+            if res.returncode == 0:
+                return
+            err = (res.stderr or res.stdout or "").strip()
+
+        if attempt < max_attempts and (res is None or is_retryable(err)):
+            wait_s = BACKOFF_SCHEDULE[attempt - 1]
+            print(f"[WARN] publish release {tag} (id={release_id}) failed (attempt {attempt}/{max_attempts}): {err[:240]} -> sleeping {wait_s}s...", flush=True)
+            time.sleep(wait_s)
+            continue
+        raise RuntimeError(f"publish release {tag} (id={release_id}) failed after {attempt} attempt(s): {err}")
 
 
 def main() -> int:
@@ -610,6 +813,9 @@ def main() -> int:
     if prepare_only or legacy_workflow:
         write_checksums(fw_dir, assets, expected_checksums)
     if prepare_only:
+        with open(checksum_path, "rb") as csf:
+            cs_digest = hashlib.file_digest(csf, "sha256").hexdigest()
+        print(f"TRUSTED_SHA256SUMS_DIGEST={cs_digest} RELEASE_TAG={tag}", flush=True)
         if output_path := os.environ.get("GITHUB_OUTPUT"):
             with open(output_path, "a", encoding="utf-8", newline="\n") as output:
                 output.write("asset_paths<<ASSET_PATHS\n")
@@ -618,6 +824,10 @@ def main() -> int:
         return 0
     verify_prepared_checksums(checksum_path, assets, expected_checksums)
     assets.insert(0, checksum_path)
+    expected_remote_meta: dict[str, tuple[int, str]] = {}
+    for p in assets:
+        with open(p, "rb") as af:
+            expected_remote_meta[os.path.basename(p)] = (os.path.getsize(p), hashlib.file_digest(af, "sha256").hexdigest())
 
     total_batches = (len(assets) + BATCH_SIZE - 1) // BATCH_SIZE
     print(
@@ -625,26 +835,27 @@ def main() -> int:
         flush=True,
     )
 
-    branch = os.environ.get("RELEASE_BRANCH", "").strip()
-    ensure_draft_release(repo, tag, title, notes_file, source_sha, branch)
+    verify_fallback_producer_fresh(repo)
+    release_id, already_published = ensure_draft_release(repo, tag, title, notes_file, source_sha)
+    if already_published:
+        verify_remote_assets(repo, tag, release_id, expected_remote_meta, allow_prune=False)
+        verify_published_release(repo, tag, release_id, source_sha)
+        print(f">> Release {tag} (id={release_id}) is already published with 100% matching tag, assets & SHA-256 digests; skipping re-upload.", flush=True)
+    else:
+        for idx in range(total_batches):
+            batch = assets[idx * BATCH_SIZE : (idx + 1) * BATCH_SIZE]
+            print(
+                f">> Uploading batch {idx + 1}/{total_batches} ({len(batch)} files)...",
+                flush=True,
+            )
+            upload_batch(repo, tag, batch, idx + 1, total_batches)
+            if idx + 1 < total_batches:
+                time.sleep(PACE_SECONDS)
 
-    for idx in range(total_batches):
-        batch = assets[idx * BATCH_SIZE : (idx + 1) * BATCH_SIZE]
-        print(
-            f">> Uploading batch {idx + 1}/{total_batches} ({len(batch)} files)...",
-            flush=True,
-        )
-        upload_batch(repo, tag, batch, idx + 1, total_batches)
-        if idx + 1 < total_batches:
-            time.sleep(PACE_SECONDS)
-
-    reconcile_draft_assets(repo, tag, {os.path.basename(p): os.path.getsize(p) for p in assets})
-    run_with_backoff(
-        f"publish release {tag}",
-        ["release", "edit", tag, "--repo", repo, "--draft=false"],
-        timeout=120,
-    )
-    print(f">> Successfully published {tag} ({len(assets)} assets)!", flush=True)
+        verify_remote_assets(repo, tag, release_id, expected_remote_meta, allow_prune=True)
+        publish_draft_pinned(repo, tag, release_id, source_sha)
+        verify_published_release(repo, tag, release_id, source_sha)
+        print(f">> Successfully published {tag} (id={release_id}, {len(assets)} assets verified)!", flush=True)
 
     cleaner = os.path.join(os.path.dirname(os.path.abspath(__file__)), "ci-clean.py")
     if os.path.isfile(cleaner):
