@@ -89,6 +89,7 @@ if [ "$_first_boot" -eq 1 ]; then
     [ -x /sbin/wifi ] && [ ! -s /etc/config/wireless ] && /sbin/wifi config >/dev/null 2>&1 || true
     _wifi_touched=0
     for ifc in $(uci -q show wireless | sed -n 's/^wireless\.\([^.=]*\)=wifi-iface$/\1/p'); do
+        [ "$(uci -q get "wireless.${ifc}.disabled" 2>/dev/null)" = "1" ] && continue
         _mode="$(uci -q get "wireless.${ifc}.mode" 2>/dev/null)"
         [ -z "$_mode" ] && _mode="ap"
         [ "$_mode" = "ap" ] || continue

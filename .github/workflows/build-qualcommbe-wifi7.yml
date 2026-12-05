@@ -193,7 +193,7 @@ jobs:
 
     env:
       EXPECTED_BUILD_TARGET: ${{ matrix.target_dir }}
-      REQUIRED_DEVICE_PROFILE: ${{ matrix.id == 'qualcommbe-ipq95xx' && 'xiaomi_be7000,xiaomi_be10000' || (matrix.id == 'qualcommbe-ipq53xx' && 'glinet_gl-be9300,jdcloud_re-cs-06' || '') }}
+      REQUIRED_DEVICE_PROFILE: ${{ matrix.id == 'qualcommbe-ipq95xx' && 'xiaomi_be7000,xiaomi_be10000,8devices_kiwi-dvk,askey_sbe1v1k,linksys_ln6001' || (matrix.id == 'qualcommbe-ipq53xx' && 'glinet_gl-be9300,jdcloud_re-cs-06,jdcloud_re-cs-08' || '') }}
 
     steps:
       - name: Checkout Branch (qualcommbe-wifi7)
@@ -380,6 +380,11 @@ jobs:
             echo "ERROR: CONFIG_USE_LLVM_BUILD=y still active!" >&2
             exit 1
           fi
+          if grep -qE '^CONFIG_(KERNEL_DEBUG_INFO|KERNEL_DEBUG_INFO_BTF|KERNEL_BPF_EVENTS)=y$' .config; then
+            echo "::error::CRITICAL — kernel debug/BTF/BPF_EVENTS active on qualcommbe-wifi7 (would overflow IPQ53xx 7168k 0:HLOS partition)!" >&2
+            grep -E '^CONFIG_(KERNEL_DEBUG_INFO|KERNEL_DEBUG_INFO_BTF|KERNEL_BPF_EVENTS|KERNEL_KPROBES)=y$' .config >&2 || true
+            exit 1
+          fi
           if ! grep -q '^CONFIG_PACKAGE_luci-app-doanduy-modem=y$' .config; then
             echo "::error::CRITICAL — luci-app-doanduy-modem=y dropped by make defconfig!" >&2
             exit 1
@@ -410,13 +415,13 @@ jobs:
         id: compile
         env:
           CCACHE_DIR: /mnt/build_wrt/.ccache
-          CCACHE_MAXSIZE: 500M
+          CCACHE_MAXSIZE: 1500M
           CCACHE_COMPRESS: 1
           CMAKE_POLICY_VERSION_MINIMUM: "3.5"
         run: |
           echo "Compiling [qualcommbe-wifi7] ${{ matrix.title }} with $(nproc) threads..."
           make -j$(nproc) || make -j1 V=s
-          ccache -M 500M -c || true
+          ccache -M 1500M -c || true
           ccache -s || true
           echo "status=success" >> "$GITHUB_OUTPUT"
 
@@ -758,9 +763,19 @@ jobs:
         env:
           ART_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GH_TOKEN: ${{ secrets.RELEASE_TOKEN || secrets.GITHUB_TOKEN }}
+          HAS_RELEASE_TOKEN: ${{ secrets.RELEASE_TOKEN != '' }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch || 'master' }}
           EXPECTED_RELEASE_SOURCE_SHA: ${{ needs.plan.outputs.source_sha }}
         run: |
           set -euo pipefail
+          if [[ "$HAS_RELEASE_TOKEN" != "true" ]]; then
+            wf_src=$(GH_TOKEN="$ART_TOKEN" gh api "repos/$GITHUB_REPOSITORY/contents/.github/workflows?ref=$EXPECTED_RELEASE_SOURCE_SHA" --jq '[.[] | {name, sha}] | sort_by(.name)')
+            wf_def=$(GH_TOKEN="$ART_TOKEN" gh api "repos/$GITHUB_REPOSITORY/contents/.github/workflows?ref=$DEFAULT_BRANCH" --jq '[.[] | {name, sha}] | sort_by(.name)')
+            if [[ "$wf_src" != "$wf_def" ]]; then
+              echo "::error::Workflow drift detected before publish: .github/workflows at $EXPECTED_RELEASE_SOURCE_SHA differs from $DEFAULT_BRANCH and RELEASE_TOKEN is unset (GITHUB_TOKEN would hit HTTP 403)." >&2
+              exit 1
+            fi
+          fi
           sudo mkdir -p /mnt/fb_work
           sudo chown "$USER:$USER" /mnt/fb_work
           command -v aria2c >/dev/null 2>&1 || (sudo apt-get update -qq && sudo apt-get install -y -qq aria2)
