@@ -8,7 +8,7 @@ on:
   workflow_dispatch:
     inputs:
       force_build:
-        description: 'Kích hoạt build lại tất cả 5 nhánh sau khi đồng bộ'
+        description: 'Kích hoạt build lại tất cả 6 nhánh sau khi đồng bộ'
         required: false
         default: false
         type: boolean
@@ -170,7 +170,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - name: Dispatch Build Workflows Across All 5 Branches
+      - name: Dispatch Build Workflows Across All 6 Branches
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
@@ -180,4 +180,5 @@ jobs:
           gh workflow run "build-qualcomm-nss-25.12.yml" --repo "${{ github.repository }}" -r master -f target=all -f passwall=both -f release=true
           gh workflow run "build-filogic-wed-25.12.yml" --repo "${{ github.repository }}" -r master -f target=all -f passwall=both -f release=true
           gh workflow run "build-rockchip.yml" --repo "${{ github.repository }}" -r master -f passwall=both -f release=true
+          gh workflow run "build-qualcommbe-wifi7.yml" --repo "${{ github.repository }}" -r master -f target=all -f passwall=both -f release=true
 # [/VERIFIED-GOLDEN]

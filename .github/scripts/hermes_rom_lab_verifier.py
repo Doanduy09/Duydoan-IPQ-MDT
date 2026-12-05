@@ -665,7 +665,7 @@ def verify_single_release(repo: str, tag: str) -> dict:
 
         result["has_modem_app"] = "luci-app-doanduy-modem" in mf_pkgs
         result["passwall"] = ("luci-app-passwall" in mf_pkgs) or ("luci-app-passwall2" in mf_pkgs)
-        for k in ("kmod-qca-nss-drv", "kmod-qca-nss-ecm", "kmod-mediatek_hnat", "kmod-mt_wifi", "kmod-warp", "bridger"):
+        for k in ("kmod-qca-nss-drv", "kmod-qca-nss-ecm", "kmod-qcom-ppe", "kmod-mediatek_hnat", "kmod-mt_wifi", "kmod-warp", "bridger"):
             if k in mf_pkgs:
                 result["offload"].append(k)
         for wk in ("kmod-usb-net-qmi-wwan", "kmod-usb-net-cdc-mbim", "kmod-mtk-t7xx", "kmod-mhi-net", "atinout"):
