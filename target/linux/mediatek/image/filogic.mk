@@ -8,9 +8,11 @@ define Image/Prepare
 	echo -ne '\xde\xad\xc0\xde' > $(KDIR)/ubi_mark
 endef
 
+netgear_fit_rootfs = $(KDIR)/root.squashfs$(if $(and $(TARGET_PER_DEVICE_ROOTFS),$(ROOTFS_ID/$(1))),+pkg=$(ROOTFS_ID/$(1)))
+
 define Build/fit-with-netgear-top-level-rootfs-node
 	$(call Build/fit-its,$(1))
-	$(TOPDIR)/scripts/gen_netgear_rootfs_node.sh $(KERNEL_BUILD_DIR)/root.squashfs$(if $(TARGET_PER_DEVICE_ROOTFS),+pkg=$(ROOTFS_ID/$(DEVICE_NAME))) > $@.rootfs
+	$(TOPDIR)/scripts/gen_netgear_rootfs_node.sh "$(call netgear_fit_rootfs,$(DEVICE_NAME))" > $@.rootfs
 	awk '/configurations/ { system("cat $@.rootfs") } 1' $@.its > $@.its.tmp
 	@mv -f $@.its.tmp $@.its
 	@rm -f $@.rootfs
@@ -2913,6 +2915,7 @@ define Device/ltc_vl7m19k
   DEVICE_DTS_DIR := ../dts
   DEVICE_PACKAGES := kmod-mt7996-firmware kmod-phy-realtek kmod-usb3 \
 	mt7988-wo-firmware rtl826x-firmware automount
+  KERNEL_DEPENDS = $$(if $$(CONFIG_TARGET_ROOTFS_SQUASHFS),$$(call netgear_fit_rootfs,$(1)))
   KERNEL = kernel-bin | lzma | \
 	fit-with-netgear-top-level-rootfs-node lzma $$(KDIR)/image-$$(firstword $$(DEVICE_DTS)).dtb
   IMAGE/sysupgrade.bin := sysupgrade-tar | append-metadata
@@ -3351,6 +3354,7 @@ define Device/netgear_eax17
   NETGEAR_ENC_HW_ID_LIST := 1010000013120000_NETGEAR
   NETGEAR_ENC_MODEL_LIST := EAX17;EAX11v3;EAX15v3;EAX14v3;EAX12v2;EAX16;EAX19
   DEVICE_PACKAGES := kmod-mt7915e kmod-mt7981-firmware mt7981-wo-firmware
+  KERNEL_DEPENDS = $$(if $$(CONFIG_TARGET_ROOTFS_SQUASHFS),$$(call netgear_fit_rootfs,$(1)))
   KERNEL = kernel-bin | lzma | \
 	fit-with-netgear-top-level-rootfs-node lzma $$(KDIR)/image-$$(firstword $$(DEVICE_DTS)).dtb
   KERNEL_IN_UBI := 1
