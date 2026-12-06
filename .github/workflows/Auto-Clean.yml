@@ -7,8 +7,8 @@ run-name: "[Hệ Thống] Auto-Clean & Release Purge (Giữ 1 Release Mới Nh�
 
 on:
   schedule:
-    # 00:07 AM ICT hàng ngày (17:07 UTC) — Dọn sạch run/release cũ trước khi đồng bộ & build đêm
-    - cron: '7 17 * * *'
+    # 04:05 AM ICT hàng ngày (21:05 UTC) — Chạy sau khi 3 đợt build đêm + fallback hoàn tất
+    - cron: '5 21 * * *'
   workflow_dispatch:
     inputs:
       keep_success_runs:
@@ -69,7 +69,7 @@ jobs:
                       if wr_id <= 0:
                           continue
                       aname = str(art.get("name") or "")
-                      grace_h = 12.0 if aname.startswith("release-fallback-") else 12.0
+                      grace_h = 24.0 if aname.startswith("release-fallback-") else 12.0
                       age_h = 0.0
                       if art.get("created_at"):
                           try:
@@ -124,7 +124,7 @@ jobs:
                           age_hours = (now_utc - dt).total_seconds() / 3600.0
                       except Exception:
                           age_hours = 0.0
-                  if conclusion in ["failure", "timed_out", "startup_failure"] and age_hours < 6.0:
+                  if conclusion in ["failure", "cancelled", "timed_out", "startup_failure"] and age_hours < 6.0:
                       print(f"🛡️ [GIỮ LOG CHO HERMES] Run {rid} ({conclusion}, {age_hours:.1f}h < 6h)")
                       continue
                   print(f"🗑️ [XÓA LỖI/HỦY] Run {rid} ({conclusion})")
@@ -314,13 +314,32 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GH_REPO: ${{ github.repository }}
+          CURRENT_RUN_ID: ${{ github.run_id }}
         run: |
           python3 - << 'PYEOF'
           import json, os, subprocess
 
           repo = os.environ.get("GH_REPO", "")
+          current_run_id = int(os.environ.get("CURRENT_RUN_ID", "0"))
           if not repo:
               raise SystemExit(0)
+
+          # Fail-closed guard: skip cache rollover if any other workflow run is active/queued!
+          for st in ("in_progress", "queued", "waiting", "pending", "requested"):
+              try:
+                  active_out = subprocess.check_output(
+                      ["gh", "run", "list", "--repo", repo, "--status", st, "--limit", "50", "--json", "databaseId"],
+                      text=True,
+                  )
+                  others = [int(r["databaseId"]) for r in json.loads(active_out) if int(r["databaseId"]) != current_run_id]
+                  if others:
+                      print(f"Skipping cache rollover while {len(others)} build run(s) are {st}: {others[:5]}")
+                      raise SystemExit(0)
+              except SystemExit:
+                  raise
+              except Exception as e:
+                  print(f"Active run lookup failed (skipping cache rollover for safety): {e}")
+                  raise SystemExit(0)
 
           active_prefixes = [
               "wrt-master-mediatek-filogic-",
@@ -450,7 +469,7 @@ jobs:
               if wr_id <= 0 or wr_id in active_ids:
                   print(f"🛡️ [GIỮ ARTIFACT ĐANG BUILD] {aname} (run {wr_id})")
                   continue
-              grace_h = 12.0 if aname.startswith("release-fallback-") else 12.0
+              grace_h = 24.0 if aname.startswith("release-fallback-") else 12.0
               age_h = 0.0
               if art.get("created_at"):
                   try:
