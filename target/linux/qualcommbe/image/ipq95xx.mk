@@ -74,6 +74,9 @@ define Device/xiaomi_be7000
 	$(call Device/xiaomi_be7000-common)
 	DEVICE_MODEL := BE7000
 	SOC := ipq9554
+	IMAGE_SIZE := 36864k
+	IMAGE/factory.ubi := append-ubi | check-size
+	IMAGE/sysupgrade.bin := sysupgrade-tar | append-metadata | check-size 34816k
 	DEVICE_PACKAGES += ipq-wifi-xiaomi_be7000
 	SUPPORTED_DEVICES += xiaomi,be7000
 endef

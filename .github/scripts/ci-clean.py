@@ -22,7 +22,6 @@ import sys
 ACTIVE_STATUSES = {"in_progress", "queued", "pending", "waiting", "requested"}
 FAILED_GRACE_HOURS = 6.0
 ARTIFACT_GRACE_HOURS = 12.0
-FALLBACK_ARTIFACT_GRACE_HOURS = 12.0
 GENERATED_TAG_RE = re.compile(r"(.+-)\d{4}\.\d{2}\.\d{2}-\d{4}(?:-r\d+-a\d+)?")
 
 ACTIVE_CACHE_PREFIXES = sorted(
@@ -97,6 +96,28 @@ def age_hours_utc(iso_ts: str, now_utc: datetime) -> float | None:
         return None
 
 
+def safe_delete_run(repo: str, run_id: int) -> bool:
+    """Re-verify run completion & absence of unexpired release-fallback-* artifacts immediately before deletion."""
+    try:
+        info = gh_json(["api", f"repos/{repo}/actions/runs/{run_id}"])
+        if not isinstance(info, dict) or info.get("status") != "completed":
+            print(f">> [PRE-CLEAN] Skip delete run {run_id}: status is not completed", flush=True)
+            return False
+        run_arts = gh_paginated(f"repos/{repo}/actions/runs/{run_id}/artifacts?per_page=100", "artifacts")
+        for art in run_arts:
+            if not art.get("expired") and str(art.get("name") or "").startswith("release-fallback-"):
+                print(
+                    f">> [PRE-CLEAN] Skip delete run {run_id}: unexpired fallback artifact '{art.get('name')}'",
+                    flush=True,
+                )
+                return False
+    except Exception as exc:
+        print(f">> [PRE-CLEAN] Skip delete run {run_id} (fail-closed recheck error): {exc}", flush=True)
+        return False
+    res = subprocess.run(["gh", "run", "delete", str(run_id), "--repo", repo], capture_output=True, text=True)
+    return res.returncode == 0
+
+
 def purge_old_workflow_runs(
     repo: str,
     wf_name: str,
@@ -133,8 +154,7 @@ def purge_old_workflow_runs(
             age_h = age_hours_utc(ref_ts, now_utc)
             if age_h is None or age_h < FAILED_GRACE_HOURS:
                 continue
-        res = subprocess.run(["gh", "run", "delete", str(rid), "--repo", repo], capture_output=True, text=True)
-        if res.returncode == 0:
+        if safe_delete_run(repo, rid):
             deleted += 1
     print(f">> [PRE-CLEAN] Purged {deleted} old run(s) for '{wf_name}' (kept {kept_success} recent success).", flush=True)
 
@@ -179,12 +199,12 @@ def purge_completed_artifacts(
             if wf_run_id > 0:
                 protected_runs.add(wf_run_id)
             continue
-        if fallback_pub_active and aname.startswith("release-fallback-"):
+        if aname.startswith("release-fallback-"):
+            # Unconditionally protect every unexpired fallback payload & its producer run until published/deleted or expired by GitHub.
             protected_runs.add(wf_run_id)
             continue
-        grace_h = FALLBACK_ARTIFACT_GRACE_HOURS if aname.startswith("release-fallback-") else ARTIFACT_GRACE_HOURS
         age_h = age_hours_utc(str(art.get("created_at") or ""), now_utc)
-        if age_h is None or age_h < grace_h:
+        if age_h is None or age_h < ARTIFACT_GRACE_HOURS:
             protected_runs.add(wf_run_id)
             continue
         if not is_run_completed(repo, wf_run_id, run_cache):
