@@ -1152,14 +1152,20 @@ endef
 define Device/p2w_r619ac-64m
 	$(call Device/p2w_r619ac)
 	DEVICE_VARIANT := 64M NAND
+	IMAGE_SIZE := 45056k
 	IMAGES += factory.bin
-	IMAGE/factory.bin := append-ubi | qsdk-ipq-factory-nand
+	IMAGE/factory.ubi := append-ubi | check-size
+	IMAGE/factory.bin := append-ubi | qsdk-ipq-factory-nand | check-size 45120k
+	IMAGE/sysupgrade.bin := sysupgrade-tar | append-metadata | check-size 43008k
 endef
 TARGET_DEVICES += p2w_r619ac-64m
 
 define Device/p2w_r619ac-128m
 	$(call Device/p2w_r619ac)
 	DEVICE_VARIANT := 128M NAND
+	IMAGE_SIZE := 112640k
+	IMAGE/factory.ubi := append-ubi | check-size
+	IMAGE/sysupgrade.bin := sysupgrade-tar | append-metadata | check-size 108544k
 endef
 TARGET_DEVICES += p2w_r619ac-128m
 

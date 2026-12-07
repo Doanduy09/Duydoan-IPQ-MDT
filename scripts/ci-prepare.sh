@@ -7,7 +7,9 @@ echo "=========================================================="
 echo ">> [1/4] Embedding DoanDuy Modem Suite & atinout..."
 echo "=========================================================="
 # 1. Embed DoanDuy Modem, Auto-Mesh & SmartHome Suite directly into package/
-modem_sha="${DOANDUY_MODEM_REVISION:-b200d6e7a8df8c76d55583dc4880dd0173d685a6}"
+DEFAULT_MODEM_SHA="95cabb95be02f5899363d5ba278371964db019a7"
+DEFAULT_MODEM_VERSION="2.9.0-r91"
+modem_sha="${DOANDUY_MODEM_REVISION:-$DEFAULT_MODEM_SHA}"
 if [[ ! "$modem_sha" =~ ^[0-9a-f]{40}$ ]]; then
     echo "::error::DoanDuy modem revision must be a full lowercase Git SHA" >&2
     exit 1
@@ -27,10 +29,15 @@ if [[ ! "$modem_version" =~ ^[0-9]+(\.[0-9]+)+$ || ! "$modem_release" =~ ^[0-9]+
     echo "::error::Could not read version and release for the embedded modem package" >&2
     exit 1
 fi
+actual_modem_version="${modem_version}-r${modem_release}"
+if [[ "$modem_sha" == "$DEFAULT_MODEM_SHA" && "$actual_modem_version" != "$DEFAULT_MODEM_VERSION" ]]; then
+    echo "::error::Default modem SHA $modem_sha expected version $DEFAULT_MODEM_VERSION, got $actual_modem_version" >&2
+    exit 1
+fi
 if [[ -n "${GITHUB_ENV:-}" ]]; then
     {
         printf 'EMBEDDED_MODEM_SHA=%s\n' "$modem_sha"
-        printf 'EXPECTED_MODEM_VERSION=%s-r%s\n' "$modem_version" "$modem_release"
+        printf 'EXPECTED_MODEM_VERSION=%s\n' "$actual_modem_version"
     } >> "$GITHUB_ENV"
 fi
 rm -rf "$modem_tmp"
