@@ -51,6 +51,9 @@ jobs:
           git checkout -B "${{ matrix.branch }}" "origin/${{ matrix.branch }}"
 
       - name: Sync Upstream ImmortalWrt (${{ matrix.upstream_ref }})
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          FORCE_BUILD: ${{ inputs.force_build }}
         run: |
           set -euo pipefail
           BRANCH="${{ matrix.branch }}"
@@ -120,6 +123,8 @@ jobs:
               "package/boot/uboot-rockchip/patches/106-board-rockchip-add-HINLINK-H66K-H68K.patch"
               "package/boot/uboot-rockchip/patches/107-board-rockchip-add-HINLINK-H28K.patch"
               "package/boot/uboot-rockchip/src/arch/arm/dts/rk3568-graperain-g3568-v2-u-boot.dtsi"
+              "target/linux/rockchip/armv8/base-files/etc/uci-defaults/99-cyber3588-aib-lan-ports"
+              "target/linux/rockchip/armv8/base-files/lib/upgrade/platform.sh"
             )
           fi
 
@@ -129,8 +134,14 @@ jobs:
             exit 1
           fi
 
+          BASE_SHA=$(git merge-base "$PRE_MERGE_SHA" "upstream/$UP_REF")
           for pf in "${PROTECTED_PATHS[@]}"; do
             if git cat-file -e "${PRE_MERGE_SHA}:${pf}" 2>/dev/null; then
+              up_stat=$(git diff --stat "$BASE_SHA" "upstream/$UP_REF" -- "$pf" || true)
+              if [ -n "$up_stat" ]; then
+                printf '>> [PROTECTED OVERRIDE] %s had upstream changes:\n%s\n' "$pf" "$up_stat"
+                printf '### Protected override on `%s`: `%s`\n```\n%s\n```\n' "$BRANCH" "$pf" "$up_stat" >> "$GITHUB_STEP_SUMMARY"
+              fi
               git rm -rf --ignore-unmatch -- "$pf" >/dev/null 2>&1 || true
               git checkout "$PRE_MERGE_SHA" -- "$pf"
             fi
@@ -162,6 +173,19 @@ jobs:
           git add -A
           git commit -m "sync($BRANCH): merge upstream immortalwrt:$UP_REF ($UPSTREAM_SHA) [skip ci]"
           git push origin "$BRANCH"
+          if [ "$FORCE_BUILD" != "true" ]; then
+            case "$BRANCH" in
+              master)
+                gh workflow run "build-master.yml" --repo "${{ github.repository }}" -r master -f target=all -f release=false
+                ;;
+              master-passwall)
+                gh workflow run "build-master-passwall.yml" --repo "${{ github.repository }}" -r master -f target=all -f release=false
+                ;;
+              rockchip)
+                gh workflow run "build-rockchip.yml" --repo "${{ github.repository }}" -r master -f passwall=both -f release=false
+                ;;
+            esac
+          fi
 
   dispatch_builds:
     name: "Trigger All Builds (After Sync Succeeds)"

@@ -34,7 +34,7 @@ jobs:
         run: |
           sudo mkdir -p /mnt/fb_work
           sudo chown "$USER:$USER" /mnt/fb_work
-          command -v aria2c >/dev/null 2>&1 || (sudo apt-get update -qq && sudo apt-get install -y -qq aria2)
+          command -v aria2c >/dev/null 2>&1 && command -v unsquashfs >/dev/null 2>&1 || (sudo apt-get update -qq && sudo apt-get install -y -qq aria2 squashfs-tools)
           df -h / /mnt
 
       - name: Discover & Publish Pending Fallback Artifacts (Direct SAS Stream)
@@ -101,13 +101,17 @@ jobs:
               FAIL=1
               continue
             fi
-            # Verify this artifact matches the newest successful execution of Build [$art_prefix] across attempts 1..latest_attempt
-            newest_job_meta=$(GH_TOKEN="$ART_TOKEN" python3 - "$GITHUB_REPOSITORY" "$wfrid" "$latest_attempt" "$art_prefix" << 'PYCHK'
+            # Verify this artifact matches the unique newest successful execution of Build [$art_prefix] across attempts 1..latest_attempt AND authenticate producing revision on run_branch
+            newest_job_meta=$(GH_TOKEN="$ART_TOKEN" python3 - "$GITHUB_REPOSITORY" "$wfrid" "$latest_attempt" "$art_prefix" "$run_branch" "$run_sha" << 'PYCHK'
           import json, re, subprocess, sys
-          repo, wfrid, max_att, pref = sys.argv[1], sys.argv[2], int(sys.argv[3]), sys.argv[4]
+          repo, wfrid, max_att, pref, rbranch, rsha = sys.argv[1], sys.argv[2], int(sys.argv[3]), sys.argv[4], sys.argv[5], sys.argv[6].lower()
+          cmp_res = subprocess.run(["gh", "api", f"repos/{repo}/compare/{rsha}...{rbranch}"], capture_output=True, text=True, timeout=60)
+          if cmp_res.returncode != 0 or json.loads(cmp_res.stdout).get("status") not in {"identical", "ahead"}:
+              sys.exit(4)
           best = None
+          per_att_matches = {}
           for att in range(1, max_att + 1):
-              res = subprocess.run(["gh", "api", "--paginate", f"repos/{repo}/actions/runs/{wfrid}/attempts/{att}/jobs?per_page=100"], capture_output=True, text=True)
+              res = subprocess.run(["gh", "api", "--paginate", f"repos/{repo}/actions/runs/{wfrid}/attempts/{att}/jobs?per_page=100"], capture_output=True, text=True, timeout=60)
               if res.returncode != 0:
                   sys.exit(2)
               dec, idx, s = json.JSONDecoder(), 0, res.stdout.strip()
@@ -122,33 +126,104 @@ jobs:
                       if m and m.group(1) == pref:
                           jatt = int(job.get("run_attempt") or att)
                           conc = str(job.get("conclusion") or "")
+                          jid = int(job.get("id") or 0)
+                          per_att_matches[jatt] = per_att_matches.get(jatt, 0) + 1
                           if best is None or jatt >= best[0]:
-                              best = (jatt, conc)
+                              best = (jatt, conc, jid)
           if best:
-              print(f"{best[0]}\t{best[1]}")
+              if per_att_matches.get(best[0], 0) != 1 or best[2] <= 0:
+                  sys.exit(3)
+              print(f"{best[0]}\t{best[1]}\t{best[2]}")
           PYCHK
             ) || newest_job_meta=""
-            IFS=$'\t' read -r newest_att newest_conc <<< "$newest_job_meta"
-            if [ "$newest_conc" != "success" ] || [ "$newest_att" != "$art_attempt" ]; then
-              echo "::error::Refusing stale/superseded fallback artifact $aname ($aid): newest Build [$art_prefix] execution is attempt=${newest_att:-none} conclusion=${newest_conc:-none}" >&2
+            IFS=$'\t' read -r newest_att newest_conc producer_jid <<< "$newest_job_meta"
+            if [ "$newest_conc" != "success" ] || [ "$newest_att" != "$art_attempt" ] || [ -z "${producer_jid:-}" ]; then
+              echo "::error::Refusing stale/ambiguous/unverified fallback artifact $aname ($aid): newest Build [$art_prefix] attempt=${newest_att:-none} conclusion=${newest_conc:-none} jid=${producer_jid:-none}" >&2
               FAIL=1
               continue
             fi
-            attempt_jids=$(GH_TOKEN="$ART_TOKEN" gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$wfrid/attempts/$art_attempt/jobs?per_page=100" --jq '.jobs[] | select((.name | startswith("Plan [")) or (.name | startswith("Build "))) | .id' 2>/dev/null || true)
-            trusted_shas=""
-            for jid in $attempt_jids; do
-              [ -n "$jid" ] || continue
-              found_sha=$(GH_TOKEN="$ART_TOKEN" gh api "repos/$GITHUB_REPOSITORY/actions/jobs/$jid/logs" 2>/dev/null | sed -n 's/.*TRUSTED_SOURCE_SHA=\([0-9a-f]\{40\}\).*/\1/p' | sort -u || true)
-              [ -n "$found_sha" ] && trusted_shas="${trusted_shas}${found_sha}"$'\n'
-            done
-            uniq_shas=$(printf '%s' "$trusted_shas" | sed '/^$/d' | sort -u)
-            sha_count=$(printf '%s' "$uniq_shas" | sed '/^$/d' | wc -l)
-            trusted_sha=""
-            if [ "$sha_count" -eq 1 ]; then
-              trusted_sha="$uniq_shas"
-            fi
-            if [ -z "$trusted_sha" ]; then
-              echo "::error::Could not extract unique TRUSTED_SOURCE_SHA from attempt $art_attempt jobs of run $wfrid (found_count=$sha_count)" >&2
+            receipt_file="/mnt/fb_work/receipt_${aid}.json"
+            rm -f "$receipt_file"
+            rec_out=$(GH_TOKEN="$ART_TOKEN" python3 - "$GITHUB_REPOSITORY" "$wfrid" "$art_attempt" "$art_prefix" "$producer_jid" "$receipt_file" << 'PYREC'
+          import json, re, subprocess, sys, time
+          repo, wfrid, att, pref, jid, out_path = sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[4], sys.argv[5], sys.argv[6]
+          TS_RE = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z ")
+          REC_RE = re.compile(r"^TRUSTED_FALLBACK_RECEIPT=(\{.+\})$")
+          SHA40_RE = re.compile(r"^[0-9a-f]{40}$")
+          SHA64_RE = re.compile(r"^[0-9a-f]{64}$")
+          TAG_RE = re.compile(rf"^{re.escape(pref)}-\d{{4}}\.\d{{2}}\.\d{{2}}-\d{{4}}-r{re.escape(wfrid)}-a{re.escape(att)}$")
+
+          def fetch_job_log(job_id: str) -> str:
+              last_err = ""
+              for wait_s in (0, 3, 6, 10, 15):
+                  if wait_s:
+                      time.sleep(wait_s)
+                  r = subprocess.run(["gh", "api", f"repos/{repo}/actions/jobs/{job_id}/logs"], capture_output=True, text=True, timeout=60)
+                  if r.returncode == 0 and r.stdout:
+                      return r.stdout
+                  last_err = (r.stderr or f"rc={r.returncode}").strip()
+              raise RuntimeError(f"Failed fetching log for job {job_id}: {last_err}")
+
+          log_txt = fetch_job_log(jid)
+          receipts = []
+          for raw_ln in log_txt.splitlines():
+              ln = TS_RE.sub("", raw_ln.rstrip("\r"))
+              m = REC_RE.fullmatch(ln)
+              if m:
+                  receipts.append(m.group(1))
+          if len(receipts) != 1:
+              raise RuntimeError(f"Expected exactly 1 TRUSTED_FALLBACK_RECEIPT in job {jid}, found {len(receipts)}")
+          rec = json.loads(receipts[0])
+          if (
+              rec.get("v") != 2
+              or str(rec.get("repo", "")).lower() != repo.lower()
+              or not SHA40_RE.fullmatch(str(rec.get("source_sha", "")).lower())
+              or str(rec.get("run_id", "")) != wfrid
+              or str(rec.get("run_attempt", "")) != att
+              or str(rec.get("tag_prefix", "")) != pref
+              or not TAG_RE.fullmatch(str(rec.get("tag", "")))
+              or not str(rec.get("expected_stack", "")).strip()
+              or not all(SHA64_RE.fullmatch(str(rec.get(k, ""))) for k in ("sha256sums_sha256", "fallback_meta_sha256", "release_notes_sha256", "profiles_sha256"))
+          ):
+              raise RuntimeError(f"Invalid producer receipt in job {jid}: {rec}")
+
+          # Cross-check Plan [ job TRUSTED_SOURCE_SHA in same attempt if present
+          jres = subprocess.run(["gh", "api", "--paginate", f"repos/{repo}/actions/runs/{wfrid}/attempts/{att}/jobs?per_page=100"], capture_output=True, text=True, timeout=60)
+          if jres.returncode != 0:
+              raise RuntimeError(f"Failed listing attempt {att} jobs for Plan cross-check")
+          dec, idx, s = json.JSONDecoder(), 0, jres.stdout.strip()
+          plan_jids = []
+          while idx < len(s):
+              while idx < len(s) and s[idx].isspace():
+                  idx += 1
+              if idx >= len(s):
+                  break
+              page, idx = dec.raw_decode(s, idx)
+              for job in (page.get("jobs", []) if isinstance(page, dict) else []):
+                  if str(job.get("name") or "").startswith("Plan ["):
+                      plan_jids.append(str(job["id"]))
+          if plan_jids:
+              plan_shas = set()
+              for pjid in plan_jids:
+                  plog = fetch_job_log(pjid)
+                  for raw_ln in plog.splitlines():
+                      ln = TS_RE.sub("", raw_ln.rstrip("\r"))
+                      pm = re.fullmatch(r"TRUSTED_SOURCE_SHA=([0-9a-f]{40})", ln)
+                      if pm:
+                          plan_shas.add(pm.group(1).lower())
+              if plan_shas != {rec["source_sha"].lower()}:
+                  raise RuntimeError(f"Plan TRUSTED_SOURCE_SHA {sorted(plan_shas)} disagrees with receipt {rec['source_sha']}")
+
+          with open(out_path, "w", encoding="utf-8", newline="\n") as rf:
+              json.dump(rec, rf, separators=(",", ":"), sort_keys=True)
+              rf.write("\n")
+          print(f"{rec['source_sha'].lower()}\t{rec['tag']}")
+          PYREC
+            ) || rec_out=""
+            IFS=$'\t' read -r trusted_sha expected_tag <<< "$rec_out"
+            if [ -z "${trusted_sha:-}" ] || [ -z "${expected_tag:-}" ] || [ ! -s "$receipt_file" ]; then
+              echo "::error::Could not authenticate unique TRUSTED_FALLBACK_RECEIPT from Build [$art_prefix] job $producer_jid of run $wfrid" >&2
+              rm -f "$receipt_file"
               FAIL=1
               continue
             fi
@@ -197,13 +272,13 @@ jobs:
             rm -f "$zip"
 
             echo "=== [$(date +%H:%M:%S)] Publishing $aname via publish-release.py ==="
-            if EXPECTED_RELEASE_SOURCE_SHA="$trusted_sha" EXPECTED_FALLBACK_RUN_ID="$wfrid" EXPECTED_FALLBACK_ATTEMPT="$art_attempt" EXPECTED_FALLBACK_PREFIX="$art_prefix" EXPECTED_FALLBACK_RUN_BRANCH="$run_branch" EXPECTED_FALLBACK_RUN_SHA="$run_sha" python3 "$GITHUB_WORKSPACE/.github/scripts/publish-release.py" --publish-fallback "$dir"; then
+            if EXPECTED_PRODUCER_RECEIPT_FILE="$receipt_file" EXPECTED_RELEASE_TAG="$expected_tag" EXPECTED_RELEASE_SOURCE_SHA="$trusted_sha" EXPECTED_FALLBACK_RUN_ID="$wfrid" EXPECTED_FALLBACK_ATTEMPT="$art_attempt" EXPECTED_FALLBACK_PREFIX="$art_prefix" EXPECTED_FALLBACK_RUN_BRANCH="$run_branch" EXPECTED_FALLBACK_RUN_SHA="$run_sha" python3 "$GITHUB_WORKSPACE/.github/scripts/publish-release.py" --publish-fallback "$dir"; then
               echo "=== [$(date +%H:%M:%S)] Published $aname ($aid) -> deleting consumed artifact ==="
               GH_TOKEN="$ART_TOKEN" gh api -X DELETE "repos/$GITHUB_REPOSITORY/actions/artifacts/$aid" || true
             else
               echo "::error::Fallback publish failed for $aname ($aid)" >&2
               FAIL=1
             fi
-            rm -rf "$dir"
+            rm -rf "$dir" "$receipt_file"
           done < /tmp/pending_fb.tsv
           exit "$FAIL"

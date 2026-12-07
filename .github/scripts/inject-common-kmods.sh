@@ -5,10 +5,39 @@
 set -e
 
 CFG="${1:-.config}"
+MODE=""
+STACK=""
+SKIP_FG=0
+EXCL_OUT=""
+shift 1 2>/dev/null || true
+while [ $# -gt 0 ]; do
+    case "$1" in
+        --check) MODE="check" ;;
+        --stack)
+            shift 1
+            STACK="${1:-}"
+            ;;
+        --skip-flash-guard) SKIP_FG=1 ;;
+        --flash-guard-only) MODE="flash-guard-only" ;;
+        --exclusions-out)
+            shift 1
+            EXCL_OUT="${1:-}"
+            ;;
+        *)
+            echo "Unknown option: $1" >&2
+            exit 1
+            ;;
+    esac
+    shift 1 2>/dev/null || break
+done
 
-# Drop legacy modem selections that may arrive from upstream seed configs.
-if [ "${2:-}" = "--check" ]; then
+# Drop legacy modem selections and enforce explicit-stack mandatory kmods.
+if [ "$MODE" = "check" ]; then
     [ -f "$CFG" ] || { echo "Missing config file for --check: $CFG" >&2; exit 1; }
+    if [ -z "$STACK" ]; then
+        echo "::error::--check requires explicit --stack <filogic|lean|x86|rockchip|wed|nss|ppe>" >&2
+        exit 1
+    fi
     rc=0
     grep -iE '^CONFIG_PACKAGE_(qmodem([-_].*)?|luci-(app|i18n)-qmodem([-_].*)?|quectel[-_]cm([-_].*)?|modem[-_]scand|ubus[-_]at[-_]daemon|tom[-_]modem)=[ym]$' "$CFG" || rc=$?
     if [ "$rc" -eq 0 ]; then
@@ -18,10 +47,52 @@ if [ "${2:-}" = "--check" ]; then
         echo "grep failed while checking $CFG (exit $rc)" >&2
         exit 1
     fi
+
+    req="kmod-usb-net kmod-usb-net-qmi-wwan kmod-usb-net-cdc-mbim kmod-usb-net-cdc-ncm kmod-usb-net-huawei-cdc-ncm kmod-usb-serial-option kmod-nft-offload kmod-nf-flow uqmi umbim atinout"
+    case "$STACK" in
+        lean)
+            req="$req bridger luci-app-turboacc"
+            ;;
+        filogic)
+            req="$req kmod-wwan kmod-mhi-bus kmod-mhi-pci-generic kmod-mhi-net kmod-mhi-wwan-ctrl kmod-mhi-wwan-mbim kmod-mtk-t7xx kmod-usb-net-sierrawireless kmod-usb-serial-sierrawireless kmod-usb-serial-xr bridger luci-app-turboacc"
+            ;;
+        wed)
+            req="$req kmod-wwan kmod-mhi-bus kmod-mhi-pci-generic kmod-mhi-net kmod-mhi-wwan-ctrl kmod-mhi-wwan-mbim kmod-mtk-t7xx kmod-usb-net-sierrawireless kmod-usb-serial-sierrawireless kmod-usb-serial-xr kmod-conninfra kmod-mt_wifi kmod-warp kmod-mediatek_hnat mtwifi-cfg-ucode luci-app-mtwifi-cfg"
+            ;;
+        nss)
+            grep -Fxq 'CONFIG_ATH11K_NSS_SUPPORT=y' "$CFG" || { echo "::error::CONFIG_ATH11K_NSS_SUPPORT=y missing in nss stack" >&2; exit 1; }
+            if ! grep -Fxq 'CONFIG_ATH11K_NSS_MESH_SUPPORT=y' "$CFG" && grep -Fxq 'CONFIG_PACKAGE_kmod-qca-nss-drv-wifi-meshmgr=y' "$CFG"; then
+                echo "::error::kmod-qca-nss-drv-wifi-meshmgr=y enabled while ATH11K_NSS_MESH_SUPPORT is disabled" >&2
+                exit 1
+            fi
+            req="$req kmod-wwan kmod-mhi-bus kmod-mhi-pci-generic kmod-mhi-net kmod-mhi-wwan-ctrl kmod-mhi-wwan-mbim kmod-mtk-t7xx kmod-usb-net-sierrawireless kmod-usb-serial-sierrawireless kmod-usb-serial-xr kmod-qca-nss-dp kmod-qca-nss-drv kmod-qca-nss-ecm kmod-qca-nss-crypto kmod-nss-ifb sqm-scripts-nss"
+            ;;
+        ppe)
+            req="$req kmod-wwan kmod-mhi-bus kmod-mhi-pci-generic kmod-mhi-net kmod-mhi-wwan-ctrl kmod-mhi-wwan-mbim kmod-mtk-t7xx kmod-usb-net-sierrawireless kmod-usb-serial-sierrawireless kmod-usb-serial-xr kmod-qcom-ppe wpad-mbedtls"
+            ;;
+        x86|rockchip)
+            req="$req kmod-wwan kmod-mhi-bus kmod-mhi-pci-generic kmod-mhi-net kmod-mhi-wwan-ctrl kmod-mhi-wwan-mbim kmod-mtk-t7xx kmod-usb-net-sierrawireless kmod-usb-serial-sierrawireless kmod-usb-serial-xr"
+            ;;
+        *)
+            echo "::error::Unknown --stack value: $STACK" >&2
+            exit 1
+            ;;
+    esac
+
+    missing=""
+    for pkg in $req; do
+        if ! grep -Fxq "CONFIG_PACKAGE_${pkg}=y" "$CFG"; then
+            missing="$missing $pkg"
+        fi
+    done
+    if [ -n "$missing" ]; then
+        echo "::error::Required package(s) missing after make defconfig (stack=$STACK):$missing" >&2
+        exit 1
+    fi
     exit 0
 fi
 [ -f "$CFG" ] || { echo "Missing config file: $CFG" >&2; exit 1; }
-if [ "${2:-}" != "--flash-guard-only" ]; then
+if [ "$MODE" != "flash-guard-only" ]; then
 sed -i -E '/^(# )?CONFIG_PACKAGE_(qmodem([-_].*)?|luci-(app|i18n)-qmodem([-_].*)?|quectel[-_]cm([-_].*)?|modem[-_]scand|ubus[-_]at[-_]daemon|tom[-_]modem)(=| is not set)/Id' "$CFG"
 
 if grep -q '^CONFIG_TARGET_ramips_mt7621=y$' "$CFG"; then
@@ -36,6 +107,7 @@ CONFIG_PACKAGE_kmod-usb-hid=y
 CONFIG_PACKAGE_kmod-usb-ledtrig-usbport=y
 CONFIG_PACKAGE_usb-modeswitch=y
 CONFIG_PACKAGE_usbutils=y
+CONFIG_PACKAGE_kmod-usb-net=y
 CONFIG_PACKAGE_kmod-usb-net-qmi-wwan=y
 CONFIG_PACKAGE_kmod-usb-net-cdc-mbim=y
 CONFIG_PACKAGE_kmod-usb-net-cdc-ncm=y
@@ -156,9 +228,8 @@ CONFIG_PACKAGE_kmod-usb-hid=y
 CONFIG_PACKAGE_kmod-usb-ledtrig-usbport=y
 CONFIG_PACKAGE_usb-modeswitch=y
 CONFIG_PACKAGE_usbutils=y
+CONFIG_PACKAGE_kmod-usb-net=y
 CONFIG_PACKAGE_kmod-usb-net-qmi-wwan=y
-CONFIG_PACKAGE_kmod-usb-net-qmi-wwan-fibocom=y
-CONFIG_PACKAGE_kmod-usb-net-qmi-wwan-quectel=y
 CONFIG_PACKAGE_kmod-usb-net-cdc-mbim=y
 CONFIG_PACKAGE_kmod-usb-net-cdc-ncm=y
 CONFIG_PACKAGE_kmod-usb-net-huawei-cdc-ncm=y
@@ -299,9 +370,8 @@ CONFIG_PACKAGE_kmod-rmnet=y
 CONFIG_PACKAGE_pciutils=y
 
 # --- 3. USB 4G/5G Modem, USB-to-LAN & iPhone/Android Tethering ---
+CONFIG_PACKAGE_kmod-usb-net=y
 CONFIG_PACKAGE_kmod-usb-net-qmi-wwan=y
-CONFIG_PACKAGE_kmod-usb-net-qmi-wwan-fibocom=y
-CONFIG_PACKAGE_kmod-usb-net-qmi-wwan-quectel=y
 CONFIG_PACKAGE_kmod-usb-net-cdc-mbim=y
 CONFIG_PACKAGE_kmod-usb-net-cdc-ncm=y
 CONFIG_PACKAGE_kmod-usb-net-huawei-cdc-ncm=y
@@ -575,7 +645,6 @@ CONFIG_PACKAGE_kmod-qca-nss-drv-bridge-mgr=y
 CONFIG_PACKAGE_kmod-qca-nss-drv-vlan-mgr=y
 CONFIG_PACKAGE_kmod-qca-nss-drv-qdisc=y
 CONFIG_PACKAGE_kmod-qca-nss-drv-igs=y
-CONFIG_PACKAGE_kmod-qca-nss-drv-wifi-meshmgr=y
 CONFIG_PACKAGE_kmod-qca-nss-drv-gre=y
 CONFIG_PACKAGE_kmod-qca-nss-drv-eogremgr=y
 CONFIG_PACKAGE_kmod-qca-nss-drv-vxlanmgr=y
@@ -632,7 +701,6 @@ CONFIG_PACKAGE_eip197-mini-firmware=y
 CONFIG_PACKAGE_kmod-crypto-hw-safexcel=y
 CONFIG_PACKAGE_kmod-usb-xhci-hcd=y
 CONFIG_PACKAGE_kmod-usb-xhci-mtk=y
-CONFIG_PACKAGE_kmod-usb-serial-xr_usb_serial_common=y
 CONFIG_PACKAGE_kmod-phy-realtek=y
 CONFIG_PACKAGE_kmod-phy-motorcomm=y
 CONFIG_PACKAGE_kmod-sfp=y
@@ -736,10 +804,12 @@ PYEOF
 fi
 
 # --- [D] Physical Flash Capacity Guard: Auto-skip tiny-flash profiles that cannot physically fit the selected ROM tier ---
-python3 - "$CFG" << 'PYEOF'
+if [ "$SKIP_FG" -ne 1 ]; then
+python3 - "$CFG" "$EXCL_OUT" << 'PYEOF'
 import glob, os, re, sys
 
 cfg_path = sys.argv[1]
+excl_path = sys.argv[2] if len(sys.argv) > 2 else ""
 if os.path.isfile(cfg_path):
     with open(cfg_path, "r", encoding="utf-8", errors="replace") as f:
         cfg_txt = f.read()
@@ -830,8 +900,9 @@ if os.path.isfile(cfg_path):
             if kb is not None and kb < min_kb:
                 too_small.add(dev)
 
+    dropped = []
     if too_small:
-        dropped = []
+        has_multi = bool(re.search(r"^CONFIG_TARGET_MULTI_PROFILE=y$", cfg_txt, re.M))
         out_lines = []
         for ln in cfg_txt.splitlines():
             m = re.match(r"^(CONFIG_TARGET_DEVICE_[^=]+_DEVICE_([^=]+))=y$", ln)
@@ -841,7 +912,18 @@ if os.path.isfile(cfg_path):
                 continue
             out_lines.append(ln)
         if dropped:
+            # Clear CONFIG_TARGET_ALL_PROFILES=y when Multi-Profile is active so Pass-2 make defconfig NEVER resurrects dropped profiles!
+            if has_multi:
+                out_lines = [
+                    "# CONFIG_TARGET_ALL_PROFILES is not set" if ln == "CONFIG_TARGET_ALL_PROFILES=y" else ln
+                    for ln in out_lines
+                ]
             with open(cfg_path, "w", encoding="utf-8", newline="\n") as f:
                 f.write("\n".join(out_lines) + "\n")
-            print(f">> [FLASH GUARD] Auto-skipped {len(dropped)} small-flash profile(s) for {tier}: {', '.join(sorted(dropped))}")
+            print(f">> [FLASH GUARD] Auto-skipped {len(dropped)} small-flash profile(s) for {tier}: {', '.join(sorted(set(dropped)))}")
+    if excl_path:
+        with open(excl_path, "w", encoding="utf-8", newline="\n") as ef:
+            if dropped:
+                ef.write("\n".join(sorted(set(dropped))) + "\n")
 PYEOF
+fi

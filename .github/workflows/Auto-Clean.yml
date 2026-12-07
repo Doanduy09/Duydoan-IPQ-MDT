@@ -69,14 +69,16 @@ jobs:
                       if wr_id <= 0:
                           continue
                       aname = str(art.get("name") or "")
-                      grace_h = 24.0 if aname.startswith("release-fallback-") else 12.0
+                      if aname.startswith("release-fallback-"):
+                          protected_artifact_runs.add(wr_id)
+                          continue
                       age_h = 0.0
                       if art.get("created_at"):
                           try:
                               age_h = (now_utc - datetime.fromisoformat(art["created_at"].replace("Z", "+00:00"))).total_seconds() / 3600.0
                           except Exception:
                               age_h = 0.0
-                      if age_h < grace_h:
+                      if age_h < 12.0:
                           protected_artifact_runs.add(wr_id)
                   while aidx < len(art_raw) and art_raw[aidx].isspace():
                       aidx += 1
@@ -97,6 +99,40 @@ jobs:
           print(f"Tìm thấy {len(runs)} workflow runs.")
           success_counts = {}
           deleted_count = 0
+
+          def safe_delete_run(repo_name: str, run_id: int) -> bool:
+              try:
+                  st_res = subprocess.run(
+                      ["gh", "api", f"repos/{repo_name}/actions/runs/{run_id}"],
+                      capture_output=True, text=True, timeout=30,
+                  )
+                  if st_res.returncode != 0 or json.loads(st_res.stdout).get("status") != "completed":
+                      print(f"🛡️ [SKIP DELETE - NOT COMPLETED] Run {run_id}")
+                      return False
+                  ar_res = subprocess.run(
+                      ["gh", "api", "--paginate", f"repos/{repo_name}/actions/runs/{run_id}/artifacts?per_page=100"],
+                      capture_output=True, text=True, timeout=30,
+                  )
+                  if ar_res.returncode != 0:
+                      print(f"🛡️ [SKIP DELETE - ARTIFACT LOOKUP FAILED] Run {run_id}")
+                      return False
+                  dec_r, ridx, rs = json.JSONDecoder(), 0, ar_res.stdout.strip()
+                  while ridx < len(rs):
+                      robj, ridx = dec_r.raw_decode(rs, ridx)
+                      for a in robj.get("artifacts", []):
+                          if not a.get("expired") and str(a.get("name") or "").startswith("release-fallback-"):
+                              print(f"🛡️ [SKIP DELETE - UNEXPIRED FALLBACK] Run {run_id} ({a.get('name')})")
+                              return False
+                      while ridx < len(rs) and rs[ridx].isspace():
+                          ridx += 1
+              except Exception as exc:
+                  print(f"🛡️ [SKIP DELETE - VERIFY ERROR] Run {run_id}: {exc}")
+                  return False
+              del_res = subprocess.run(
+                  ["gh", "run", "delete", str(run_id), "--repo", repo_name],
+                  stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=30,
+              )
+              return del_res.returncode == 0
 
           for r in runs:
               rid = r.get("databaseId")
@@ -128,8 +164,7 @@ jobs:
                       print(f"🛡️ [GIỮ LOG CHO HERMES] Run {rid} ({conclusion}, {age_hours:.1f}h < 6h)")
                       continue
                   print(f"🗑️ [XÓA LỖI/HỦY] Run {rid} ({conclusion})")
-                  res = subprocess.run(["gh", "run", "delete", str(rid), "--repo", repo], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-                  if res.returncode == 0:
+                  if safe_delete_run(repo, rid):
                       deleted_count += 1
                   continue
 
@@ -142,8 +177,7 @@ jobs:
                       print(f"✅ [GIỮ THÀNH CÔNG GẦN NHẤT] Run {rid} ({name} - {branch})")
                   else:
                       print(f"🗑️ [XÓA RUN CŨ] Run {rid} ({name} - {branch})")
-                      res = subprocess.run(["gh", "run", "delete", str(rid), "--repo", repo], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-                      if res.returncode == 0:
+                      if safe_delete_run(repo, rid):
                           deleted_count += 1
 
           print(f"Hoàn tất dọn dẹp workflow runs! Đã xóa: {deleted_count} runs.")
@@ -469,7 +503,10 @@ jobs:
               if wr_id <= 0 or wr_id in active_ids:
                   print(f"🛡️ [GIỮ ARTIFACT ĐANG BUILD] {aname} (run {wr_id})")
                   continue
-              grace_h = 24.0 if aname.startswith("release-fallback-") else 12.0
+              if aname.startswith("release-fallback-"):
+                  print(f"🛡️ [GIỮ FALLBACK ARTIFACT CHỜ PUBLISH] {aname} (id={art.get('id')}, run={wr_id})")
+                  continue
+              grace_h = 12.0
               age_h = 0.0
               if art.get("created_at"):
                   try:
