@@ -504,77 +504,325 @@ def validate_kernel_file(kpath: str, work: str) -> bool:
     return is_valid_raw_kernel_header(khdr)
 
 
-def extract_boot_partition_kernel(rom_bytes: bytes, work: str, out_kernel: str) -> bool:
-    """Parse GPT or MBR partition tables from disk images (Rockchip/x86) and extract a validated boot-partition kernel."""
+MAX_DECOMPRESSED_BYTES = 640 * 1024 * 1024
+
+
+def stream_decompress_img_gz(gz_path: str, dst_path: str, max_bytes: int = MAX_DECOMPRESSED_BYTES) -> int:
+    """Stream-decompress .img.gz directly to disk with bounded 1 MiB output chunks, EOF validation, and hard size cap."""
+    decomp = zlib.decompressobj(16 + zlib.MAX_WBITS)
+    chunk_cap = 1024 * 1024
+    total = 0
+    with open(gz_path, "rb") as src, open(dst_path, "wb") as dst:
+        while not decomp.eof:
+            chunk = src.read(chunk_cap)
+            if not chunk:
+                break
+            pending = chunk
+            while pending and not decomp.eof:
+                step_cap = min(chunk_cap, max_bytes - total + 1)
+                out = decomp.decompress(pending, step_cap)
+                if out:
+                    total += len(out)
+                    if total > max_bytes:
+                        raise RuntimeError(f"Decompressed disk image exceeds hard cap ({max_bytes} bytes)")
+                    dst.write(out)
+                pending = decomp.unconsumed_tail
+        if not decomp.eof:
+            raise RuntimeError("Truncated or corrupt gzip stream (missing EOF trailer)")
+        while True:
+            tail = decomp.flush(chunk_cap)
+            if not tail:
+                break
+            total += len(tail)
+            if total > max_bytes:
+                raise RuntimeError(f"Decompressed disk image exceeds hard cap ({max_bytes} bytes)")
+            dst.write(tail)
+    return total
+
+
+def _copy_file_slice(src_path: str, start_b: int, length_b: int, dst_path: str) -> None:
+    rem = length_b
+    with open(src_path, "rb") as sf, open(dst_path, "wb") as df:
+        sf.seek(start_b)
+        while rem > 0:
+            buf = sf.read(min(1024 * 1024, rem))
+            if not buf:
+                break
+            df.write(buf)
+            rem -= len(buf)
+
+
+def extract_disk_partitions(disk_path: str, work: str, out_kernel: str, out_sqsh: str) -> tuple[bool, bool]:
+    """Parse GPT/MBR from disk file on disk (zero full-image RAM reads) and extract boot kernel + exact rootfs SquashFS."""
+    disk_size = os.path.getsize(disk_path)
     part_slices: list[tuple[int, int]] = []
-    if len(rom_bytes) >= 1024 and rom_bytes[512:520] == b"EFI PART":
-        part_lba, num_parts, ent_size = struct.unpack_from("<QII", rom_bytes, 512 + 72)
-        if ent_size >= 128 and num_parts <= 128:
-            base_off = part_lba * 512
-            for i in range(num_parts):
-                off = base_off + i * ent_size
-                if off + 56 > len(rom_bytes):
-                    break
-                ptype_guid = rom_bytes[off : off + 16]
-                if ptype_guid == b"\x00" * 16:
+    with open(disk_path, "rb") as df:
+        hdr = df.read(1024)
+        if len(hdr) >= 1024 and hdr[512:520] == b"EFI PART":
+            part_lba, num_parts, ent_size = struct.unpack_from("<QII", hdr, 512 + 72)
+            if ent_size >= 128 and num_parts <= 128:
+                base_off = part_lba * 512
+                df.seek(base_off)
+                tbl = df.read(num_parts * ent_size)
+                for i in range(num_parts):
+                    off = i * ent_size
+                    if off + 56 > len(tbl):
+                        break
+                    if tbl[off : off + 16] == b"\x00" * 16:
+                        continue
+                    first_lba, last_lba = struct.unpack_from("<QQ", tbl, off + 32)
+                    if last_lba >= first_lba and (last_lba + 1) * 512 <= disk_size:
+                        part_slices.append((first_lba * 512, (last_lba + 1) * 512))
+        elif len(hdr) >= 512 and hdr[510:512] == b"\x55\xaa":
+            for i in range(4):
+                off = 446 + i * 16
+                ptype = hdr[off + 4]
+                lba_start, lba_count = struct.unpack_from("<II", hdr, off + 8)
+                if ptype in (0, 0xEE) or lba_count == 0:
                     continue
-                first_lba, last_lba = struct.unpack_from("<QQ", rom_bytes, off + 32)
-                if last_lba >= first_lba and (last_lba + 1) * 512 <= len(rom_bytes):
-                    part_slices.append((first_lba * 512, (last_lba + 1) * 512))
-    elif len(rom_bytes) >= 512 and rom_bytes[510:512] == b"\x55\xaa":
-        for i in range(4):
-            off = 446 + i * 16
-            ptype = rom_bytes[off + 4]
-            lba_start, lba_count = struct.unpack_from("<II", rom_bytes, off + 8)
-            if ptype in (0, 0xEE) or lba_count == 0:
-                continue
-            start_b = lba_start * 512
-            end_b = (lba_start + lba_count) * 512
-            if end_b <= len(rom_bytes):
-                part_slices.append((start_b, end_b))
+                start_b = lba_start * 512
+                end_b = (lba_start + lba_count) * 512
+                if end_b <= disk_size:
+                    part_slices.append((start_b, end_b))
 
     if not part_slices:
-        return False
+        return False, False
 
     debugfs_bin = shutil.which("debugfs") or ("/usr/sbin/debugfs" if os.path.isfile("/usr/sbin/debugfs") else None)
     sevenz_bin = shutil.which("7z")
     kernel_candidates = ("kernel.img", "boot/vmlinuz", "vmlinuz", "Image")
+    kern_ok = False
+    sqsh_ok = False
 
     for idx, (start_b, end_b) in enumerate(part_slices[:4]):
-        if end_b - start_b > 128 * 1024 * 1024:
-            continue
-        part_img = os.path.join(work, f"boot_part_{idx}.img")
-        with open(part_img, "wb") as pf:
-            pf.write(rom_bytes[start_b:end_b])
-        if debugfs_bin:
-            for kname in kernel_candidates:
-                if os.path.exists(out_kernel):
-                    os.remove(out_kernel)
-                run_cmd([debugfs_bin, "-R", f"dump /{kname} {out_kernel}", part_img], timeout=30)
-                if validate_kernel_file(out_kernel, work):
-                    return True
-        if sevenz_bin:
-            for kname in kernel_candidates:
-                if os.path.exists(out_kernel):
-                    os.remove(out_kernel)
-                p = subprocess.run([sevenz_bin, "e", "-so", part_img, kname], capture_output=True, timeout=30)
-                if p.returncode == 0 and len(p.stdout) > 512 * 1024:
-                    with open(out_kernel, "wb") as kf:
-                        kf.write(p.stdout)
-                    if validate_kernel_file(out_kernel, work):
-                        return True
-    if os.path.exists(out_kernel):
+        plen = end_b - start_b
+        if idx >= 1 and not sqsh_ok:
+            with open(disk_path, "rb") as df:
+                df.seek(start_b)
+                magic4 = df.read(4)
+            if magic4 == b"hsqs":
+                _copy_file_slice(disk_path, start_b, plen, out_sqsh)
+                sqsh_ok = True
+                continue
+        if not kern_ok and plen <= 128 * 1024 * 1024:
+            part_img = os.path.join(work, f"boot_part_{idx}.img")
+            try:
+                _copy_file_slice(disk_path, start_b, plen, part_img)
+                if debugfs_bin:
+                    for kname in kernel_candidates:
+                        if os.path.exists(out_kernel):
+                            os.remove(out_kernel)
+                        run_cmd([debugfs_bin, "-R", f"dump /{kname} {out_kernel}", part_img], timeout=30)
+                        if validate_kernel_file(out_kernel, work):
+                            kern_ok = True
+                            break
+                if not kern_ok and sevenz_bin:
+                    for kname in kernel_candidates:
+                        if os.path.exists(out_kernel):
+                            os.remove(out_kernel)
+                        p = subprocess.run([sevenz_bin, "e", "-so", part_img, kname], capture_output=True, timeout=30)
+                        if p.returncode == 0 and len(p.stdout) > 512 * 1024:
+                            with open(out_kernel, "wb") as kf:
+                                kf.write(p.stdout)
+                            if validate_kernel_file(out_kernel, work):
+                                kern_ok = True
+                                break
+            finally:
+                if os.path.exists(part_img):
+                    os.remove(part_img)
+
+    if not kern_ok and os.path.exists(out_kernel):
         os.remove(out_kernel)
+    return kern_ok, sqsh_ok
+
+
+def extract_fit_squashfs(fit_path: str, out_sqsh: str) -> bool:
+    """Locate SquashFS strictly via FIT FDT subimage metadata or exact external-data end boundary (no blind substring scan)."""
+    with open(fit_path, "rb") as ff:
+        fit_bytes = ff.read()
+    parsed = _parse_fdt_tree(fit_bytes)
+    if parsed is None:
+        return False
+    root, totalsize = parsed
+    images_node = root["children"].get("images")
+    if not images_node:
+        return False
+
+    max_end = totalsize
+    for iname, inode in images_node["children"].items():
+        ip = inode["props"]
+        itype = _fdt_raw_str(ip, "type") or ""
+        blob = None
+        if "data-position" in ip and "data-size" in ip and len(ip["data-position"]) == 4 and len(ip["data-size"]) == 4:
+            dpos = struct.unpack_from(">I", ip["data-position"], 0)[0]
+            dsize = struct.unpack_from(">I", ip["data-size"], 0)[0]
+            if dpos >= totalsize and dpos + dsize <= len(fit_bytes):
+                max_end = max(max_end, dpos + dsize)
+                if itype == "filesystem" or iname.startswith("rootfs"):
+                    blob = fit_bytes[dpos : dpos + dsize]
+        elif "data-offset" in ip and "data-size" in ip and len(ip["data-offset"]) == 4 and len(ip["data-size"]) == 4:
+            doff = struct.unpack_from(">I", ip["data-offset"], 0)[0]
+            dsize = struct.unpack_from(">I", ip["data-size"], 0)[0]
+            dpos = ((totalsize + 3) & ~3) + doff
+            if dpos + dsize <= len(fit_bytes):
+                max_end = max(max_end, dpos + dsize)
+                if itype == "filesystem" or iname.startswith("rootfs"):
+                    blob = fit_bytes[dpos : dpos + dsize]
+        elif "data" in ip and (itype == "filesystem" or iname.startswith("rootfs")):
+            blob = ip["data"]
+        if blob is not None and blob[:4] == b"hsqs":
+            with open(out_sqsh, "wb") as sf:
+                sf.write(blob)
+            return True
+
+    # Also allow OpenWrt pad-rootfs immediately after the FIT end (aligned to 4B / 4KiB / 64KiB / 128KiB)
+    for align in (1, 4, 4096, 65536, 131072):
+        off = (max_end + align - 1) & ~(align - 1) if align > 1 else max_end
+        if off + 4 <= len(fit_bytes) and fit_bytes[off : off + 4] == b"hsqs":
+            with open(out_sqsh, "wb") as sf:
+                sf.write(fit_bytes[off:])
+            return True
     return False
 
 
-def verify_single_release(repo: str, tag: str) -> dict:
+def extract_ubi_volumes(ubi_path: str, out_kernel: str, out_sqsh: str) -> tuple[bool, bool]:
+    """Strictly parse UBI EC/VID headers (CRC-32 verified) & volume table (0x7FFFEFFF) to reconstruct kernel & rootfs."""
+    sz = os.path.getsize(ubi_path)
+    if sz < 131072:
+        return False, False
+    with open(ubi_path, "rb") as uf:
+        hdr0 = uf.read(64)
+        if len(hdr0) != 64 or hdr0[:4] != b"UBI#" or hdr0[4] != 1:
+            return False, False
+        ec_crc0 = struct.unpack_from(">I", hdr0, 60)[0]
+        if ((~zlib.crc32(hdr0[:60])) & 0xFFFFFFFF) != ec_crc0:
+            return False, False
+        # Detect PEB stride from next valid EC header (128 KiB, 256 KiB, 512 KiB, or 64 KiB)
+        peb_size = None
+        for cand in (131072, 262144, 524288, 65536):
+            if cand + 64 <= sz:
+                uf.seek(cand)
+                h = uf.read(64)
+                if len(h) == 64 and h[:4] == b"UBI#" and h[4] == 1 and ((~zlib.crc32(h[:60])) & 0xFFFFFFFF) == struct.unpack_from(">I", h, 60)[0]:
+                    peb_size = cand
+                    break
+        if peb_size is None:
+            return False, False
+
+        vol_names: dict[int, str] = {}
+        vol_lebs: dict[int, dict[int, bytes]] = {}
+        for peb_off in range(0, sz - 64 + 1, peb_size):
+            uf.seek(peb_off)
+            ec = uf.read(64)
+            if len(ec) != 64 or ec[:4] != b"UBI#" or ec[4] != 1:
+                continue
+            if ((~zlib.crc32(ec[:60])) & 0xFFFFFFFF) != struct.unpack_from(">I", ec, 60)[0]:
+                return False, False
+            vid_off, data_off = struct.unpack_from(">II", ec, 16)
+            if vid_off < 64 or data_off <= vid_off or peb_off + data_off > sz:
+                continue
+            uf.seek(peb_off + vid_off)
+            vid = uf.read(64)
+            if len(vid) != 64 or vid[:4] != b"UBI!" or vid[4] != 1:
+                continue
+            if ((~zlib.crc32(vid[:60])) & 0xFFFFFFFF) != struct.unpack_from(">I", vid, 60)[0]:
+                return False, False
+            vol_id, lnum = struct.unpack_from(">II", vid, 8)
+            data_size = struct.unpack_from(">I", vid, 20)[0]
+            leb_max = peb_size - data_off
+            uf.seek(peb_off + data_off)
+            payload = uf.read(data_size if (0 < data_size <= leb_max) else leb_max)
+            if vol_id == 0x7FFFEFFF and not vol_names:
+                # UBI layout volume table: 172-byte records
+                for rec_idx in range(min(128, len(payload) // 172)):
+                    rec = payload[rec_idx * 172 : (rec_idx + 1) * 172]
+                    res_pebs = struct.unpack_from(">I", rec, 0)[0]
+                    name_len = struct.unpack_from(">H", rec, 14)[0]
+                    if res_pebs > 0 and 0 < name_len <= 127:
+                        vname = rec[16 : 16 + name_len].decode("ascii", errors="ignore")
+                        vol_names[rec_idx] = vname
+            elif vol_id < 0x7FFF0000:
+                vol_lebs.setdefault(vol_id, {})[lnum] = payload
+
+    kern_ok = False
+    sqsh_ok = False
+    for vid, vname in vol_names.items():
+        lebs = vol_lebs.get(vid)
+        if not lebs:
+            continue
+        blob = b"".join(lebs[i] for i in sorted(lebs))
+        if vname == "kernel" and len(blob) >= 512 * 1024:
+            with open(out_kernel, "wb") as kf:
+                kf.write(blob)
+            kern_ok = True
+        elif vname == "rootfs" and blob[:4] == b"hsqs":
+            with open(out_sqsh, "wb") as sf:
+                sf.write(blob)
+            sqsh_ok = True
+    return kern_ok, sqsh_ok
+
+
+def extract_legacy_uimage_squashfs(rom_path: str, out_sqsh: str) -> bool:
+    """Validate legacy uImage CRC & locate SquashFS strictly at header+ih_size (or aligned eraseblock boundary)."""
+    with open(rom_path, "rb") as rf:
+        rom_bytes = rf.read()
+    if not validate_legacy_uimage(rom_bytes):
+        return False
+    ih_size = struct.unpack_from(">I", rom_bytes, 12)[0]
+    base = 64 + ih_size
+    for align in (1, 4, 4096, 65536, 131072):
+        off = (base + align - 1) & ~(align - 1) if align > 1 else base
+        if off + 4 <= len(rom_bytes) and rom_bytes[off : off + 4] == b"hsqs":
+            with open(out_sqsh, "wb") as sf:
+                sf.write(rom_bytes[off:])
+            return True
+    return False
+
+
+def _pick_primary_image(profile_id: str, profile: dict, target_name: str, asset_map: dict[str, int]) -> dict | None:
+    images = profile.get("images") or []
+    if target_name == "x86/64":
+        # Prefer SquashFS .img.gz before ranking EFI over BIOS (ImmortalWrt lists .vmdk before squashfs .img.gz!)
+        for want in ("combined-efi", "combined"):
+            for im in images:
+                name = str(im.get("name") or "")
+                if (
+                    im.get("type") == want
+                    and im.get("filesystem") == "squashfs"
+                    and name.endswith(".img.gz")
+                    and name in asset_map
+                ):
+                    return im
+        for want in ("combined-efi", "combined"):
+            for im in images:
+                name = str(im.get("name") or "")
+                if im.get("type") == want and name.endswith(".img.gz") and name in asset_map:
+                    return im
+    for im in images:
+        if im.get("type") == "sysupgrade" and im.get("name") in asset_map:
+            return im
+    for im in images:
+        if im.get("type") == "factory" and im.get("name") in asset_map:
+            return im
+    return None
+
+
+def verify_single_release(
+    repo: str,
+    tag: str,
+    smoke_only: bool = False,
+    receipt_path: str = "",
+    local_dir: str = "",
+) -> dict:
     t0 = time.time()
-    shm_base = "/dev/shm" if os.path.isdir("/dev/shm") else tempfile.gettempdir()
-    work = tempfile.mkdtemp(prefix=f"hermes_lab_{re.sub(r'[^A-Za-z0-9_.-]', '_', tag)}_", dir=shm_base)
+    base_dir = "/mnt/hermes_lab_tmp" if (os.path.isdir("/mnt") and os.access("/mnt", os.W_OK)) else tempfile.gettempdir()
+    os.makedirs(base_dir, exist_ok=True)
+    work = tempfile.mkdtemp(prefix=f"hermes_lab_{re.sub(r'[^A-Za-z0-9_.-]', '_', tag)}_", dir=base_dir)
     result = {
         "tag": tag,
+        "mode": "smoke" if smoke_only else "full",
         "ok": True,
+        "full_verified": False,
         "kernel": "unknown",
         "total_profiles": 0,
         "verified_profiles": 0,
@@ -596,57 +844,76 @@ def verify_single_release(repo: str, tag: str) -> dict:
     }
 
     try:
-        v_res = run_cmd(["gh", "api", f"repos/{repo}/releases/tags/{tag}"], timeout=45, retries=4)
-        if v_res.returncode != 0:
+        if local_dir:
+            if not os.path.isdir(local_dir):
+                result["ok"] = False
+                result["errors"].append(f"Local firmware dir missing: {local_dir}")
+                return result
+            asset_map = {
+                fn: os.path.getsize(os.path.join(local_dir, fn))
+                for fn in os.listdir(local_dir)
+                if os.path.isfile(os.path.join(local_dir, fn))
+            }
+            for fn in list(asset_map):
+                if fn in ("profiles.json", "sha256sums") or fn.endswith(".manifest"):
+                    shutil.copyfile(os.path.join(local_dir, fn), os.path.join(work, fn))
+        else:
+            v_res = run_cmd(["gh", "api", f"repos/{repo}/releases/tags/{tag}"], timeout=45, retries=4)
+            if v_res.returncode != 0:
+                result["ok"] = False
+                result["errors"].append(f"Không đọc được release {tag}: {v_res.stderr.strip()}")
+                return result
+            rel_info = json.loads(v_res.stdout)
+            assets = rel_info.get("assets") or []
+            asset_map = {a["name"]: int(a.get("size") or 0) for a in assets if a.get("name")}
+            dl_meta = run_cmd(
+                [
+                    "gh", "release", "download", tag, "--repo", repo,
+                    "-p", "profiles.json", "-p", "sha256sums", "-p", "*.manifest",
+                    "-D", work,
+                ],
+                timeout=90,
+                retries=3,
+            )
+            if dl_meta.returncode != 0:
+                for pat in ("profiles.json", "sha256sums", "*.manifest"):
+                    run_cmd(["gh", "release", "download", tag, "--repo", repo, "-p", pat, "-D", work], timeout=60, retries=3)
+
+        result["total_assets"] = len(asset_map)
+        cs_file = os.path.join(work, "sha256sums")
+        prof_path = os.path.join(work, "profiles.json")
+
+        if receipt_path:
+            with open(receipt_path, encoding="utf-8") as rf:
+                rec = json.load(rf)
+            if not os.path.isfile(cs_file) or sha256_file(cs_file).lower() != str(rec.get("sha256sums_sha256", "")).lower():
+                result["ok"] = False
+                result["errors"].append("sha256sums digest disagrees with producer receipt!")
+                return result
+            if not os.path.isfile(prof_path) or sha256_file(prof_path).lower() != str(rec.get("profiles_sha256", "")).lower():
+                result["ok"] = False
+                result["errors"].append("profiles.json digest disagrees with producer receipt!")
+                return result
+
+        sha_map = parse_sha256sums(cs_file)
+        if not sha_map:
             result["ok"] = False
-            result["errors"].append(f"Không đọc được release {tag}: {v_res.stderr.strip()}")
+            result["errors"].append("Không tìm thấy hoặc rỗng tệp sha256sums!")
             return result
 
-        rel_info = json.loads(v_res.stdout)
-        assets = rel_info.get("assets") or []
-        asset_map = {a["name"]: int(a.get("size") or 0) for a in assets if a.get("name")}
-        result["total_assets"] = len(asset_map)
-
-        # Download metadata files
-        dl_meta = run_cmd(
-            [
-                "gh", "release", "download", tag, "--repo", repo,
-                "-p", "profiles.json", "-p", "sha256sums", "-p", "*.manifest",
-                "-D", work,
-            ],
-            timeout=90,
-            retries=3,
-        )
-        if dl_meta.returncode != 0:
-            # Try individual downloads if one pattern is absent
-            for pat in ("profiles.json", "sha256sums", "*.manifest"):
-                run_cmd(["gh", "release", "download", tag, "--repo", repo, "-p", pat, "-D", work], timeout=60, retries=3)
-
-        sha_map = parse_sha256sums(os.path.join(work, "sha256sums"))
-
-        # Gate 1A: profiles.json all-devices completeness
-        prof_path = os.path.join(work, "profiles.json")
-        if os.path.isfile(prof_path):
-            with open(prof_path, "r", encoding="utf-8") as f:
-                pdata = json.load(f)
-            profiles = pdata.get("profiles") or {}
-            result["total_profiles"] = len(profiles)
-            for pid, pinfo in sorted(profiles.items()):
-                imgs = [im.get("name", "") for im in (pinfo.get("images") or []) if im.get("name")]
-                present = [im for im in imgs if asset_map.get(im, 0) > 65536]
-                if not present and imgs:
-                    # Fallback match by profile slug in asset names
-                    present = [an for an in asset_map if pid in an and asset_map[an] > 65536]
-                if present:
-                    result["verified_profiles"] += 1
-                else:
-                    result["missing_profiles"].append(pid)
-            if result["missing_profiles"]:
-                result["ok"] = False
-                result["errors"].append(f"Thiếu ROM của {len(result['missing_profiles'])} model: {', '.join(result['missing_profiles'][:5])}")
-        else:
+        if not os.path.isfile(prof_path):
             result["ok"] = False
             result["errors"].append("Không tìm thấy profiles.json")
+            return result
+        with open(prof_path, "r", encoding="utf-8") as f:
+            pdata = json.load(f)
+        target_name = str(pdata.get("target") or "")
+        profiles = pdata.get("profiles") or {}
+        result["total_profiles"] = len(profiles)
+        if not profiles:
+            result["ok"] = False
+            result["errors"].append("profiles.json rỗng (0 thiết bị)")
+            return result
 
         # Gate 1B: .manifest package & kernel audit
         manifests = [os.path.join(work, fn) for fn in os.listdir(work) if fn.endswith(".manifest")]
@@ -671,7 +938,6 @@ def verify_single_release(repo: str, tag: str) -> dict:
         for wk in ("kmod-usb-net-qmi-wwan", "kmod-usb-net-cdc-mbim", "kmod-mtk-t7xx", "kmod-mhi-net", "atinout"):
             if wk in mf_pkgs:
                 result["wwan_kmods"].append(wk)
-
         if not manifests:
             result["ok"] = False
             result["errors"].append("Không tìm thấy tệp .manifest trong release!")
@@ -679,217 +945,243 @@ def verify_single_release(repo: str, tag: str) -> dict:
             result["ok"] = False
             result["errors"].append("Thiếu gói luci-app-doanduy-modem trong manifest!")
 
-        # Gate 2: Download 1 representative sysupgrade ROM (.itb preferred on Filogic, else .bin / .img.gz)
-        candidates = [
-            n for n in sorted(asset_map)
-            if (
-                "squashfs-sysupgrade.itb" in n
-                or "squashfs-sysupgrade.bin" in n
-                or "squashfs-nand-sysupgrade.bin" in n
-                or "squashfs-sysupgrade.img.gz" in n
-                or "squashfs-combined-efi.img.gz" in n
-            ) and asset_map[n] > 4 * 1024 * 1024
-        ]
-        if not candidates:
-            candidates = [
-                n for n in sorted(asset_map)
-                if ("sysupgrade.itb" in n or "sysupgrade.bin" in n or "sysupgrade.img.gz" in n or n.endswith(".ubi")) and asset_map[n] > 4 * 1024 * 1024
-            ]
-        if not candidates:
-            result["ok"] = False
-            result["errors"].append("Không tìm thấy file ROM sysupgrade nào để nạp thử!")
-            return result
+        # Gate 2..4: Verify EVERY profile's primary image (or first profile only in --smoke-only mode)
+        profile_items = sorted(profiles.items())
+        if smoke_only:
+            profile_items = profile_items[:1]
 
-        # Prefer squashfs-sysupgrade.itb if available so FIT + SquashFS + Kernel Image are all tested
-        itb_cands = [c for c in candidates if c.endswith(".itb")]
-        sample_name = itb_cands[0] if itb_cands else candidates[0]
-        result["rom_sample"] = sample_name
+        all_sha_ok = True
+        all_flash_ok = True
+        all_sqsh_ok = True
+        all_kern_ok = True
+        qemu_done = False
 
-        dl_rom = run_cmd(
-            ["gh", "release", "download", tag, "--repo", repo, "-p", sample_name, "-D", work],
-            timeout=180,
-            retries=3,
-        )
-        rom_path = os.path.join(work, sample_name)
-        if dl_rom.returncode != 0 or not os.path.isfile(rom_path):
-            result["ok"] = False
-            result["errors"].append(f"Tải ROM mẫu {sample_name} thất bại")
-            return result
-
-        # Verify SHA-256
-        actual_sha = sha256_file(rom_path)
-        expected_sha = sha_map.get(sample_name)
-        if expected_sha:
-            result["sha256_ok"] = (actual_sha.lower() == expected_sha.lower())
-            if not result["sha256_ok"]:
+        for pid, pinfo in profile_items:
+            primary_im = _pick_primary_image(pid, pinfo, target_name, asset_map)
+            if not primary_im:
+                result["missing_profiles"].append(pid)
                 result["ok"] = False
-                result["errors"].append(f"Lệch SHA-256 trên {sample_name}!")
-        elif sha_map:
-            result["sha256_ok"] = False
-            result["ok"] = False
-            result["errors"].append(f"Thiếu mã SHA-256 cho {sample_name} trong sha256sums!")
-        else:
-            result["sha256_ok"] = False
-            result["ok"] = False
-            result["errors"].append("Không tìm thấy tệp sha256sums trong release!")
+                result["errors"].append(f"{pid}: thiếu ảnh primary trong release assets")
+                continue
 
-        if sample_name.endswith(".img.gz"):
-            with open(rom_path, "rb") as rf:
-                # Stream-tolerant gzip decompression ignores appended fwtool metadata bytes after gzip EOF
-                rom_bytes = zlib.decompressobj(16 + zlib.MAX_WBITS).decompress(rf.read())
-        else:
-            with open(rom_path, "rb") as rf:
-                rom_bytes = rf.read()
+            sample_name = primary_im["name"]
+            if not result["rom_sample"]:
+                result["rom_sample"] = sample_name
 
-        # Check FIT vs sysupgrade-tar vs raw kernel+squashfs
-        sqsh_path = os.path.join(work, "rootfs.sqsh")
-        kernel_raw_path = os.path.join(work, "kernel.bin")
-
-        if rom_bytes[:4] == b"\xd0\x0d\xfe\xed":
-            # FIT Image (.itb or FIT-based .bin)
-            di = run_cmd(["dumpimage", "-l", rom_path], timeout=30)
-            if di.returncode == 0 and "Kernel Image" in di.stdout and "Flat Device Tree" in di.stdout:
-                result["flash_format"] = "FIT (.itb/.bin U-Boot + Sysupgrade)"
-                result["flash_ok"] = True
-                if extract_and_validate_fit_kernel(rom_path, di.stdout, work, kernel_raw_path):
-                    result["kernel_image_ok"] = True
-            else:
-                result["ok"] = False
-                result["errors"].append("FIT header lỗi khi kiểm tra bằng dumpimage -l")
-        elif tarfile.is_tarfile(rom_path):
-            with tarfile.open(rom_path, "r:*") as tf:
-                names = tf.getnames()
-                has_ctrl = any(n.endswith("/CONTROL") for n in names)
-                root_members = [m for m in tf.getmembers() if m.name.endswith("/root") and m.size > 1024 * 1024]
-                kern_members = [m for m in tf.getmembers() if m.name.endswith("/kernel") and m.size > 512 * 1024]
-                if has_ctrl and root_members and kern_members:
-                    result["flash_format"] = "Sysupgrade TAR (CONTROL + kernel + root)"
-                    result["flash_ok"] = True
-                    with tf.extractfile(root_members[0]) as src, open(sqsh_path, "wb") as dst:
-                        shutil.copyfileobj(src, dst)
-                    with tf.extractfile(kern_members[0]) as src, open(kernel_raw_path, "wb") as dst:
-                        shutil.copyfileobj(src, dst)
+            pwork = tempfile.mkdtemp(prefix=f"prof_{re.sub(r'[^A-Za-z0-9_.-]', '_', pid)}_", dir=work)
+            try:
+                if local_dir:
+                    rom_path = os.path.join(local_dir, sample_name)
                 else:
+                    dl_rom = run_cmd(
+                        ["gh", "release", "download", tag, "--repo", repo, "-p", sample_name, "-D", pwork],
+                        timeout=180,
+                        retries=3,
+                    )
+                    rom_path = os.path.join(pwork, sample_name)
+                    if dl_rom.returncode != 0 or not os.path.isfile(rom_path):
+                        result["ok"] = False
+                        all_sha_ok = False
+                        result["errors"].append(f"{pid}: tải {sample_name} thất bại")
+                        continue
+
+                exp_size = primary_im.get("size")
+                if exp_size is not None and os.path.getsize(rom_path) != int(exp_size):
                     result["ok"] = False
-                    result["errors"].append(f"Cấu trúc sysupgrade-tar thiếu thành phần: {names[:5]}")
-        else:
-            # Raw append-kernel + squashfs + fwtool metadata
-            has_meta = b'"metadata_version"' in rom_bytes[-8192:]
-            hsqs_pos = rom_bytes.find(b"hsqs")
-            if hsqs_pos > 0 or has_meta:
-                result["flash_format"] = "Raw Sysupgrade + fwtool Metadata"
-                result["flash_ok"] = True
-            else:
-                result["ok"] = False
-                result["errors"].append("Định dạng ROM không nhận diện được FIT/TAR/SquashFS")
+                    all_sha_ok = False
+                    result["errors"].append(f"{pid}: sai kích thước {sample_name}")
+                    continue
 
-        # Carve SquashFS if not already extracted from tar
-        if not os.path.isfile(sqsh_path):
-            hsqs_idx = rom_bytes.find(b"hsqs")
-            if hsqs_idx >= 0:
-                with open(sqsh_path, "wb") as sf:
-                    sf.write(rom_bytes[hsqs_idx:])
-
-        # Gate 3: Extract SquashFS & audit real router filesystem
-        if os.path.isfile(sqsh_path):
-            sq_info = run_cmd(["unsquashfs", "-s", sqsh_path], timeout=30)
-            sqroot = os.path.join(work, "sqroot")
-            run_cmd(
-                [
-                    "unsquashfs", "-f", "-d", sqroot, sqsh_path,
-                    "bin", "sbin", "lib", "usr/bin", "usr/sbin", "usr/lib",
-                    "usr/libexec", "etc/uci-defaults", "etc/init.d", "www/luci-static/resources/view/modem",
-                ],
-                timeout=60,
-            )
-            req_files = [
-                "bin/busybox",
-                "lib/netifd/proto/duydoan5g.sh",
-                "usr/bin/duydoan5g_dialer.sh",
-                "usr/bin/read_pcie_sms.lua",
-                "usr/bin/daily_vip_renew.sh",
-                "etc/uci-defaults/99-luci-app-doanduy-modem",
-            ]
-            missing_rf = [rf for rf in req_files if not os.path.exists(os.path.join(sqroot, rf))]
-            if not missing_rf:
-                result["squashfs_ok"] = True
-            else:
-                result["ok"] = False
-                result["errors"].append(f"RootFS SquashFS thiếu file cốt lõi: {missing_rf}")
-
-            # Gate 4A: Execute real target binaries inside extracted ROM via matching QEMU user-mode emulator
-            bb_bin = os.path.join(sqroot, "bin/busybox")
-            qemu_prefix = None
-            if os.path.exists(bb_bin):
-                with open(bb_bin, "rb") as bbf:
-                    elf_hdr = bbf.read(20)
-                if len(elf_hdr) >= 20 and elf_hdr[:4] == b"\x7fELF":
-                    e_data = elf_hdr[5]
-                    endian = "<" if e_data == 1 else ">"
-                    e_machine = int.from_bytes(elf_hdr[18:20], "little" if endian == "<" else "big")
-                    if e_machine == 183:  # EM_AARCH64
-                        q = shutil.which("qemu-aarch64-static")
-                        qemu_prefix = [q, "-L", sqroot] if q else None
-                    elif e_machine == 40:  # EM_ARM (ARMv7 ipq40xx)
-                        q = shutil.which("qemu-arm-static")
-                        qemu_prefix = [q, "-L", sqroot] if q else None
-                    elif e_machine == 8:  # EM_MIPS
-                        q = shutil.which("qemu-mipsel-static" if e_data == 1 else "qemu-mips-static")
-                        qemu_prefix = [q, "-L", sqroot] if q else None
-                    elif e_machine == 62:  # EM_X86_64
-                        q = shutil.which("qemu-x86_64-static")
-                        qemu_prefix = [q, "-L", sqroot] if q else None
-            if qemu_prefix is not None and os.path.exists(bb_bin):
-                scripts_to_check = [
-                    os.path.join(sqroot, "lib/netifd/proto/duydoan5g.sh"),
-                    os.path.join(sqroot, "usr/bin/duydoan5g_dialer.sh"),
-                    os.path.join(sqroot, "usr/bin/daily_vip_renew.sh"),
-                    os.path.join(sqroot, "etc/uci-defaults/99-luci-app-doanduy-modem"),
-                ]
-                qemu_ok = True
-                for sc in scripts_to_check:
-                    if os.path.isfile(sc):
-                        chk = run_cmd([*qemu_prefix, bb_bin, "sh", "-n", sc], timeout=20)
-                        if chk.returncode != 0:
-                            qemu_ok = False
-                            result["errors"].append(f"Lỗi cú pháp sh trong {os.path.basename(sc)}: {chk.stderr.strip()}")
-                lua_bin = os.path.join(sqroot, "usr/bin/lua")
-                sms_lua = os.path.join(sqroot, "usr/bin/read_pcie_sms.lua")
-                if os.path.exists(lua_bin) and os.path.isfile(sms_lua):
-                    lchk = run_cmd([*qemu_prefix, lua_bin, "-e", f"assert(loadfile({sms_lua!r}))"], timeout=20)
-                    if lchk.returncode != 0:
-                        qemu_ok = False
-                        result["errors"].append(f"Lỗi Lua trên read_pcie_sms.lua: {lchk.stderr.strip()}")
-                result["qemu_aarch64_ok"] = qemu_ok
-                if not qemu_ok:
+                actual_sha = sha256_file(rom_path).lower()
+                exp_sha_sum = (sha_map.get(sample_name) or "").lower()
+                exp_sha_prof = str(primary_im.get("sha256") or "").lower()
+                if not exp_sha_sum or actual_sha != exp_sha_sum or (exp_sha_prof and actual_sha != exp_sha_prof):
                     result["ok"] = False
-            else:
-                result["ok"] = False
-                result["errors"].append("Thiếu trình giả lập QEMU phù hợp kiến trúc để kiểm định busybox/lua!")
-        else:
-            result["ok"] = False
-            result["errors"].append("Không trích xuất được phân vùng SquashFS từ ROM mẫu!")
+                    all_sha_ok = False
+                    result["errors"].append(f"{pid}: lệch SHA-256 trên {sample_name}!")
+                    continue
 
-        # Gate 4B: Extract boot-partition kernel for MBR/GPT disk images (Rockchip/x86) if not already extracted
-        if not os.path.isfile(kernel_raw_path) and sample_name.endswith(".img.gz"):
-            extract_boot_partition_kernel(rom_bytes, work, kernel_raw_path)
+                sqsh_path = os.path.join(pwork, "rootfs.sqsh")
+                kernel_raw_path = os.path.join(pwork, "kernel.bin")
+                p_flash_ok = False
+                p_kern_ok = False
+                p_fmt = ""
 
-        # Strict kernel payload verification (FIT must unpack & validate its configured kernel image; no bare FDT/magic fallback)
-        if not result["kernel_image_ok"] and os.path.isfile(kernel_raw_path):
-            if validate_kernel_file(kernel_raw_path, work):
-                result["kernel_image_ok"] = True
-            else:
-                result["ok"] = False
-                result["errors"].append("Header kernel đã giải nén không khớp chuẩn ARM64/ARM32/x86/uImage/ELF!")
-        elif not result["kernel_image_ok"] and result["flash_ok"] and rom_bytes[:4] == b"\x27\x05\x19\x56":
-            if validate_legacy_uimage(rom_bytes):
-                result["kernel_image_ok"] = True
-            else:
-                result["ok"] = False
-                result["errors"].append("Legacy uImage không qua được kiểm tra CRC/kích thước/payload kernel!")
-        if not result["kernel_image_ok"]:
+                if sample_name.endswith(".img.gz"):
+                    disk_img = os.path.join(pwork, "disk.img")
+                    stream_decompress_img_gz(rom_path, disk_img)
+                    dk_ok, ds_ok = extract_disk_partitions(disk_img, pwork, kernel_raw_path, sqsh_path)
+                    if os.path.exists(disk_img):
+                        os.remove(disk_img)
+                    if dk_ok and ds_ok:
+                        p_fmt = "GPT/MBR Disk Image (.img.gz)"
+                        p_flash_ok = True
+                        p_kern_ok = True
+                    else:
+                        result["errors"].append(f"{pid}: disk image GPT/MBR thiếu kernel ({dk_ok}) hoặc rootfs SquashFS ({ds_ok})")
+                else:
+                    with open(rom_path, "rb") as rf:
+                        magic4 = rf.read(4)
+                    if magic4 == b"\xd0\x0d\xfe\xed":
+                        di = run_cmd(["dumpimage", "-l", rom_path], timeout=30)
+                        if di.returncode == 0 and "Kernel Image" in di.stdout and "Flat Device Tree" in di.stdout:
+                            p_fmt = "FIT (.itb/.bin U-Boot + Sysupgrade)"
+                            p_flash_ok = True
+                            p_kern_ok = extract_and_validate_fit_kernel(rom_path, di.stdout, pwork, kernel_raw_path)
+                            extract_fit_squashfs(rom_path, sqsh_path)
+                        else:
+                            result["errors"].append(f"{pid}: FIT header lỗi (dumpimage -l)")
+                    elif magic4 == b"UBI#":
+                        uk_ok, us_ok = extract_ubi_volumes(rom_path, kernel_raw_path, sqsh_path)
+                        if uk_ok and us_ok and validate_kernel_file(kernel_raw_path, pwork):
+                            p_fmt = "UBI Image (CRC-verified EC/VID)"
+                            p_flash_ok = True
+                            p_kern_ok = True
+                        else:
+                            result["errors"].append(f"{pid}: UBI volume reconstruction/kernel validation failed (k={uk_ok}, r={us_ok})")
+                    elif tarfile.is_tarfile(rom_path):
+                        with tarfile.open(rom_path, "r:*") as tf:
+                            names = tf.getnames()
+                            has_ctrl = any(n.endswith("/CONTROL") for n in names)
+                            root_members = [m for m in tf.getmembers() if m.isfile() and os.path.basename(m.name) == "root" and m.size > 1024 * 1024]
+                            kern_members = [m for m in tf.getmembers() if m.isfile() and os.path.basename(m.name) == "kernel" and m.size > 512 * 1024]
+                            if has_ctrl and root_members and kern_members:
+                                p_fmt = "Sysupgrade TAR (CONTROL + kernel + root)"
+                                p_flash_ok = True
+                                with tf.extractfile(root_members[0]) as src, open(sqsh_path, "wb") as dst:
+                                    shutil.copyfileobj(src, dst)
+                                with tf.extractfile(kern_members[0]) as src, open(kernel_raw_path, "wb") as dst:
+                                    shutil.copyfileobj(src, dst)
+                                p_kern_ok = validate_kernel_file(kernel_raw_path, pwork)
+                            else:
+                                result["errors"].append(f"{pid}: sysupgrade-tar thiếu CONTROL/kernel/root")
+                    elif magic4 == b"\x27\x05\x19\x56":
+                        if extract_legacy_uimage_squashfs(rom_path, sqsh_path):
+                            p_fmt = "Legacy uImage + SquashFS"
+                            p_flash_ok = True
+                            p_kern_ok = True
+                        else:
+                            result["errors"].append(f"{pid}: legacy uImage CRC hoặc ranh giới SquashFS lỗi")
+                    else:
+                        result["errors"].append(f"{pid}: không nhận diện được định dạng ROM (magic={magic4.hex()})")
+
+                if not result["flash_format"] and p_fmt:
+                    result["flash_format"] = p_fmt
+                if not p_flash_ok:
+                    all_flash_ok = False
+                    result["ok"] = False
+                if not p_kern_ok:
+                    all_kern_ok = False
+                    result["ok"] = False
+
+                # Gate 3: Strict SquashFS superblock + required files check
+                p_sq_ok = False
+                if os.path.isfile(sqsh_path):
+                    with open(sqsh_path, "rb") as sf:
+                        sq_magic = sf.read(4)
+                    sq_info = run_cmd(["unsquashfs", "-s", sqsh_path], timeout=30)
+                    ls_res = run_cmd(["unsquashfs", "-ls", sqsh_path], timeout=30)
+                    if sq_magic == b"hsqs" and sq_info.returncode == 0 and ls_res.returncode == 0:
+                        sq_entries = {
+                            (ln.strip()[len("squashfs-root/"):] if ln.strip().startswith("squashfs-root/") else ln.strip())
+                            for ln in ls_res.stdout.splitlines()
+                            if ln.strip()
+                        }
+                        req_files = [
+                            "bin/busybox",
+                            "lib/netifd/proto/duydoan5g.sh",
+                            "usr/bin/duydoan5g_dialer.sh",
+                            "usr/bin/read_pcie_sms.lua",
+                            "usr/bin/daily_vip_renew.sh",
+                            "etc/uci-defaults/99-luci-app-doanduy-modem",
+                        ]
+                        if pid == "jdcloud_re-cs-02":
+                            req_files.extend(["usr/sbin/athena-led", "usr/share/luci/menu.d/luci-app-athena-led.json"])
+                        missing_rf = [rf for rf in req_files if rf not in sq_entries]
+                        if not missing_rf:
+                            p_sq_ok = True
+                        else:
+                            result["errors"].append(f"{pid}: SquashFS thiếu file cốt lõi: {missing_rf}")
+
+                        # Gate 4A: Run QEMU target busybox + lua syntax audit on first valid profile
+                        if p_sq_ok and not qemu_done:
+                            sqroot = os.path.join(pwork, "sqroot")
+                            run_cmd(
+                                [
+                                    "unsquashfs", "-f", "-no-xattrs", "-d", sqroot, sqsh_path,
+                                    "bin", "sbin", "lib", "usr/bin", "usr/sbin", "usr/lib",
+                                    "usr/libexec", "etc/uci-defaults", "etc/init.d",
+                                ],
+                                timeout=60,
+                            )
+                            bb_bin = os.path.join(sqroot, "bin/busybox")
+                            qemu_prefix = None
+                            if os.path.exists(bb_bin):
+                                with open(bb_bin, "rb") as bbf:
+                                    elf_hdr = bbf.read(20)
+                                if len(elf_hdr) >= 20 and elf_hdr[:4] == b"\x7fELF":
+                                    e_data = elf_hdr[5]
+                                    e_machine = int.from_bytes(elf_hdr[18:20], "little" if e_data == 1 else "big")
+                                    if e_machine == 183:
+                                        q = shutil.which("qemu-aarch64-static")
+                                        qemu_prefix = [q, "-L", sqroot] if q else None
+                                    elif e_machine == 40:
+                                        q = shutil.which("qemu-arm-static")
+                                        qemu_prefix = [q, "-L", sqroot] if q else None
+                                    elif e_machine == 8:
+                                        q = shutil.which("qemu-mipsel-static" if e_data == 1 else "qemu-mips-static")
+                                        qemu_prefix = [q, "-L", sqroot] if q else None
+                                    elif e_machine == 62:
+                                        q = shutil.which("qemu-x86_64-static")
+                                        qemu_prefix = [q, "-L", sqroot] if q else None
+                            if qemu_prefix is not None and os.path.exists(bb_bin):
+                                scripts_to_check = [
+                                    os.path.join(sqroot, "lib/netifd/proto/duydoan5g.sh"),
+                                    os.path.join(sqroot, "usr/bin/duydoan5g_dialer.sh"),
+                                    os.path.join(sqroot, "usr/bin/daily_vip_renew.sh"),
+                                    os.path.join(sqroot, "etc/uci-defaults/99-luci-app-doanduy-modem"),
+                                ]
+                                qemu_ok = True
+                                for sc in scripts_to_check:
+                                    if os.path.isfile(sc):
+                                        chk = run_cmd([*qemu_prefix, bb_bin, "sh", "-n", sc], timeout=20)
+                                        if chk.returncode != 0:
+                                            qemu_ok = False
+                                            result["errors"].append(f"{pid}: lỗi cú pháp sh trong {os.path.basename(sc)}: {chk.stderr.strip()}")
+                                lua_bin = os.path.join(sqroot, "usr/bin/lua")
+                                sms_lua = os.path.join(sqroot, "usr/bin/read_pcie_sms.lua")
+                                if os.path.exists(lua_bin) and os.path.isfile(sms_lua):
+                                    lchk = run_cmd([*qemu_prefix, lua_bin, "-e", f"assert(loadfile({sms_lua!r}))"], timeout=20)
+                                    if lchk.returncode != 0:
+                                        qemu_ok = False
+                                        result["errors"].append(f"{pid}: lỗi Lua trên read_pcie_sms.lua: {lchk.stderr.strip()}")
+                                result["qemu_aarch64_ok"] = qemu_ok
+                                qemu_done = True
+                                if not qemu_ok:
+                                    result["ok"] = False
+                            else:
+                                result["ok"] = False
+                                result["errors"].append(f"{pid}: thiếu QEMU user-mode emulator phù hợp kiến trúc!")
+                    else:
+                        result["errors"].append(f"{pid}: SquashFS hỏng (unsquashfs -s/-ls lỗi)")
+                else:
+                    result["errors"].append(f"{pid}: không trích xuất được SquashFS hợp lệ")
+
+                if not p_sq_ok:
+                    all_sqsh_ok = False
+                    result["ok"] = False
+                if p_flash_ok and p_kern_ok and p_sq_ok:
+                    result["verified_profiles"] += 1
+            finally:
+                shutil.rmtree(pwork, ignore_errors=True)
+
+        result["sha256_ok"] = all_sha_ok and result["verified_profiles"] > 0
+        result["flash_ok"] = all_flash_ok and result["verified_profiles"] > 0
+        result["squashfs_ok"] = all_sqsh_ok and result["verified_profiles"] > 0
+        result["kernel_image_ok"] = all_kern_ok and result["verified_profiles"] > 0
+        if not smoke_only and result["verified_profiles"] != result["total_profiles"]:
             result["ok"] = False
-            result["errors"].append("Không xác thực được ảnh kernel trong ROM mẫu!")
+        result["full_verified"] = (not smoke_only) and result["ok"]
 
     except Exception as e:
         result["ok"] = False
@@ -942,6 +1234,9 @@ def main() -> int:
     ap.add_argument("--tag", action="append", default=[])
     ap.add_argument("--latest-all", action="store_true")
     ap.add_argument("--send-telegram", action="store_true")
+    ap.add_argument("--smoke-only", action="store_true")
+    ap.add_argument("--receipt-file", default="")
+    ap.add_argument("--local-dir", default="")
     args = ap.parse_args()
 
     os.makedirs(os.path.dirname(LOCK_PATH), exist_ok=True)
@@ -950,22 +1245,31 @@ def main() -> int:
     with open(LOCK_PATH, "w") as lf:
         fcntl.flock(lf, fcntl.LOCK_EX)
         passed_jobs = [j.strip() for j in args.passed_jobs.split("||") if j.strip()]
-        tags = find_matching_releases(
-            args.repo,
-            args.run_started_at,
-            args.branch,
-            passed_jobs,
-            args.tag,
-            args.latest_all,
-            args.run_id,
-            args.run_attempt,
-        )
-        results = [verify_single_release(args.repo, t) for t in tags]
+        if args.local_dir:
+            tags = [args.tag[0] if args.tag else os.path.basename(os.path.abspath(args.local_dir))]
+        else:
+            tags = find_matching_releases(
+                args.repo,
+                args.run_started_at,
+                args.branch,
+                passed_jobs,
+                args.tag,
+                args.latest_all,
+                args.run_id,
+                args.run_attempt,
+            )
+        results = [
+            verify_single_release(
+                args.repo, t, smoke_only=args.smoke_only, receipt_path=args.receipt_file, local_dir=args.local_dir
+            )
+            for t in tags
+        ]
 
         stamp = args.run_id or datetime.now(timezone.utc).strftime("%Y%m%d_%H%M%S")
-        out_json = os.path.join(REPORT_DIR, f"lab_{stamp}.json")
+        out_prefix = "smoke_lab_" if args.smoke_only else "lab_"
+        out_json = os.path.join(REPORT_DIR, f"{out_prefix}{stamp}.json")
         with open(out_json, "w", encoding="utf-8") as f:
-            json.dump({"repo": args.repo, "run_id": args.run_id, "results": results}, f, ensure_ascii=False, indent=2)
+            json.dump({"repo": args.repo, "run_id": args.run_id, "mode": "smoke" if args.smoke_only else "full", "results": results}, f, ensure_ascii=False, indent=2)
 
         tg_block = format_telegram_section(results)
         print(tg_block)
@@ -974,7 +1278,11 @@ def main() -> int:
             tok = os.environ.get("TG_BOT_TOKEN", "").strip()
             cid = os.environ.get("TG_CHAT_ID", "").strip()
             if tok and cid:
-                header = "🧪 <b>PHÒNG LAB MÁY ẢO DEBIAN — KIỂM ĐỊNH TOÀN BỘ ROM</b>\n━━━━━━━━━━━━━━━━━━━"
+                header = (
+                    "🧪 <b>PHÒNG LAB MÁY ẢO DEBIAN (SMOKE ONLY — NOT FULL VERIFICATION)</b>\n━━━━━━━━━━━━━━━━━━━"
+                    if args.smoke_only
+                    else "🧪 <b>PHÒNG LAB MÁY ẢO DEBIAN — KIỂM ĐỊNH TOÀN BỘ ROM</b>\n━━━━━━━━━━━━━━━━━━━"
+                )
                 msg = f"{header}{tg_block}"
                 tg_res = run_cmd(
                     [
