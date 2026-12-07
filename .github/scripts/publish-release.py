@@ -10,6 +10,8 @@ Atomic & Secondary-Rate-Limit-Resilient GitHub Release Publisher for OpenWrt CI.
 4. Publishes release (--draft=false) only after 100% of assets succeed.
 """
 
+from __future__ import annotations
+
 import hashlib
 import json
 import os
@@ -26,9 +28,105 @@ PACE_SECONDS = 1.5
 BACKOFF_SCHEDULE = [20, 45, 90, 150, 240]
 SKIP_NAMES = {"release_notes.md", "release-fallback.json"}
 FALLBACK_META_NAME = "release-fallback.json"
-FALLBACK_KEYS = ("GH_REPO", "RELEASE_TAG", "RELEASE_TITLE", "RELEASE_SOURCE_SHA", "RELEASE_BRANCH", "RELEASE_PASSWALL", "EXPECTED_BUILD_TARGET", "REQUIRED_DEVICE_PROFILE", "EXPECTED_MODEM_VERSION")
+FALLBACK_KEYS = (
+    "GH_REPO",
+    "RELEASE_TAG",
+    "RELEASE_TITLE",
+    "RELEASE_SOURCE_SHA",
+    "RELEASE_BRANCH",
+    "RELEASE_PASSWALL",
+    "EXPECTED_BUILD_TARGET",
+    "EXPECTED_BUILD_STACK",
+    "REQUIRED_DEVICE_PROFILE",
+    "EXPECTED_MODEM_VERSION",
+)
 SOURCE_SHA_RE = re.compile(r"[0-9a-f]{40}")
+SHA256_HEX_RE = re.compile(r"[0-9a-f]{64}")
 TARGET_TAIL_RE = re.compile(r"((?:qualcommax-ipq60xx|qualcommax-ipq807x|qualcommbe-ipq95xx|qualcommbe-ipq53xx|ipq40xx-generic|mediatek-filogic|x86-64|rockchip-armv8|ramips-mt7621).*)$")
+VALID_BUILD_STACKS = {"filogic", "lean", "x86", "rockchip", "wed", "nss", "ppe"}
+PPE_ATH12K_PROFILES = {
+    "xiaomi_be7000",
+    "xiaomi_be10000",
+    "8devices_kiwi-dvk",
+    "askey_sbe1v1k",
+    "glinet_gl-be9300",
+    "jdcloud_re-cs-06",
+}
+
+
+def sha256_file_hex(path: str) -> str:
+    h = hashlib.sha256()
+    with open(path, "rb") as fh:
+        while True:
+            chunk = fh.read(1024 * 1024)
+            if not chunk:
+                break
+            h.update(chunk)
+    return h.hexdigest().lower()
+
+
+def read_squashfs_installed_packages(sysupg_tar_path: str) -> tuple[set[str], set[str]]:
+    if not shutil.which("unsquashfs"):
+        raise RuntimeError("[ROM GATE] unsquashfs is unavailable; refusing unverified SquashFS package inventory")
+    with tempfile.TemporaryDirectory() as tmpd:
+        with tarfile.open(sysupg_tar_path, "r:*") as tf:
+            root_member = next(
+                (m for m in tf.getmembers() if m.isfile() and os.path.basename(m.name) == "root"),
+                None,
+            )
+            if root_member is None:
+                raise RuntimeError(f"[ROM GATE] {os.path.basename(sysupg_tar_path)}: sysupgrade tar missing squashfs root member")
+            root_img = os.path.join(tmpd, "root.squashfs")
+            src = tf.extractfile(root_member)
+            if src is None:
+                raise RuntimeError(f"[ROM GATE] {os.path.basename(sysupg_tar_path)}: unreadable squashfs root member")
+            with src, open(root_img, "wb") as dst:
+                shutil.copyfileobj(src, dst)
+
+        sq_out = subprocess.check_output(["unsquashfs", "-ls", root_img], text=True, stderr=subprocess.DEVNULL)
+        sq_files = set()
+        for raw_ln in sq_out.splitlines():
+            ln = raw_ln.strip()
+            if ln.startswith("squashfs-root/"):
+                ln = ln[len("squashfs-root/"):]
+            if ln:
+                sq_files.add(ln)
+
+        db_rel = None
+        db_kind = None
+        if "lib/apk/db/installed" in sq_files:
+            db_rel, db_kind = "lib/apk/db/installed", "apk"
+        elif "usr/lib/opkg/status" in sq_files:
+            db_rel, db_kind = "usr/lib/opkg/status", "opkg"
+        if not db_rel:
+            raise RuntimeError(f"[ROM GATE] {os.path.basename(sysupg_tar_path)}: neither APK nor opkg installed DB found in SquashFS")
+
+        pkg_dir = os.path.join(tmpd, "pkgdb")
+        subprocess.run(
+            ["unsquashfs", "-f", "-no-xattrs", "-d", pkg_dir, root_img, db_rel],
+            check=True,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.PIPE,
+            text=True,
+        )
+        db_path = os.path.join(pkg_dir, db_rel)
+        if not os.path.isfile(db_path):
+            raise RuntimeError(f"[ROM GATE] {os.path.basename(sysupg_tar_path)}: extracted package DB missing at {db_rel}")
+
+        installed: set[str] = set()
+        with open(db_path, "r", encoding="utf-8", errors="replace") as dbf:
+            for ln in dbf:
+                if db_kind == "apk" and ln.startswith("P:"):
+                    pkg = ln[2:].strip()
+                    if pkg:
+                        installed.add(pkg)
+                elif db_kind == "opkg" and ln.startswith("Package:"):
+                    pkg = ln.split(":", 1)[1].strip()
+                    if pkg:
+                        installed.add(pkg)
+        if not installed:
+            raise RuntimeError(f"[ROM GATE] {os.path.basename(sysupg_tar_path)}: parsed 0 installed packages from {db_rel}")
+        return installed, sq_files
 
 
 def compute_doanduy_prefix(tag: str, has_pw: bool) -> str:
@@ -93,8 +191,7 @@ def write_checksums(fw_dir: str, assets: list[str], expected: dict[str, str]) ->
     checksum_path = os.path.join(fw_dir, "sha256sums")
     with open(checksum_path, "w", encoding="utf-8", newline="\n") as checksums:
         for path in assets:
-            with open(path, "rb") as asset:
-                digest = hashlib.file_digest(asset, "sha256").hexdigest()
+            digest = sha256_file_hex(path)
             name = os.path.basename(path)
             if name in expected and digest != expected[name]:
                 raise RuntimeError(f"[ROM GATE] SHA-256 does not match profiles.json for {name}")
@@ -130,8 +227,7 @@ def verify_prepared_checksums(checksum_path: str, assets: list[str], expected: d
         raise RuntimeError("[ROM GATE] Asset set changed after checksum generation")
 
     for name, path in assets_by_name.items():
-        with open(path, "rb") as asset:
-            actual = hashlib.file_digest(asset, "sha256").hexdigest()
+        actual = sha256_file_hex(path)
         if actual != prepared[name]:
             raise RuntimeError(
                 f"[ROM GATE] Pre-upload SHA-256 mismatch for {name}: expected {prepared[name]}, got {actual}"
@@ -142,7 +238,13 @@ def verify_prepared_checksums(checksum_path: str, assets: list[str], expected: d
             )
 
 
-def verify_rom_release_gate(assets: list[str], has_pw: bool, prepare_only: bool = False) -> dict[str, str]:
+def verify_rom_release_gate(
+    assets: list[str],
+    has_pw: bool,
+    prepare_only: bool = False,
+    tag: str = "",
+    expected_stack: str = "",
+) -> dict[str, str]:
     files = {os.path.basename(path): path for path in assets}
     if "profiles.json" not in files:
         raise RuntimeError("[ROM GATE] Missing profiles.json")
@@ -152,14 +254,41 @@ def verify_rom_release_gate(assets: list[str], has_pw: bool, prepare_only: bool 
     if not profiles:
         raise RuntimeError("[ROM GATE] No device profiles")
     target_name = metadata["target"]
-    expected_target = os.environ.get("EXPECTED_BUILD_TARGET", "").removeprefix("bin/targets/")
+    _raw_exp_target = os.environ.get("EXPECTED_BUILD_TARGET", "")
+    expected_target = _raw_exp_target[len("bin/targets/"):] if _raw_exp_target.startswith("bin/targets/") else _raw_exp_target
     if expected_target and target_name != expected_target:
         raise RuntimeError(f"[ROM GATE] Expected target {expected_target}, got {target_name}")
+    stack = (expected_stack or os.environ.get("EXPECTED_BUILD_STACK") or "").strip().lower()
+    if stack not in VALID_BUILD_STACKS:
+        raise RuntimeError(f"[ROM GATE] Missing or invalid EXPECTED_BUILD_STACK={stack!r} (allowed: {sorted(VALID_BUILD_STACKS)})")
+
     required_profiles = [p.strip() for p in os.environ.get("REQUIRED_DEVICE_PROFILE", "").split(",") if p.strip()]
+    if not required_profiles:
+        raise RuntimeError("[ROM GATE] REQUIRED_DEVICE_PROFILE is empty; refusing unguarded release")
     for req_profile in required_profiles:
-        profile = profiles.get(req_profile) or {}
-        if not any("sysupgrade" in image["type"] for image in profile.get("images", [])):
-            raise RuntimeError(f"[ROM GATE] {req_profile}: no sysupgrade image in profiles.json")
+        profile = profiles.get(req_profile)
+        if not profile:
+            raise RuntimeError(f"[ROM GATE] Required profile missing from profiles.json: {req_profile}")
+        img_types = {str(image.get("type") or "") for image in profile.get("images", [])}
+        if target_name == "x86/64":
+            if not ({"combined", "combined-efi"} <= img_types):
+                raise RuntimeError(f"[ROM GATE] {req_profile}: x86/64 missing combined/combined-efi images (got {sorted(img_types)})")
+        elif "sysupgrade" not in img_types:
+            raise RuntimeError(f"[ROM GATE] {req_profile}: no exact type=='sysupgrade' image in profiles.json (got {sorted(img_types)})")
+
+    if target_name == "qualcommbe/ipq95xx":
+        if not has_pw:
+            be7k = profiles.get("xiaomi_be7000")
+            if not be7k:
+                raise RuntimeError("[ROM GATE] qualcommbe/ipq95xx NoPassWall missing xiaomi_be7000 profile")
+            be7k_names = [img["name"] for img in (be7k.get("images") or [])]
+            if not any(n.endswith("-xiaomi_be7000-squashfs-factory.ubi") and os.path.getsize(files.get(n, "")) > 0 for n in be7k_names if n in files):
+                raise RuntimeError("[ROM GATE] xiaomi_be7000 NoPassWall missing non-empty factory.ubi")
+            if not any(n.endswith("-xiaomi_be7000-squashfs-sysupgrade.bin") and os.path.getsize(files.get(n, "")) > 0 for n in be7k_names if n in files):
+                raise RuntimeError("[ROM GATE] xiaomi_be7000 NoPassWall missing non-empty sysupgrade.bin")
+        elif "xiaomi_be7000" in profiles:
+            raise RuntimeError("[ROM GATE] qualcommbe/ipq95xx PassWall2 MUST exclude xiaomi_be7000 (40 MiB SMEM overflow guard)")
+
     expected_modem = os.environ.get("EXPECTED_MODEM_VERSION", "")
     target = target_name.replace("/", "-")
     manifests = {}
@@ -184,11 +313,16 @@ def verify_rom_release_gate(assets: list[str], has_pw: bool, prepare_only: bool 
         "zoneinfo-asia",
         "uqmi",
         "umbim",
+        "kmod-usb-net",
         "kmod-usb-net-qmi-wwan",
         "kmod-usb-net-cdc-mbim",
+        "kmod-usb-net-cdc-ncm",
+        "kmod-usb-net-huawei-cdc-ncm",
         "kmod-usb-serial-option",
+        "kmod-nft-offload",
+        "kmod-nf-flow",
     ]
-    if target not in {"ramips-mt7621", "ipq40xx-generic"}:
+    if stack != "lean":
         required_pkgs.extend([
             "kmod-wwan",
             "kmod-mhi-bus",
@@ -196,7 +330,23 @@ def verify_rom_release_gate(assets: list[str], has_pw: bool, prepare_only: bool 
             "kmod-mhi-net",
             "kmod-mhi-wwan-ctrl",
             "kmod-mhi-wwan-mbim",
+            "kmod-mtk-t7xx",
+            "kmod-usb-net-sierrawireless",
+            "kmod-usb-serial-sierrawireless",
+            "kmod-usb-serial-xr",
         ])
+    forbidden_pkgs: set[str] = set()
+    if stack == "nss":
+        required_pkgs.extend(["kmod-qca-nss-dp", "kmod-qca-nss-drv", "kmod-qca-nss-ecm", "kmod-qca-nss-crypto", "kmod-nss-ifb", "sqm-scripts-nss"])
+        forbidden_pkgs.add("kmod-qca-nss-drv-wifi-meshmgr")
+    elif stack == "wed":
+        required_pkgs.extend(["kmod-conninfra", "kmod-mt_wifi", "kmod-warp", "kmod-mediatek_hnat", "mtwifi-cfg-ucode", "luci-app-mtwifi-cfg"])
+    elif stack in {"filogic", "lean"}:
+        required_pkgs.extend(["bridger", "luci-app-turboacc"])
+    elif stack == "ppe":
+        # Shared PPE target manifest requirement; per-profile wpad-mbedtls & kmod-ath12k are enforced against each SquashFS DB below.
+        required_pkgs.extend(["kmod-qcom-ppe"])
+
     legacy_package = re.compile(r"(?:qmodem(?:[-_][a-z0-9_.+-]*)?|luci-(?:app|i18n)-qmodem(?:[-_][a-z0-9_.+-]*)?|quectel[-_]cm(?:[-_][a-z0-9_.+-]*)?|modem[-_]scand|ubus[-_]at[-_]daemon|tom[-_]modem)", re.IGNORECASE)
     for name, packages in manifests.items():
         legacy = {package for package in packages if legacy_package.fullmatch(package)}
@@ -204,7 +354,10 @@ def verify_rom_release_gate(assets: list[str], has_pw: bool, prepare_only: bool 
             raise RuntimeError(f"[ROM GATE] {name} has legacy modem packages: {', '.join(sorted(legacy))}")
         missing = set(required_pkgs) - packages
         if missing:
-            raise RuntimeError(f"[ROM GATE] {name} missing: {', '.join(sorted(missing))}")
+            raise RuntimeError(f"[ROM GATE] {name} (stack={stack}) missing: {', '.join(sorted(missing))}")
+        bad_forb = forbidden_pkgs & packages
+        if bad_forb:
+            raise RuntimeError(f"[ROM GATE] {name} (stack={stack}) has forbidden packages: {', '.join(sorted(bad_forb))}")
         if not ({"ip-tiny", "ip-full"} & packages):
             raise RuntimeError(f"[ROM GATE] {name} missing installed iproute2 provider (ip-tiny or ip-full required by Multi-WAN)")
         if has_pw:
@@ -217,6 +370,7 @@ def verify_rom_release_gate(assets: list[str], has_pw: bool, prepare_only: bool 
     img_prefix = metadata["image_prefix"]
     manifest_prefix = img_prefix if img_prefix.endswith(f"-{target}") else f"{img_prefix}-{target}"
     expected_checksums = {}
+    nss_audited = 0
     for profile_id, profile in profiles.items():
         manifest_name = f"{manifest_prefix}-{profile_id}.manifest"
         packages = manifests.get(manifest_name) or manifests.get(f"{manifest_prefix}.manifest")
@@ -234,55 +388,73 @@ def verify_rom_release_gate(assets: list[str], has_pw: bool, prepare_only: bool 
             digest = image["sha256"]
             if expected_checksums.setdefault(name, digest) != digest:
                 raise RuntimeError(f"[ROM GATE] Conflicting checksums in profiles.json for {name}")
-        if profile_id == "sdmc_mt3053":
-            image_names = [image["name"] for image in images]
+
+        image_names = [image["name"] for image in images]
+        if profile_id == "wirelesstag_zx7981pd-stock":
+            if not any(n.endswith("-wirelesstag_zx7981pd-stock-squashfs-factory.bin") for n in image_names):
+                raise RuntimeError("[ROM GATE] wirelesstag_zx7981pd-stock: missing factory.bin (possible check-size truncation)")
+            if not any(n.endswith("-wirelesstag_zx7981pd-stock-squashfs-sysupgrade.bin") for n in image_names):
+                raise RuntimeError("[ROM GATE] wirelesstag_zx7981pd-stock: missing sysupgrade.bin")
+        elif profile_id == "p2w_r619ac-64m":
+            for suf in ("-p2w_r619ac-64m-squashfs-factory.ubi", "-p2w_r619ac-64m-squashfs-factory.bin", "-p2w_r619ac-64m-squashfs-sysupgrade.bin"):
+                if not any(n.endswith(suf) for n in image_names):
+                    raise RuntimeError(f"[ROM GATE] p2w_r619ac-64m: missing required artifact {suf}")
+        elif profile_id == "p2w_r619ac-128m":
+            for suf in ("-p2w_r619ac-128m-squashfs-factory.ubi", "-p2w_r619ac-128m-squashfs-sysupgrade.bin"):
+                if not any(n.endswith(suf) for n in image_names):
+                    raise RuntimeError(f"[ROM GATE] p2w_r619ac-128m: missing required artifact {suf}")
+        elif profile_id == "sdmc_mt3053":
             if not any(name.endswith("-sdmc_mt3053-squashfs-sysupgrade.bin") for name in image_names):
                 raise RuntimeError("[ROM GATE] sdmc_mt3053: missing sysupgrade.bin")
             if not has_pw:
                 factory = next((files[name] for name in image_names if name.endswith("-sdmc_mt3053-factory.ubi")), None)
                 if not factory or not 14 * 1024**2 <= os.path.getsize(factory) <= 33.5 * 1024**2:
                     raise RuntimeError("[ROM GATE] sdmc_mt3053: factory.ubi missing or outside 14–33.5 MiB")
-        dev_pkgs = {p for p in (profile.get("device_packages") or []) if isinstance(p, str) and not p.startswith("-")}
-        effective_pkgs = packages | dev_pkgs
-        if profile_id == "jdcloud_re-cs-02":
-            if {"athena-led", "luci-app-athena-led"} - effective_pkgs:
-                raise RuntimeError("[ROM GATE] jdcloud_re-cs-02: missing Athena LED packages in manifest/device_packages")
-            sysupg = next(
-                (files[image["name"]] for image in images if image["name"].endswith("-jdcloud_re-cs-02-squashfs-sysupgrade.bin")),
-                None,
-            )
-            if not sysupg:
-                raise RuntimeError("[ROM GATE] jdcloud_re-cs-02: missing squashfs-sysupgrade.bin for Athena LED rootfs verification")
-            if shutil.which("unsquashfs"):
-                with tempfile.TemporaryDirectory() as tmpd:
-                    with tarfile.open(sysupg, "r:*") as tf:
-                        root_member = next(
-                            (m for m in tf.getmembers() if m.isfile() and os.path.basename(m.name) == "root"),
-                            None,
-                        )
-                        if root_member is None:
-                            raise RuntimeError("[ROM GATE] jdcloud_re-cs-02: sysupgrade tar missing squashfs root member")
-                        root_img = os.path.join(tmpd, "root.squashfs")
-                        src = tf.extractfile(root_member)
-                        if src is None:
-                            raise RuntimeError("[ROM GATE] jdcloud_re-cs-02: unreadable squashfs root member")
-                        with src, open(root_img, "wb") as dst:
-                            shutil.copyfileobj(src, dst)
-                    sq_out = subprocess.check_output(["unsquashfs", "-ls", root_img], text=True, stderr=subprocess.DEVNULL)
-                    sq_lines = [ln.strip() for ln in sq_out.splitlines()]
-                    has_bin = any(ln.endswith("/usr/sbin/athena-led") or ln == "usr/sbin/athena-led" for ln in sq_lines)
-                    has_menu = any(
-                        ln.endswith("/usr/share/luci/menu.d/luci-app-athena-led.json")
-                        or ln == "usr/share/luci/menu.d/luci-app-athena-led.json"
-                        for ln in sq_lines
-                    )
-                    if not (has_bin and has_menu):
-                        raise RuntimeError(
-                            f"[ROM GATE] jdcloud_re-cs-02: Athena LED files missing in SquashFS rootfs (bin={has_bin}, menu={has_menu})"
-                        )
-            elif prepare_only:
-                raise RuntimeError("[ROM GATE] jdcloud_re-cs-02: unsquashfs unavailable during --prepare to verify Athena LED rootfs")
-    print(f">> [ROM GATE PASS] Verified {len(profiles)} profiles and {len(manifests)} manifests.", flush=True)
+
+        sysupg_tar = next(
+            (files[image["name"]] for image in images if image.get("type") == "sysupgrade" and image["name"].endswith("-squashfs-sysupgrade.bin")),
+            None,
+        )
+        need_sq_audit = (
+            profile_id == "jdcloud_re-cs-02"
+            or stack == "ppe"
+            or (stack == "nss" and (prepare_only or profile_id in {"jdcloud_re-cs-02", "xiaomi_ax3600"} or nss_audited == 0))
+        )
+        if need_sq_audit:
+            if not sysupg_tar:
+                raise RuntimeError(f"[ROM GATE] {profile_id}: missing squashfs-sysupgrade.bin for real SquashFS package audit")
+            installed_pkgs, sq_files = read_squashfs_installed_packages(sysupg_tar)
+            if profile_id == "jdcloud_re-cs-02":
+                missing_athena = {"athena-led", "luci-app-athena-led"} - installed_pkgs
+                if missing_athena:
+                    raise RuntimeError(f"[ROM GATE] jdcloud_re-cs-02: missing Athena LED packages in SquashFS DB: {sorted(missing_athena)}")
+                has_bin = "usr/sbin/athena-led" in sq_files
+                has_menu = "usr/share/luci/menu.d/luci-app-athena-led.json" in sq_files
+                if not (has_bin and has_menu):
+                    raise RuntimeError(f"[ROM GATE] jdcloud_re-cs-02: Athena LED files missing in SquashFS rootfs (bin={has_bin}, menu={has_menu})")
+            if stack == "ppe":
+                if profile_id == "jdcloud_re-cs-08":
+                    if "kmod-qcom-ppe" not in installed_pkgs:
+                        raise RuntimeError("[ROM GATE] jdcloud_re-cs-08: missing kmod-qcom-ppe in SquashFS DB")
+                    forb_er2 = {"kmod-ath12k", "wpad-mbedtls", "wpad-basic-mbedtls"} & installed_pkgs
+                    if forb_er2:
+                        raise RuntimeError(f"[ROM GATE] jdcloud_re-cs-08: wired ER2 MUST NOT install {sorted(forb_er2)}")
+                elif profile_id in PPE_ATH12K_PROFILES:
+                    miss_ppe = {"kmod-ath12k", "kmod-qcom-ppe", "wpad-mbedtls"} - installed_pkgs
+                    if miss_ppe:
+                        raise RuntimeError(f"[ROM GATE] {profile_id}: missing Wi-Fi 7 PPE packages in SquashFS DB: {sorted(miss_ppe)}")
+                elif profile_id == "linksys_ln6001":
+                    miss_ln = {"kmod-qcom-ppe", "wpad-mbedtls"} - installed_pkgs
+                    if miss_ln:
+                        raise RuntimeError(f"[ROM GATE] linksys_ln6001: missing PPE packages in SquashFS DB: {sorted(miss_ln)}")
+            if stack == "nss":
+                if "kmod-qca-nss-drv-wifi-meshmgr" in installed_pkgs:
+                    raise RuntimeError(f"[ROM GATE] {profile_id}: forbidden kmod-qca-nss-drv-wifi-meshmgr found in SquashFS DB")
+                miss_nss = {"kmod-qca-nss-drv", "kmod-qca-nss-ecm"} - installed_pkgs
+                if miss_nss:
+                    raise RuntimeError(f"[ROM GATE] {profile_id}: missing NSS packages in SquashFS DB: {sorted(miss_nss)}")
+                nss_audited += 1
+    print(f">> [ROM GATE PASS] Verified {len(profiles)} profiles and {len(manifests)} manifests (stack={stack}).", flush=True)
     return expected_checksums
 
 
@@ -597,46 +769,115 @@ def stage_fallback() -> int:
     meta["RELEASE_TITLE"] = (os.environ.get("RELEASE_TITLE") or tag).strip()
     meta["RELEASE_SOURCE_SHA"] = source_sha
     meta["RELEASE_PASSWALL"] = passwall
-    with open(os.path.join(fw_dir, FALLBACK_META_NAME), "w", encoding="utf-8", newline="\n") as f:
+    expected_stack = (os.environ.get("EXPECTED_BUILD_STACK") or "").strip().lower()
+    if expected_stack not in VALID_BUILD_STACKS:
+        raise RuntimeError(f"[STAGE] Missing or invalid EXPECTED_BUILD_STACK={expected_stack!r}")
+    meta["EXPECTED_BUILD_STACK"] = expected_stack
+    meta_path = os.path.join(fw_dir, FALLBACK_META_NAME)
+    with open(meta_path, "w", encoding="utf-8", newline="\n") as f:
         json.dump(meta, f, indent=2)
         f.write("\n")
+
+    cs_path = os.path.join(fw_dir, "sha256sums")
+    prof_path = os.path.join(fw_dir, "profiles.json")
+    for req_f in (cs_path, prof_path, meta_path, notes_dst):
+        if not os.path.isfile(req_f):
+            raise RuntimeError(f"[STAGE] Missing required staged control file: {req_f}")
+    tag_m = re.fullmatch(r"(.+)-\d{4}\.\d{2}\.\d{2}-\d{4}-r(\d+)-a(\d+)", tag)
+    if not tag_m:
+        raise RuntimeError(f"[STAGE] Malformed RELEASE_TAG for receipt: {tag!r}")
+    receipt = {
+        "v": 2,
+        "repo": repo,
+        "branch": (os.environ.get("RELEASE_BRANCH") or "").strip(),
+        "source_sha": source_sha,
+        "run_id": tag_m.group(2),
+        "run_attempt": tag_m.group(3),
+        "tag_prefix": tag_m.group(1),
+        "tag": tag,
+        "expected_stack": expected_stack,
+        "sha256sums_sha256": sha256_file_hex(cs_path),
+        "fallback_meta_sha256": sha256_file_hex(meta_path),
+        "release_notes_sha256": sha256_file_hex(notes_dst),
+        "profiles_sha256": sha256_file_hex(prof_path),
+    }
+    print("TRUSTED_FALLBACK_RECEIPT=" + json.dumps(receipt, separators=(",", ":"), sort_keys=True), flush=True)
     print(f">> Staged fallback release payload for {tag} in {fw_dir}", flush=True)
     return 0
 
 
 def load_fallback_env(fallback_dir: str) -> None:
+    receipt_file = (os.environ.get("EXPECTED_PRODUCER_RECEIPT_FILE") or "").strip()
+    expected_sha = (os.environ.get("EXPECTED_RELEASE_SOURCE_SHA") or "").strip().lower()
+    if not receipt_file or not os.path.isfile(receipt_file):
+        raise RuntimeError(f"[FALLBACK] Missing required EXPECTED_PRODUCER_RECEIPT_FILE: {receipt_file!r}")
+    if not SOURCE_SHA_RE.fullmatch(expected_sha):
+        raise RuntimeError(f"[FALLBACK] Missing or invalid EXPECTED_RELEASE_SOURCE_SHA: {expected_sha!r}")
+    with open(receipt_file, encoding="utf-8") as rf:
+        receipt = json.load(rf)
+    if not isinstance(receipt, dict) or receipt.get("v") != 2:
+        raise RuntimeError(f"[FALLBACK] Invalid producer receipt version in {receipt_file}")
+
+    cs_path = os.path.join(fallback_dir, "sha256sums")
     meta_path = os.path.join(fallback_dir, FALLBACK_META_NAME)
-    if not os.path.isfile(meta_path):
-        raise RuntimeError(f"[FALLBACK] Missing {meta_path}")
+    notes_path = os.path.join(fallback_dir, "release_notes.md")
+    prof_path = os.path.join(fallback_dir, "profiles.json")
+    for key, fpath in (
+        ("sha256sums_sha256", cs_path),
+        ("fallback_meta_sha256", meta_path),
+        ("release_notes_sha256", notes_path),
+        ("profiles_sha256", prof_path),
+    ):
+        want_hex = str(receipt.get(key) or "").strip().lower()
+        if not SHA256_HEX_RE.fullmatch(want_hex):
+            raise RuntimeError(f"[FALLBACK] Receipt missing valid {key}")
+        if not os.path.isfile(fpath):
+            raise RuntimeError(f"[FALLBACK] Missing staged control file: {fpath}")
+        got_hex = sha256_file_hex(fpath)
+        if got_hex != want_hex:
+            raise RuntimeError(f"[FALLBACK] Control file digest mismatch for {os.path.basename(fpath)}: expected {want_hex}, got {got_hex}")
+
     with open(meta_path, encoding="utf-8") as f:
         meta = json.load(f)
     if not isinstance(meta, dict):
         raise RuntimeError(f"[FALLBACK] Invalid metadata object in {meta_path}")
     expected_repo = (os.environ.get("GITHUB_REPOSITORY") or "").strip()
     meta_repo = str(meta.get("GH_REPO", "")).strip()
-    if expected_repo and meta_repo.lower() != expected_repo.lower():
-        raise RuntimeError(f"[FALLBACK] GH_REPO mismatch: metadata={meta_repo!r}, workflow={expected_repo!r}")
-    expected_sha = (os.environ.get("EXPECTED_RELEASE_SOURCE_SHA") or "").strip().lower()
+    rec_repo = str(receipt.get("repo", "")).strip()
+    if not meta_repo or rec_repo.lower() != meta_repo.lower() or (expected_repo and meta_repo.lower() != expected_repo.lower()):
+        raise RuntimeError(f"[FALLBACK] GH_REPO mismatch: receipt={rec_repo!r}, metadata={meta_repo!r}, workflow={expected_repo!r}")
     meta_sha = str(meta.get("RELEASE_SOURCE_SHA", "")).strip().lower()
-    if expected_sha and meta_sha != expected_sha:
-        raise RuntimeError(f"[FALLBACK] RELEASE_SOURCE_SHA mismatch: metadata={meta_sha!r}, workflow={expected_sha!r}")
+    rec_sha = str(receipt.get("source_sha", "")).strip().lower()
+    if meta_sha != expected_sha or rec_sha != expected_sha:
+        raise RuntimeError(f"[FALLBACK] RELEASE_SOURCE_SHA mismatch: receipt={rec_sha!r}, metadata={meta_sha!r}, workflow={expected_sha!r}")
+
+    meta_tag = str(meta.get("RELEASE_TAG", "")).strip()
+    rec_tag = str(receipt.get("tag", "")).strip()
+    expected_tag = (os.environ.get("EXPECTED_RELEASE_TAG") or "").strip()
+    if not meta_tag or meta_tag != rec_tag or (expected_tag and meta_tag != expected_tag):
+        raise RuntimeError(f"[FALLBACK] RELEASE_TAG mismatch: receipt={rec_tag!r}, metadata={meta_tag!r}, workflow={expected_tag!r}")
+    meta_branch = str(meta.get("RELEASE_BRANCH", "")).strip()
+    rec_branch = str(receipt.get("branch", "")).strip()
+    if meta_branch != rec_branch:
+        raise RuntimeError(f"[FALLBACK] RELEASE_BRANCH mismatch: receipt={rec_branch!r}, metadata={meta_branch!r}")
+    meta_stack = str(meta.get("EXPECTED_BUILD_STACK", "")).strip().lower()
+    rec_stack = str(receipt.get("expected_stack", "")).strip().lower()
+    if meta_stack not in VALID_BUILD_STACKS or meta_stack != rec_stack:
+        raise RuntimeError(f"[FALLBACK] EXPECTED_BUILD_STACK mismatch: receipt={rec_stack!r}, metadata={meta_stack!r}")
+
     expected_run_id = (os.environ.get("EXPECTED_FALLBACK_RUN_ID") or "").strip()
     expected_attempt = (os.environ.get("EXPECTED_FALLBACK_ATTEMPT") or "").strip()
     expected_prefix = (os.environ.get("EXPECTED_FALLBACK_PREFIX") or "").strip()
-    meta_tag = str(meta.get("RELEASE_TAG", "")).strip()
     if expected_prefix:
         pm = re.fullmatch(r"(.+)-\d{4}\.\d{2}\.\d{2}-\d{4}-r(\d+)-a(\d+)", meta_tag)
-        if not pm or pm.group(1) != expected_prefix:
+        if not pm or pm.group(1) != expected_prefix or str(receipt.get("tag_prefix", "")) != expected_prefix:
             raise RuntimeError(f"[FALLBACK] RELEASE_TAG {meta_tag!r} prefix disagrees with expected {expected_prefix!r}")
     if expected_run_id:
         rm = re.search(r"-r(\d+)-a(\d+)$", meta_tag)
-        if not rm or rm.group(1) != expected_run_id:
+        if not rm or rm.group(1) != expected_run_id or str(receipt.get("run_id", "")) != expected_run_id:
             raise RuntimeError(f"[FALLBACK] RELEASE_TAG {meta_tag!r} does not match producing run ID {expected_run_id}")
-        if expected_attempt and rm.group(2) != expected_attempt:
+        if expected_attempt and (rm.group(2) != expected_attempt or str(receipt.get("run_attempt", "")) != expected_attempt):
             raise RuntimeError(f"[FALLBACK] RELEASE_TAG {meta_tag!r} attempt disagrees with artifact attempt {expected_attempt}")
-        if not expected_sha:
-            raise RuntimeError("[FALLBACK] Manual fallback recovery requires EXPECTED_RELEASE_SOURCE_SHA from trusted producer")
-        meta_branch = str(meta.get("RELEASE_BRANCH", "")).strip()
         if not meta_branch or not SOURCE_SHA_RE.fullmatch(meta_sha):
             raise RuntimeError("[FALLBACK] Missing RELEASE_BRANCH or valid RELEASE_SOURCE_SHA in fallback metadata")
         cmp_res = run_gh(["api", f"repos/{meta_repo}/compare/{meta_sha}...{meta_branch}"], timeout=60)
@@ -652,7 +893,7 @@ def load_fallback_env(fallback_dir: str) -> None:
     for k in FALLBACK_KEYS:
         os.environ[k] = str(meta.get(k, ""))
     os.environ["FIRMWARE_DIR"] = fallback_dir
-    os.environ["RELEASE_NOTES_FILE"] = os.path.join(fallback_dir, "release_notes.md")
+    os.environ["RELEASE_NOTES_FILE"] = notes_path
 
 
 def verify_published_release(repo: str, tag: str, release_id: int, source_sha: str) -> None:
@@ -854,13 +1095,15 @@ def main() -> int:
                 record.write("\n")
     # The publishing job also verifies the asset set immediately before touching GitHub.
     assets = collect_assets(fw_dir)
-    expected_checksums = verify_rom_release_gate(assets, has_pw, prepare_only=prepare_only)
+    expected_stack = (os.environ.get("EXPECTED_BUILD_STACK") or "").strip()
+    expected_checksums = verify_rom_release_gate(
+        assets, has_pw, prepare_only=prepare_only, tag=tag, expected_stack=expected_stack
+    )
     checksum_path = os.path.join(fw_dir, "sha256sums")
     if prepare_only or legacy_workflow:
         write_checksums(fw_dir, assets, expected_checksums)
     if prepare_only:
-        with open(checksum_path, "rb") as csf:
-            cs_digest = hashlib.file_digest(csf, "sha256").hexdigest()
+        cs_digest = sha256_file_hex(checksum_path)
         print(f"TRUSTED_SHA256SUMS_DIGEST={cs_digest} RELEASE_TAG={tag}", flush=True)
         if output_path := os.environ.get("GITHUB_OUTPUT"):
             with open(output_path, "a", encoding="utf-8", newline="\n") as output:
@@ -872,8 +1115,7 @@ def main() -> int:
     assets.insert(0, checksum_path)
     expected_remote_meta: dict[str, tuple[int, str]] = {}
     for p in assets:
-        with open(p, "rb") as af:
-            expected_remote_meta[os.path.basename(p)] = (os.path.getsize(p), hashlib.file_digest(af, "sha256").hexdigest())
+        expected_remote_meta[os.path.basename(p)] = (os.path.getsize(p), sha256_file_hex(p))
 
     total_batches = (len(assets) + BATCH_SIZE - 1) // BATCH_SIZE
     print(

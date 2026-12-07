@@ -189,6 +189,7 @@ jobs:
 
     env:
       EXPECTED_BUILD_TARGET: ${{ matrix.target_dir }}
+      EXPECTED_BUILD_STACK: ${{ matrix.id == 'mediatek-filogic' && 'filogic' || (matrix.id == 'x86-64' && 'x86' || 'lean') }}
       REQUIRED_DEVICE_PROFILE: ${{ matrix.id == 'mediatek-filogic' && 'asus_tuf-ax6000,viettel_32x6,viettel_nr3053,sdmc_mt3053' || (matrix.id == 'ramips-mt7621' && 'viettel_vap-120wd,xiaomi_mi-router-3g,xiaomi_mi-router-3-pro' || (matrix.id == 'ipq40xx-generic' && 'p2w_r619ac-128m,p2w_r619ac-64m' || '')) }}
 
     steps:
@@ -367,14 +368,83 @@ jobs:
           echo "CONFIG_PACKAGE_wget-ssl=y" >> .config
 
           bash .github/scripts/prepare-build-host.sh
-          bash .github/scripts/inject-common-kmods.sh
+          bash .github/scripts/inject-common-kmods.sh .config --skip-flash-guard
           # Snapshot gates the evdev kernel package required by the modem app behind input-support.
           if grep -q '^define Package/input-support$' package/system/hardware-support/Makefile; then
             sed -i '/^CONFIG_PACKAGE_input-support=/d; /^# CONFIG_PACKAGE_input-support is not set$/d' .config
             echo 'CONFIG_PACKAGE_input-support=y' >> .config
           fi
+          extract_profiles() {
+            local cfg="$1"
+            if grep -Fxq 'CONFIG_TARGET_MULTI_PROFILE=y' "$cfg"; then
+              sed -n 's/^CONFIG_TARGET_DEVICE_[^=]*_DEVICE_\([^=]*\)=y$/\1/p' "$cfg" | LC_ALL=C sort -u
+            else
+              sed -n 's/^CONFIG_TARGET_PROFILE="DEVICE_\([^"]*\)"$/\1/p' "$cfg" | LC_ALL=C sort -u
+            fi
+          }
+
+          # 1) First defconfig (before Flash Guard)
           make defconfig
-          bash .github/scripts/inject-common-kmods.sh .config --check
+          extract_profiles .config > /tmp/baseline_profiles.txt
+          if [ ! -s /tmp/baseline_profiles.txt ]; then
+            echo "::error::CRITICAL — zero baseline profiles after first make defconfig!" >&2
+            exit 1
+          fi
+
+          # 2) For explicit seeds (not ALL_PROFILES), reject unknown or silently dropped seed IDs BEFORE Flash Guard
+          if ! grep -Fxq 'CONFIG_TARGET_ALL_PROFILES=y' "${{ matrix.config }}"; then
+            sed -n 's/^CONFIG_TARGET_DEVICE_[^=]*_DEVICE_\([^=]*\)=y$/\1/p' "${{ matrix.config }}" | LC_ALL=C sort -u > /tmp/seed_explicit.txt
+            if [ -s /tmp/seed_explicit.txt ]; then
+              LC_ALL=C comm -23 /tmp/seed_explicit.txt /tmp/baseline_profiles.txt > /tmp/dropped_before_fg.txt
+              if [ -s /tmp/dropped_before_fg.txt ]; then
+                echo "::error::CRITICAL — explicit seed profile(s) unknown or dropped by first make defconfig: $(tr '\n' ' ' < /tmp/dropped_before_fg.txt)" >&2
+                exit 1
+              fi
+            fi
+          fi
+
+          # 3) Run Flash Guard and record exact dropped profile IDs, then re-run defconfig
+          : > /tmp/fg_excluded.txt
+          bash .github/scripts/inject-common-kmods.sh .config --flash-guard-only --exclusions-out /tmp/fg_excluded.txt
+          LC_ALL=C sort -u -o /tmp/fg_excluded.txt /tmp/fg_excluded.txt
+          make defconfig
+          extract_profiles .config > /tmp/final_profiles.txt
+          if [ ! -s /tmp/final_profiles.txt ]; then
+            echo "::error::CRITICAL — zero surviving profiles after Flash Guard!" >&2
+            exit 1
+          fi
+
+          # 4) Exact set equality: final == baseline - fg_excluded (ZERO silent losses allowed!)
+          LC_ALL=C comm -23 /tmp/baseline_profiles.txt /tmp/fg_excluded.txt > /tmp/expected_profiles.txt
+          if ! cmp -s /tmp/final_profiles.txt /tmp/expected_profiles.txt; then
+            echo "::error::CRITICAL — surviving profile set disagrees with (baseline - Flash Guard exclusions)!" >&2
+            diff -u /tmp/expected_profiles.txt /tmp/final_profiles.txt >&2 || true
+            exit 1
+          fi
+          if [ -s /tmp/fg_excluded.txt ]; then
+            echo ">> [FLASH GUARD EXCLUSIONS] ($(wc -l < /tmp/fg_excluded.txt)): $(tr '\n' ' ' < /tmp/fg_excluded.txt)"
+          fi
+
+          # 5) Explicit stack kmod check + export REQUIRED_DEVICE_PROFILE
+          bash .github/scripts/inject-common-kmods.sh .config --check --stack "$EXPECTED_BUILD_STACK"
+          REQ_CSV=$(paste -sd, /tmp/final_profiles.txt)
+          echo "REQUIRED_DEVICE_PROFILE=$REQ_CSV" >> "$GITHUB_ENV"
+          echo ">> [PROFILE GATE] Enforcing $(wc -l < /tmp/final_profiles.txt) profile(s): $REQ_CSV"
+          case "${{ matrix.id }}" in
+            x86-64)
+              grep -Fxq 'generic' /tmp/final_profiles.txt || { echo "::error::x86-64 missing generic profile" >&2; exit 1; }
+              ;;
+            ipq40xx-generic)
+              for p in p2w_r619ac-128m p2w_r619ac-64m; do
+                grep -Fxq "$p" /tmp/final_profiles.txt || { echo "::error::ipq40xx-generic NoPW missing $p" >&2; exit 1; }
+              done
+              ;;
+            mediatek-filogic)
+              for p in viettel_32x6 viettel_nr3053 sdmc_mt3053 wirelesstag_zx7981pd-stock; do
+                grep -Fxq "$p" /tmp/final_profiles.txt || { echo "::error::mediatek-filogic missing $p" >&2; exit 1; }
+              done
+              ;;
+          esac
           if ! grep -q '^CONFIG_PACKAGE_luci-app-doanduy-modem=y$' .config; then
             echo "::error::CRITICAL — luci-app-doanduy-modem=y dropped by make defconfig!" >&2
             exit 1
@@ -604,9 +674,10 @@ jobs:
           SOURCE_SHA: ${{ needs.plan.outputs.source_sha }}
           MATRIX_JSON: ${{ needs.plan.outputs.matrix }}
           OUT_TSV: ${{ runner.temp }}/fallback_artifacts.tsv
+          RUNNER_TEMP: ${{ runner.temp }}
         run: |
           python3 - << 'PYEOF'
-          import hashlib, json, os, re, subprocess, sys
+          import hashlib, json, os, re, subprocess, sys, time
 
           repo = os.environ["GH_REPO"]
           run_id = os.environ["RUN_ID"]
@@ -614,8 +685,12 @@ jobs:
           source_sha = os.environ["SOURCE_SHA"].strip().lower()
           out_tsv = os.environ["OUT_TSV"]
 
+          TS_PREFIX_RE = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z ")
+          RECEIPT_LINE_RE = re.compile(r"^TRUSTED_FALLBACK_RECEIPT=(\{.+\})$")
+          SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
+
           def gh_pages(endpoint: str):
-              res = subprocess.run(["gh", "api", "--paginate", endpoint], capture_output=True, text=True, check=True)
+              res = subprocess.run(["gh", "api", "--paginate", endpoint], capture_output=True, text=True, check=True, timeout=60)
               dec, idx, s, out = json.JSONDecoder(), 0, res.stdout.strip(), []
               while idx < len(s):
                   while idx < len(s) and s[idx].isspace():
@@ -626,23 +701,60 @@ jobs:
                   out.append(obj)
               return out
 
-          def verify_existing_published(rel_id: int, tag_name: str, job_id: int) -> None:
-              log_res = subprocess.run(["gh", "api", f"repos/{repo}/actions/jobs/{job_id}/logs"], capture_output=True, text=True)
-              if log_res.returncode != 0:
-                  raise RuntimeError(f"Cannot fetch producer job {job_id} logs to verify {tag_name}")
-              m_cs = re.search(r"TRUSTED_SHA256SUMS_DIGEST=([0-9a-f]{64})\s+RELEASE_TAG=(\S+)", log_res.stdout)
-              if not m_cs or m_cs.group(2) != tag_name:
-                  raise RuntimeError(f"Producer job {job_id} missing matching TRUSTED_SHA256SUMS_DIGEST for {tag_name}")
-              trusted_cs_hex = m_cs.group(1).lower()
+          def fetch_producer_receipt(job_id: int, pref: str, att: int) -> dict:
+              tag_pat = re.compile(rf"^{re.escape(pref)}-\d{{4}}\.\d{{2}}\.\d{{2}}-\d{{4}}-r{re.escape(run_id)}-a{att}$")
+              last_err = ""
+              for wait_s in (0, 3, 6, 10, 15):
+                  if wait_s:
+                      time.sleep(wait_s)
+                  log_res = subprocess.run(
+                      ["gh", "api", f"repos/{repo}/actions/jobs/{job_id}/logs"],
+                      capture_output=True, text=True, timeout=60,
+                  )
+                  if log_res.returncode != 0 or not log_res.stdout:
+                      last_err = (log_res.stderr or f"rc={log_res.returncode}").strip()
+                      continue
+                  receipts = []
+                  for raw_ln in log_res.stdout.splitlines():
+                      ln = TS_PREFIX_RE.sub("", raw_ln.rstrip("\r"))
+                      m = RECEIPT_LINE_RE.fullmatch(ln)
+                      if m:
+                          receipts.append(m.group(1))
+                  if len(receipts) != 1:
+                      last_err = f"expected exactly 1 TRUSTED_FALLBACK_RECEIPT line in job {job_id}, found {len(receipts)}"
+                      continue
+                  rec = json.loads(receipts[0])
+                  if (
+                      rec.get("v") != 2
+                      or str(rec.get("repo", "")).lower() != repo.lower()
+                      or str(rec.get("source_sha", "")).lower() != source_sha
+                      or str(rec.get("run_id", "")) != run_id
+                      or str(rec.get("run_attempt", "")) != str(att)
+                      or str(rec.get("tag_prefix", "")) != pref
+                      or not tag_pat.fullmatch(str(rec.get("tag", "")))
+                      or not str(rec.get("expected_stack", "")).strip()
+                      or not all(SHA256_RE.fullmatch(str(rec.get(k, ""))) for k in (
+                          "sha256sums_sha256", "fallback_meta_sha256", "release_notes_sha256", "profiles_sha256"
+                      ))
+                  ):
+                      raise RuntimeError(f"Producer receipt validation failed for Build [{pref}] job {job_id}: {rec}")
+                  return rec
+              raise RuntimeError(f"Cannot fetch valid producer receipt for Build [{pref}] attempt {att} (job {job_id}): {last_err}")
 
-              tag_res = subprocess.run(["gh", "api", f"repos/{repo}/git/ref/tags/{tag_name}"], capture_output=True, text=True)
+          def verify_existing_published(rel_id: int, tag_name: str, receipt: dict) -> None:
+              if receipt["tag"] != tag_name:
+                  raise RuntimeError(f"Published tag {tag_name} disagrees with producer receipt tag {receipt['tag']}")
+              trusted_cs_hex = receipt["sha256sums_sha256"].lower()
+              trusted_prof_hex = receipt["profiles_sha256"].lower()
+
+              tag_res = subprocess.run(["gh", "api", f"repos/{repo}/git/ref/tags/{tag_name}"], capture_output=True, text=True, timeout=60)
               if tag_res.returncode != 0:
                   raise RuntimeError(f"Tag ref missing for {tag_name}")
               t_obj = json.loads(tag_res.stdout)["object"]
               if t_obj.get("type") != "commit" or (t_obj.get("sha") or "").lower() != source_sha:
                   raise RuntimeError(f"Tag {tag_name} does not point to pinned commit {source_sha}")
 
-              rel_res = subprocess.run(["gh", "api", f"repos/{repo}/releases/{rel_id}"], capture_output=True, text=True)
+              rel_res = subprocess.run(["gh", "api", f"repos/{repo}/releases/{rel_id}"], capture_output=True, text=True, timeout=60)
               if rel_res.returncode != 0:
                   raise RuntimeError(f"Cannot verify release {rel_id} ({tag_name})")
               rel_obj = json.loads(rel_res.stdout)
@@ -657,9 +769,11 @@ jobs:
                           raise RuntimeError(f"Release {tag_name} asset {a.get('name')} not uploaded/missing digest")
                       remote_assets[str(a["name"])] = d.split(":", 1)[1].lower()
               if remote_assets.get("sha256sums") != trusted_cs_hex:
-                  raise RuntimeError(f"Release {tag_name} sha256sums digest disagrees with producer log")
+                  raise RuntimeError(f"Release {tag_name} sha256sums digest disagrees with producer receipt")
+              if remote_assets.get("profiles.json") != trusted_prof_hex:
+                  raise RuntimeError(f"Release {tag_name} profiles.json digest disagrees with producer receipt")
 
-              dl = subprocess.run(["gh", "release", "download", tag_name, "--repo", repo, "-p", "sha256sums", "-O", "-"], capture_output=True)
+              dl = subprocess.run(["gh", "release", "download", tag_name, "--repo", repo, "-p", "sha256sums", "-O", "-"], capture_output=True, timeout=120)
               if dl.returncode != 0 or hashlib.sha256(dl.stdout).hexdigest().lower() != trusted_cs_hex:
                   raise RuntimeError(f"Downloaded sha256sums for {tag_name} failed digest check")
               expected = {}
@@ -728,16 +842,24 @@ jobs:
                       published[(m.group(1), int(m.group(2)))] = (int(rel["id"]), tname)
 
           rows, missing = [], []
+          receipt_dir = os.path.join(os.environ["RUNNER_TEMP"], "producer_receipts")
+          os.makedirs(receipt_dir, exist_ok=True)
           for pref, (att, jid) in sorted(succeeded.items()):
               aname = f"release-fallback-{pref}-r{run_id}-a{att}"
+              receipt = fetch_producer_receipt(jid, pref, att)
               if (pref, att) in published:
                   rel_id, tname = published[(pref, att)]
-                  verify_existing_published(rel_id, tname, jid)
-                  print(f">> Verified already-published {tname} (id={rel_id}, producer log/tag/assets/digests 100% matched); skipping.", flush=True)
+                  verify_existing_published(rel_id, tname, receipt)
+                  print(f">> Verified already-published {tname} (id={rel_id}, producer receipt/tag/assets/digests 100% matched); skipping.", flush=True)
                   if aname in art_map:
-                      subprocess.run(["gh", "api", "-X", "DELETE", f"repos/{repo}/actions/artifacts/{art_map[aname]}"], check=False)
+                      subprocess.run(["gh", "api", "-X", "DELETE", f"repos/{repo}/actions/artifacts/{art_map[aname]}"], check=False, timeout=60)
               elif aname in art_map:
-                  rows.append((art_map[aname], aname))
+                  aid = art_map[aname]
+                  rpath = os.path.join(receipt_dir, f"receipt_{aid}.json")
+                  with open(rpath, "w", encoding="utf-8", newline="\n") as rf:
+                      json.dump(receipt, rf, separators=(",", ":"), sort_keys=True)
+                      rf.write("\n")
+                  rows.append((aid, aname, rpath, receipt["tag"]))
               else:
                   missing.append(aname)
 
@@ -746,8 +868,8 @@ jobs:
               sys.exit(1)
 
           with open(out_tsv, "w", encoding="utf-8", newline="\n") as f:
-              for aid, aname in rows:
-                  f.write(f"{aid}\t{aname}\n")
+              for aid, aname, rpath, tname in rows:
+                  f.write(f"{aid}\t{aname}\t{rpath}\t{tname}\n")
 
           with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8", newline="\n") as out:
               out.write(f"has_fallback={'true' if rows else 'false'}\n")
@@ -782,9 +904,9 @@ jobs:
           fi
           sudo mkdir -p /mnt/fb_work
           sudo chown "$USER:$USER" /mnt/fb_work
-          command -v aria2c >/dev/null 2>&1 || (sudo apt-get update -qq && sudo apt-get install -y -qq aria2)
+          command -v aria2c >/dev/null 2>&1 && command -v unsquashfs >/dev/null 2>&1 || (sudo apt-get update -qq && sudo apt-get install -y -qq aria2 squashfs-tools)
           failed=0
-          while IFS=$'\t' read -r aid aname; do
+          while IFS=$'\t' read -r aid aname receipt_file expected_tag; do
             [ -n "$aid" ] || continue
             dir="/mnt/fb_work/fb_${aid}"
             zip="/mnt/fb_work/fb_${aid}.zip"
@@ -811,7 +933,7 @@ jobs:
               continue
             fi
             rm -f "$zip"
-            if python3 "$GITHUB_WORKSPACE/.github/scripts/publish-release.py" --publish-fallback "$dir"; then
+            if EXPECTED_PRODUCER_RECEIPT_FILE="$receipt_file" EXPECTED_RELEASE_TAG="$expected_tag" python3 "$GITHUB_WORKSPACE/.github/scripts/publish-release.py" --publish-fallback "$dir"; then
               GH_TOKEN="$ART_TOKEN" gh api -X DELETE "repos/$GITHUB_REPOSITORY/actions/artifacts/$aid" || true
             else
               echo "::error::Fallback publish failed for $aname ($aid)" >&2

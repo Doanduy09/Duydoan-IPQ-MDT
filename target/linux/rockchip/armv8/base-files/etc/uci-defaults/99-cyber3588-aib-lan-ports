@@ -1,0 +1,29 @@
+#!/bin/sh
+. /lib/functions.sh
+
+[ "$(board_name)" = "cyber,cyber3588-aib" ] || exit 0
+
+extra_ports=""
+for p in lan2 lan3 lan4 lan5 lan6; do
+	[ -d "/sys/class/net/$p" ] && extra_ports="$extra_ports $p"
+done
+[ -n "$extra_ports" ] || exit 0
+
+br_sec=""
+find_br_lan() {
+	local cfg="$1" name
+	config_get name "$cfg" name
+	[ "$name" = "br-lan" ] && br_sec="$cfg"
+}
+config_load network
+config_foreach find_br_lan device
+[ -n "$br_sec" ] || exit 0
+
+cur_ports="$(uci -q get "network.${br_sec}.ports")" || exit 0
+[ "$cur_ports" = "lan1" ] || exit 0
+
+for p in $extra_ports; do
+	uci add_list "network.${br_sec}.ports=$p" || exit 1
+done
+uci commit network || exit 1
+exit 0
