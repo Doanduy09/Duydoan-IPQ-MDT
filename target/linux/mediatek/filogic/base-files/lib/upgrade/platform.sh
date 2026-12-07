@@ -1,5 +1,173 @@
 REQUIRE_IMAGE_METADATA=1
-RAMFS_COPY_BIN='fitblk fit_check_sign'
+RAMFS_COPY_BIN='fitblk fit_check_sign tr mktemp wc fwtool'
+
+nand_tar_capacity_preflight() {
+	local board="$1"
+	local file="$2"
+	local ubipart="${3:-ubi}"
+	local kernpart="${CI_KERNPART:-kernel}"
+	local rootpart="${CI_ROOTPART:-rootfs}"
+	local gz listf rcf expected_dir_a expected_dir_b board_dir
+	local dir_cnt ctrl_cnt kern_cnt root_cnt extra_cnt
+	local klen rlen wrc trc
+	local mtdnum ubidev leb_sz avail vdir vname vebs reclaim
+	local prov_lebs need_lebs mtdsz erasesz writesz total_pebs bb_res usable_pebs
+
+	gz="$(identify_if_gzip "$file")"
+	if [ -n "$gz" ]; then
+		gzip -t "$file" >/dev/null 2>&1 || {
+			echo "Corrupt gzip sysupgrade archive." >&2
+			return 74
+		}
+	fi
+
+	listf="$(mktemp)" || return 74
+	if ! tar t${gz}f "$file" > "$listf" 2>/dev/null; then
+		rm -f "$listf"
+		echo "Not a valid sysupgrade tar archive (raw FIT/UBI rejected on tar-only board)." >&2
+		return 74
+	fi
+
+	expected_dir_a="sysupgrade-$(printf '%s' "$board" | tr ',' '_')"
+	expected_dir_b="sysupgrade-$(printf '%s' "$board" | tr '_' ',')"
+	dir_cnt=0; ctrl_cnt=0; kern_cnt=0; root_cnt=0; extra_cnt=0; board_dir=""
+	while IFS= read -r entry; do
+		case "$entry" in
+			"${expected_dir_a}/"|"${expected_dir_b}/")
+				dir_cnt=$((dir_cnt + 1))
+				board_dir="${entry%/}"
+				;;
+			"${expected_dir_a}/CONTROL"|"${expected_dir_b}/CONTROL")
+				ctrl_cnt=$((ctrl_cnt + 1))
+				;;
+			"${expected_dir_a}/kernel"|"${expected_dir_b}/kernel")
+				kern_cnt=$((kern_cnt + 1))
+				;;
+			"${expected_dir_a}/root"|"${expected_dir_b}/root")
+				root_cnt=$((root_cnt + 1))
+				;;
+			*)
+				extra_cnt=$((extra_cnt + 1))
+				;;
+		esac
+	done < "$listf"
+	rm -f "$listf"
+
+	if [ "$dir_cnt" -ne 1 ] || [ "$ctrl_cnt" -ne 1 ] || [ "$kern_cnt" -ne 1 ] || [ "$root_cnt" -ne 1 ] || [ "$extra_cnt" -ne 0 ] || [ -z "$board_dir" ]; then
+		echo "Invalid tar layout for ${board} (dir=$dir_cnt ctrl=$ctrl_cnt kern=$kern_cnt root=$root_cnt extra=$extra_cnt)." >&2
+		return 74
+	fi
+
+	rcf="$(mktemp)" || return 74
+	klen="$( (tar xO${gz}f "$file" "${board_dir}/kernel"; echo $? > "$rcf") | wc -c )"
+	wrc=$?; trc="$(cat "$rcf" 2>/dev/null)"
+	if [ "$wrc" -ne 0 ] || [ "$trc" != "0" ]; then
+		rm -f "$rcf"
+		echo "Failed reading kernel member from sysupgrade archive." >&2
+		return 74
+	fi
+	rlen="$( (tar xO${gz}f "$file" "${board_dir}/root"; echo $? > "$rcf") | wc -c )"
+	wrc=$?; trc="$(cat "$rcf" 2>/dev/null)"
+	rm -f "$rcf"
+	if [ "$wrc" -ne 0 ] || [ "$trc" != "0" ]; then
+		echo "Failed reading root member from sysupgrade archive." >&2
+		return 74
+	fi
+	case "$klen" in ''|*[!0-9]*|0) echo "Invalid kernel size: $klen" >&2; return 74 ;; esac
+	case "$rlen" in ''|*[!0-9]*|0) echo "Invalid rootfs size: $rlen" >&2; return 74 ;; esac
+
+	mtdnum="$(find_mtd_index "$ubipart")"
+	case "$mtdnum" in ''|*[!0-9]*) echo "Cannot locate MTD partition $ubipart" >&2; return 74 ;; esac
+
+	ubidev="$(nand_find_ubi "$ubipart")"
+	if [ -n "$ubidev" ] && [ -r "/sys/class/ubi/${ubidev}/usable_eb_size" ] && [ -r "/sys/class/ubi/${ubidev}/avail_eraseblocks" ]; then
+		leb_sz="$(cat "/sys/class/ubi/${ubidev}/usable_eb_size" 2>/dev/null)"
+		avail="$(cat "/sys/class/ubi/${ubidev}/avail_eraseblocks" 2>/dev/null)"
+		case "$leb_sz" in ''|*[!0-9]*|0) echo "Invalid UBI usable_eb_size" >&2; return 74 ;; esac
+		case "$avail" in ''|*[!0-9]*) echo "Invalid UBI avail_eraseblocks" >&2; return 74 ;; esac
+		reclaim=0
+		for vdir in /sys/class/ubi/${ubidev}_*; do
+			[ -d "$vdir" ] || continue
+			vname="$(cat "$vdir/name" 2>/dev/null)" || return 74
+			if [ "$vname" = "$kernpart" ] || [ "$vname" = "$rootpart" ] || [ "$vname" = "rootfs_data" ]; then
+				vebs="$(cat "$vdir/reserved_ebs" 2>/dev/null)"
+				case "$vebs" in ''|*[!0-9]*) echo "Invalid reserved_ebs for $vname" >&2; return 74 ;; esac
+				reclaim=$((reclaim + vebs))
+			fi
+		done
+		prov_lebs=0
+		if [ "${UPGRADE_OPT_ADD_PROVISIONING:-0}" -gt 0 ] && [ -z "$(nand_find_volume "$ubidev" provisioning)" ]; then
+			prov_lebs=$(( (131072 + leb_sz - 1) / leb_sz ))
+		fi
+		need_lebs=$(( (klen + leb_sz - 1) / leb_sz + (rlen + leb_sz - 1) / leb_sz + prov_lebs + 14 ))
+		if [ "$need_lebs" -gt $((avail + reclaim)) ]; then
+			echo "Image needs ${need_lebs} UBI LEBs (kernel=${klen}B root=${rlen}B prov=${prov_lebs} +14 overlay), but ${ubidev} only has $((avail + reclaim)) LEBs." >&2
+			return 74
+		fi
+	else
+		mtdsz="$(cat "/sys/class/mtd/mtd${mtdnum}/size" 2>/dev/null)"
+		erasesz="$(cat "/sys/class/mtd/mtd${mtdnum}/erasesize" 2>/dev/null)"
+		writesz="$(cat "/sys/class/mtd/mtd${mtdnum}/writesize" 2>/dev/null)"
+		case "$mtdsz" in ''|*[!0-9]*|0) echo "Unreadable MTD size for $ubipart" >&2; return 74 ;; esac
+		case "$erasesz" in ''|*[!0-9]*|0) echo "Unreadable MTD erasesize for $ubipart" >&2; return 74 ;; esac
+		case "$writesz" in ''|*[!0-9]*|0) echo "Unreadable MTD writesize for $ubipart" >&2; return 74 ;; esac
+		[ "$erasesz" -gt $((2 * writesz)) ] || return 74
+		leb_sz=$((erasesz - 2 * writesz))
+		total_pebs=$((mtdsz / erasesz))
+		bb_res=$(( (total_pebs * 20 + 1023) / 1024 ))
+		[ "$bb_res" -lt 2 ] && bb_res=2
+		usable_pebs=$((total_pebs - bb_res - 4))
+		prov_lebs=0
+		[ "${UPGRADE_OPT_ADD_PROVISIONING:-0}" -gt 0 ] && prov_lebs=$(( (131072 + leb_sz - 1) / leb_sz ))
+		need_lebs=$(( (klen + leb_sz - 1) / leb_sz + (rlen + leb_sz - 1) / leb_sz + prov_lebs + 14 ))
+		if [ "$usable_pebs" -le 0 ] || [ "$need_lebs" -gt "$usable_pebs" ]; then
+			echo "Image needs ${need_lebs} LEBs, exceeding unattached ${ubipart} budget (${usable_pebs} usable PEBs)." >&2
+			return 74
+		fi
+	fi
+	return 0
+}
+
+jdcloud_recp03_preflight() {
+	local file="$1"
+	local devname part_sectors rcf1 rcf2 img_bytes wrc rc1 rc2 img_blocks bk_bytes tail_blocks
+
+	fit_check_image "$file" || return $?
+	export_fitblk_bootdev
+	if [ "$CI_METHOD" != "emmc" ] || [ -z "$EMMC_KERN_DEV" ] || [ ! -b "$EMMC_KERN_DEV" ]; then
+		echo "Cannot resolve eMMC FIT target block device (CI_METHOD=${CI_METHOD:-none} dev=${EMMC_KERN_DEV:-none})." >&2
+		return 74
+	fi
+	devname="${EMMC_KERN_DEV##*/}"
+	part_sectors="$(cat "/sys/class/block/${devname}/size" 2>/dev/null)"
+	case "$part_sectors" in ''|*[!0-9]*|0) echo "Unreadable block sector count for $EMMC_KERN_DEV" >&2; return 74 ;; esac
+
+	rcf1="$(mktemp)" || return 74
+	rcf2="$(mktemp)" || { rm -f "$rcf1"; return 74; }
+	img_bytes="$( (get_image "$file"; echo $? > "$rcf1") | (fwtool -i /dev/null -T -; echo $? > "$rcf2") | wc -c )"
+	wrc=$?; rc1="$(cat "$rcf1" 2>/dev/null)"; rc2="$(cat "$rcf2" 2>/dev/null)"
+	rm -f "$rcf1" "$rcf2"
+	if [ "$wrc" -ne 0 ] || [ "$rc1" != "0" ] || [ "$rc2" != "0" ]; then
+		echo "Failed measuring fwtool-stripped FIT size (get=$rc1 fwtool=$rc2 wc=$wrc)." >&2
+		return 74
+	fi
+	case "$img_bytes" in ''|*[!0-9]*|0) echo "Invalid stripped FIT byte size: $img_bytes" >&2; return 74 ;; esac
+
+	img_blocks=$(( (img_bytes + 511) / 512 ))
+	if [ -n "$UPGRADE_BACKUP" ] && [ -r "$UPGRADE_BACKUP" ]; then
+		bk_bytes="$(wc -c < "$UPGRADE_BACKUP" 2>/dev/null)"
+		case "$bk_bytes" in ''|*[!0-9]*) echo "Invalid backup size" >&2; return 74 ;; esac
+		tail_blocks=$(( (bk_bytes + 511) / 512 ))
+		[ "$tail_blocks" -lt 8 ] && tail_blocks=8
+	else
+		tail_blocks=8
+	fi
+	if [ $((img_blocks + tail_blocks)) -gt "$part_sectors" ]; then
+		echo "FIT image ($img_blocks sectors + $tail_blocks tail) exceeds $EMMC_KERN_DEV ($part_sectors sectors)." >&2
+		return 74
+	fi
+	return 0
+}
 
 asus_initial_setup()
 {
@@ -194,7 +362,6 @@ platform_do_upgrade() {
 	h3c,magic-nx30-pro|\
 	imou,hx21|\
 	jcg,q30-pro|\
-	jdcloud,re-cp-03|\
 	konka,komi-a31|\
 	livinet,zr-3020-ubootmod|\
 	mediatek,mt7981-rfb|\
@@ -415,6 +582,14 @@ platform_do_upgrade() {
 			;;
 		esac
 		;;
+	jdcloud,re-cp-03)
+		jdcloud_recp03_preflight "$1" || return 74
+		fit_do_upgrade "$1"
+		;;
+	wirelesstag,zx7981pd-stock)
+		nand_tar_capacity_preflight "$board" "$1" "${CI_UBIPART:-ubi}" || return 74
+		nand_do_upgrade "$1"
+		;;
 	*)
 		nand_do_upgrade "$1"
 		;;
@@ -465,7 +640,6 @@ platform_check_image() {
 	imou,hx21|\
 	imou,lc-hx3001|\
 	jcg,q30-pro|\
-	jdcloud,re-cp-03|\
 	konka,komi-a31|\
 	livinet,zr-3020-ubootmod|\
 	mediatek,mt7981-rfb|\
@@ -515,6 +689,15 @@ platform_check_image() {
 			return 1
 		}
 
+		return 0
+		;;
+	jdcloud,re-cp-03)
+		jdcloud_recp03_preflight "$1"
+		return $?
+		;;
+	wirelesstag,zx7981pd-stock)
+		nand_do_platform_check "$board" "$1" || return 74
+		nand_tar_capacity_preflight "$board" "$1" "${CI_UBIPART:-ubi}" || return 74
 		return 0
 		;;
 	*)
