@@ -186,6 +186,39 @@ def get_superseded_workflow_run_ids(repo: str, wf_name: str, cur_run_id: int) ->
     }
 
 
+def _get_published_max_rid_by_prefix(repo: str) -> dict[str, int]:
+    max_by_pref: dict[str, int] = {}
+    try:
+        rels = gh_json(["release", "list", "--repo", repo, "--limit", "200", "--json", "tagName,isDraft,isPrerelease"])
+    except Exception:
+        return max_by_pref
+    for r in rels:
+        if r.get("isDraft") or r.get("isPrerelease"):
+            continue
+        tag = str(r.get("tagName") or "")
+        gm = GENERATED_TAG_RE.fullmatch(tag)
+        rm = RUN_ATTEMPT_IN_TAG_RE.search(tag)
+        if gm and rm:
+            pref = gm.group(1)
+            rid = int(rm.group(2) or rm.group(1))
+            if rid > max_by_pref.get(pref, 0):
+                max_by_pref[pref] = rid
+    return max_by_pref
+
+
+def _fallback_artifact_is_superseded(aname: str, wr_id: int, max_by_pref: dict[str, int], superseded: set[int]) -> bool:
+    if wr_id in superseded:
+        return True
+    # Name format: release-fallback-<prefix>r<run_id>-a<attempt>
+    m = re.match(r"^release-fallback-(.+)-r(\d+)-a\d+$", aname)
+    if m:
+        pref = m.group(1) + "-"
+        art_rid = int(m.group(2))
+        if max_by_pref.get(pref, 0) > art_rid:
+            return True
+    return False
+
+
 def purge_completed_artifacts(
     repo: str,
     active_ids: set[int],
@@ -201,6 +234,7 @@ def purge_completed_artifacts(
 
     now_utc = datetime.now(timezone.utc)
     superseded = superseded_run_ids or set()
+    max_by_pref = _get_published_max_rid_by_prefix(repo)
     protected_runs: set[int] = set()
     deleted = 0
     for art in artifacts:
@@ -213,12 +247,13 @@ def purge_completed_artifacts(
             if wf_run_id > 0:
                 protected_runs.add(wf_run_id)
             continue
+        age_h = age_hours_utc(str(art.get("created_at") or ""), now_utc)
         if aname.startswith("release-fallback-"):
-            # Unconditionally protect every unexpired fallback payload & its producer run until published/deleted or expired by GitHub.
-            protected_runs.add(wf_run_id)
-            continue
-        if wf_run_id not in superseded:
-            age_h = age_hours_utc(str(art.get("created_at") or ""), now_utc)
+            is_sup = _fallback_artifact_is_superseded(aname, wf_run_id, max_by_pref, superseded)
+            if not is_sup and (age_h is None or age_h < 24.0):
+                protected_runs.add(wf_run_id)
+                continue
+        elif wf_run_id not in superseded:
             if age_h is None or age_h < ARTIFACT_GRACE_HOURS:
                 protected_runs.add(wf_run_id)
                 continue
@@ -421,7 +456,8 @@ def main() -> int:
                 repo, active_ids, run_cache, fallback_pub_active=fallback_pub_active, superseded_run_ids=superseded_ids
             )
             if art_ok:
-                purge_old_workflow_runs(repo, wf_name, cur_run_id, keep_success=1, protected_run_ids=protected_runs)
+                # cur_run_id itself is still in_progress during --post-publish and supersedes all older completed runs (keep_success=0)
+                purge_old_workflow_runs(repo, wf_name, cur_run_id, keep_success=0, protected_run_ids=protected_runs)
     return 0
 
 
