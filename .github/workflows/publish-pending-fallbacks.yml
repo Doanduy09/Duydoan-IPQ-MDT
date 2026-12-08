@@ -208,7 +208,7 @@ jobs:
                   plog = fetch_job_log(pjid)
                   for raw_ln in plog.splitlines():
                       ln = TS_RE.sub("", raw_ln.rstrip("\r"))
-                      pm = re.fullmatch(r"TRUSTED_SOURCE_SHA=([0-9a-f]{40})", ln)
+                      pm = re.match(r"TRUSTED_SOURCE_SHA=([0-9a-f]{40})(?:\s|$)", ln)
                       if pm:
                           plan_shas.add(pm.group(1).lower())
               if plan_shas != {rec["source_sha"].lower()}:
