@@ -20,8 +20,8 @@ import subprocess
 import sys
 
 ACTIVE_STATUSES = {"in_progress", "queued", "pending", "waiting", "requested"}
-FAILED_GRACE_HOURS = 6.0
-ARTIFACT_GRACE_HOURS = 12.0
+FAILED_GRACE_HOURS = 1.0
+ARTIFACT_GRACE_HOURS = 1.0
 GENERATED_TAG_RE = re.compile(r"(.+-)\d{4}\.\d{2}\.\d{2}-\d{4}(?:-r\d+-a\d+)?")
 
 ACTIVE_CACHE_PREFIXES = sorted(
@@ -149,11 +149,6 @@ def purge_old_workflow_runs(
         if con == "success" and kept_success < keep_success:
             kept_success += 1
             continue
-        if con in {"failure", "timed_out", "startup_failure"}:
-            ref_ts = str(r.get("updatedAt") or r.get("createdAt") or "")
-            age_h = age_hours_utc(ref_ts, now_utc)
-            if age_h is None or age_h < FAILED_GRACE_HOURS:
-                continue
         if safe_delete_run(repo, rid):
             deleted += 1
     print(f">> [PRE-CLEAN] Purged {deleted} old run(s) for '{wf_name}' (kept {kept_success} recent success).", flush=True)
@@ -174,11 +169,29 @@ def is_run_completed(repo: str, run_id: int, cache: dict[int, bool]) -> bool:
     return done
 
 
+def get_superseded_workflow_run_ids(repo: str, wf_name: str, cur_run_id: int) -> set[int]:
+    if not wf_name:
+        return set()
+    try:
+        runs = gh_json(
+            ["run", "list", "--repo", repo, "--workflow", wf_name, "--limit", "100",
+             "--json", "databaseId,status"]
+        )
+    except Exception:
+        return set()
+    return {
+        int(r["databaseId"])
+        for r in runs
+        if int(r["databaseId"]) != cur_run_id and r.get("status") == "completed"
+    }
+
+
 def purge_completed_artifacts(
     repo: str,
     active_ids: set[int],
     run_cache: dict[int, bool],
     fallback_pub_active: bool = False,
+    superseded_run_ids: set[int] | None = None,
 ) -> tuple[set[int], bool]:
     try:
         artifacts = gh_paginated(f"repos/{repo}/actions/artifacts?per_page=100", "artifacts")
@@ -187,6 +200,7 @@ def purge_completed_artifacts(
         return set(), False
 
     now_utc = datetime.now(timezone.utc)
+    superseded = superseded_run_ids or set()
     protected_runs: set[int] = set()
     deleted = 0
     for art in artifacts:
@@ -203,23 +217,11 @@ def purge_completed_artifacts(
             # Unconditionally protect every unexpired fallback payload & its producer run until published/deleted or expired by GitHub.
             protected_runs.add(wf_run_id)
             continue
-        if aname.startswith("Duydoan-"):
-            exp_raw = str(art.get("expires_at") or "")
-            if exp_raw:
-                try:
-                    if datetime.fromisoformat(exp_raw.replace("Z", "+00:00")) > now_utc:
-                        protected_runs.add(wf_run_id)
-                        continue
-                except Exception:
-                    pass
+        if wf_run_id not in superseded:
             age_h = age_hours_utc(str(art.get("created_at") or ""), now_utc)
-            if age_h is None or age_h < 72.0:
+            if age_h is None or age_h < ARTIFACT_GRACE_HOURS:
                 protected_runs.add(wf_run_id)
                 continue
-        age_h = age_hours_utc(str(art.get("created_at") or ""), now_utc)
-        if age_h is None or age_h < ARTIFACT_GRACE_HOURS:
-            protected_runs.add(wf_run_id)
-            continue
         if not is_run_completed(repo, wf_run_id, run_cache):
             protected_runs.add(wf_run_id)
             continue
@@ -356,13 +358,7 @@ def purge_old_published_for_tag(repo: str, new_tag: str, keep_releases: int = 1)
         elif "HTTP 404" not in (prod_res.stderr or ""):
             print(f">> [POST-PUBLISH] Keeping release {tag} (fail-closed: producer run {rm.group(1)} lookup failed).", flush=True)
             continue
-        try:
-            pub_age_h = (now_utc - datetime.fromisoformat(str(r.get("publishedAt") or "").replace("Z", "+00:00"))).total_seconds() / 3600.0
-        except Exception:
-            pub_age_h = 0.0
-        if pub_age_h < 2.0:
-            print(f">> [POST-PUBLISH] Keeping recent release {tag} (published {pub_age_h:.2f}h ago < 2.0h audit grace window).", flush=True)
-            continue
+        # Immediate prune on superseded published releases ("build mới là xóa cái củ")
         res = subprocess.run(
             ["gh", "release", "delete", tag, "--repo", repo, "--yes", "--cleanup-tag"],
             capture_output=True,
@@ -396,7 +392,10 @@ def main() -> int:
         active_ids, active_ok, fallback_pub_active = get_active_run_ids(repo, cur_run_id)
         run_cache: dict[int, bool] = {}
         if active_ok:
-            protected_runs, art_ok = purge_completed_artifacts(repo, active_ids, run_cache, fallback_pub_active=fallback_pub_active)
+            superseded_ids = get_superseded_workflow_run_ids(repo, wf_name, cur_run_id)
+            protected_runs, art_ok = purge_completed_artifacts(
+                repo, active_ids, run_cache, fallback_pub_active=fallback_pub_active, superseded_run_ids=superseded_ids
+            )
             if art_ok:
                 # Draft deletion is coordinated exclusively by Auto-Clean.yml under the shared duydoan-release-mutation lock
                 purge_old_workflow_runs(repo, wf_name, cur_run_id, keep_success=1, protected_run_ids=protected_runs)
@@ -411,6 +410,18 @@ def main() -> int:
     keep = int(os.environ.get("KEEP_RELEASES", "1"))
     if tag:
         purge_old_published_for_tag(repo, tag, keep_releases=keep)
+    cur_run_id = int(os.environ.get("CUR_RUN_ID") or os.environ.get("GITHUB_RUN_ID") or "0")
+    wf_name = (os.environ.get("WF_NAME") or os.environ.get("GITHUB_WORKFLOW") or "").strip()
+    if wf_name:
+        active_ids, active_ok, fallback_pub_active = get_active_run_ids(repo, cur_run_id)
+        if active_ok:
+            run_cache: dict[int, bool] = {}
+            superseded_ids = get_superseded_workflow_run_ids(repo, wf_name, cur_run_id)
+            protected_runs, art_ok = purge_completed_artifacts(
+                repo, active_ids, run_cache, fallback_pub_active=fallback_pub_active, superseded_run_ids=superseded_ids
+            )
+            if art_ok:
+                purge_old_workflow_runs(repo, wf_name, cur_run_id, keep_success=1, protected_run_ids=protected_runs)
     return 0
 
 
