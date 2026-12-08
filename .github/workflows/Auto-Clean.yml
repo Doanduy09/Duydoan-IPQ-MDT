@@ -78,7 +78,8 @@ jobs:
                               age_h = (now_utc - datetime.fromisoformat(art["created_at"].replace("Z", "+00:00"))).total_seconds() / 3600.0
                           except Exception:
                               age_h = 0.0
-                      if age_h < 12.0:
+                      # Only short grace window (1.0h) unless run is superseded by a newer build below
+                      if age_h < 1.0:
                           protected_artifact_runs.add(wr_id)
                   while aidx < len(art_raw) and art_raw[aidx].isspace():
                       aidx += 1
@@ -98,6 +99,7 @@ jobs:
 
           print(f"Tìm thấy {len(runs)} workflow runs.")
           success_counts = {}
+          newer_runs = set()
           deleted_count = 0
 
           def safe_delete_run(repo_name: str, run_id: int) -> bool:
@@ -143,7 +145,9 @@ jobs:
               ref_ts = r.get("updatedAt") or r.get("createdAt") or ""
 
               # BẢO TỒN TUYỆT ĐỐI TIẾN TRÌNH ĐANG CHẠY / HÀNG ĐỢI
+              run_key = (name, branch)
               if status in ["in_progress", "queued", "waiting", "pending", "requested"]:
+                  newer_runs.add(run_key)
                   print(f"🛡️ [GIỮ LẠI - ĐANG BUILD] Run {rid} ({name} - {branch})")
                   continue
 
@@ -151,7 +155,7 @@ jobs:
               if rid == current_run_id or rid in protected_artifact_runs:
                   continue
 
-              # Bảo vệ run lỗi mới trong 6 giờ (tính từ updatedAt) để Hermes Sentinel kịp tải log & auto-fix
+              has_newer_build = (run_key in newer_runs) or (success_counts.get(run_key, 0) > 0)
               if conclusion in ["failure", "cancelled", "startup_failure", "timed_out"]:
                   age_hours = 0.0
                   if ref_ts:
@@ -160,13 +164,14 @@ jobs:
                           age_hours = (now_utc - dt).total_seconds() / 3600.0
                       except Exception:
                           age_hours = 0.0
-                  if conclusion in ["failure", "cancelled", "timed_out", "startup_failure"] and age_hours < 6.0:
-                      print(f"🛡️ [GIỮ LOG CHO HERMES] Run {rid} ({conclusion}, {age_hours:.1f}h < 6h)")
+                  if not has_newer_build and age_hours < 1.0:
+                      print(f"🛡️ [GIỮ LOG TẠM <1H] Run {rid} ({conclusion}, {age_hours:.1f}h < 1h)")
                       continue
-                  print(f"🗑️ [XÓA LỖI/HỦY] Run {rid} ({conclusion})")
+                  print(f"🗑️ [XÓA LỖI/HỦY CŨ] Run {rid} ({conclusion})")
                   if safe_delete_run(repo, rid):
                       deleted_count += 1
                   continue
+              newer_runs.add(run_key)
 
               # Các run thành công: giữ lại theo từng (workflow, branch) để không xóa nhầm workflow khác
               if conclusion == "success":
@@ -329,13 +334,7 @@ jobs:
                   elif "HTTP 404" not in (prod_res.stderr or ""):
                       print(f"Keeping release {tag} (fail-closed: producer run {rm.group(1)} lookup failed).", flush=True)
                       continue
-                  try:
-                      pub_age_h = (now_utc - datetime.fromisoformat(str(release.get("publishedAt") or "").replace("Z", "+00:00"))).total_seconds() / 3600.0
-                  except Exception:
-                      pub_age_h = 0.0
-                  if pub_age_h < 2.0:
-                      print(f"Keeping recent release {tag} (published {pub_age_h:.2f}h ago < 2.0h audit grace window).", flush=True)
-                      continue
+                  # Build mới là xóa cái củ ngay lập tức (chỉ giữ 1 bản mới nhất đã completed)
                   print(f"Deleting superseded release {tag}", flush=True)
                   result = subprocess.run(["gh", "release", "delete", tag, "--repo", repo, "--yes", "--cleanup-tag"])
                   if result.returncode:
@@ -506,15 +505,7 @@ jobs:
               if aname.startswith("release-fallback-"):
                   print(f"🛡️ [GIỮ FALLBACK ARTIFACT CHỜ PUBLISH] {aname} (id={art.get('id')}, run={wr_id})")
                   continue
-              grace_h = 72.0 if aname.startswith("Duydoan-") else 12.0
-              if aname.startswith("Duydoan-") and art.get("expires_at"):
-                  try:
-                      exp_dt = datetime.fromisoformat(art["expires_at"].replace("Z", "+00:00"))
-                      if exp_dt > now_utc:
-                          print(f"🛡️ [GIỮ FIRMWARE ARTIFACT TRONG HẠN] {aname} (expires={art.get('expires_at')})")
-                          continue
-                  except Exception:
-                      pass
+              grace_h = 1.0
               age_h = 0.0
               if art.get("created_at"):
                   try:
@@ -522,7 +513,7 @@ jobs:
                   except Exception:
                       age_h = 0.0
               if age_h < grace_h:
-                  print(f"🛡️ [GIỮ ARTIFACT <{int(grace_h)}H] {aname} ({age_h:.1f}h)")
+                  print(f"🛡️ [GIỮ ARTIFACT MỚI <1H] {aname} ({age_h:.2f}h)")
                   continue
               aid = art.get("id")
               print(f"🗑️ [XÓA ARTIFACT ĐÃ HOÀN TẤT] {aname} (id={aid}, run={wr_id})")
