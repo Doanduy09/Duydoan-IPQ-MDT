@@ -203,6 +203,19 @@ def purge_completed_artifacts(
             # Unconditionally protect every unexpired fallback payload & its producer run until published/deleted or expired by GitHub.
             protected_runs.add(wf_run_id)
             continue
+        if aname.startswith("Duydoan-"):
+            exp_raw = str(art.get("expires_at") or "")
+            if exp_raw:
+                try:
+                    if datetime.fromisoformat(exp_raw.replace("Z", "+00:00")) > now_utc:
+                        protected_runs.add(wf_run_id)
+                        continue
+                except Exception:
+                    pass
+            age_h = age_hours_utc(str(art.get("created_at") or ""), now_utc)
+            if age_h is None or age_h < 72.0:
+                protected_runs.add(wf_run_id)
+                continue
         age_h = age_hours_utc(str(art.get("created_at") or ""), now_utc)
         if age_h is None or age_h < ARTIFACT_GRACE_HOURS:
             protected_runs.add(wf_run_id)

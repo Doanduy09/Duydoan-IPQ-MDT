@@ -52,27 +52,33 @@ legacy_sdcard_do_upgrade() {
 	fi
 
 	if [ -n "$diff" ]; then
-		get_image_dd "$1" of="/dev/$diskdev" bs=4096 conv=fsync
+		get_image_dd "$1" of="/dev/$diskdev" bs=4096 conv=fsync || return 1
 
 		# Separate removal and addtion is necessary; otherwise, partition 1
 		# will be missing if it overlaps with the old partition 2
-		partx -d - "/dev/$diskdev"
-		partx -a - "/dev/$diskdev"
+		partx -d - "/dev/$diskdev" || true
+		partx -a - "/dev/$diskdev" || return 1
 	else
 		v "Writing bootloader to /dev/$diskdev"
-		get_image_dd "$1" of="$diskdev" bs=512 skip=1 seek=1 count=2048 conv=fsync
+		[ -b "/dev/$diskdev" ] || return 1
+		local _dsecs=""
+		if [ -r "/sys/class/block/${diskdev}/size" ]; then
+			_dsecs=$(cat "/sys/class/block/${diskdev}/size" 2>/dev/null)
+			case "$_dsecs" in ''|*[!0-9]*) ;; *) [ "$_dsecs" -ge 2049 ] || { v "Disk /dev/$diskdev too small for bootloader range"; return 1; } ;; esac
+		fi
+		get_image_dd "$1" of="/dev/$diskdev" bs=512 skip=1 seek=1 count=2048 conv=fsync || return 1
 		#iterate over each partition from the image and write it to the boot disk
 		while read part start size; do
 			if export_partdevice partdev $part; then
 				v "Writing image to /dev/$partdev..."
-				get_image_dd "$1" of="/dev/$partdev" ibs="512" obs=1M skip="$start" count="$size" conv=fsync
+				get_image_dd "$1" of="/dev/$partdev" ibs="512" obs=1M skip="$start" count="$size" conv=fsync || return 1
 			else
 				v "Unable to find partition $part device, skipped."
 			fi
 		done < /tmp/partmap.image
 
 		v "Writing new UUID to /dev/$diskdev..."
-		get_image_dd "$1" of="/dev/$diskdev" bs=1 skip=440 count=4 seek=440 conv=fsync
+		get_image_dd "$1" of="/dev/$diskdev" bs=1 skip=440 count=4 seek=440 conv=fsync || return 1
 	fi
 
 	sleep 1
@@ -83,9 +89,9 @@ legacy_sdcard_copy_config() {
 
 	if export_partdevice partdev 1; then
 		mkdir -p /boot
-		[ -f /boot/kernel.img ] || mount -o rw,noatime /dev/$partdev /boot
-		cp -af "$UPGRADE_BACKUP" "/boot/$BACKUP_FILE"
+		{ [ -f /boot/kernel.img ] || mount -o rw,noatime "/dev/$partdev" /boot; } || return 1
+		cp -af "$UPGRADE_BACKUP" "/boot/$BACKUP_FILE" || { umount /boot 2>/dev/null || true; return 1; }
 		sync
-		umount /boot
+		umount /boot || return 1
 	fi
 }

@@ -506,7 +506,15 @@ jobs:
               if aname.startswith("release-fallback-"):
                   print(f"🛡️ [GIỮ FALLBACK ARTIFACT CHỜ PUBLISH] {aname} (id={art.get('id')}, run={wr_id})")
                   continue
-              grace_h = 12.0
+              grace_h = 72.0 if aname.startswith("Duydoan-") else 12.0
+              if aname.startswith("Duydoan-") and art.get("expires_at"):
+                  try:
+                      exp_dt = datetime.fromisoformat(art["expires_at"].replace("Z", "+00:00"))
+                      if exp_dt > now_utc:
+                          print(f"🛡️ [GIỮ FIRMWARE ARTIFACT TRONG HẠN] {aname} (expires={art.get('expires_at')})")
+                          continue
+                  except Exception:
+                      pass
               age_h = 0.0
               if art.get("created_at"):
                   try:
