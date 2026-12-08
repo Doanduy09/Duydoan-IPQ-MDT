@@ -593,6 +593,11 @@ if ! grep -qE '^CONFIG_PACKAGE_(ip-full|luci-app-passwall2?)=[ym]$' "$CFG"; then
   echo "CONFIG_PACKAGE_ip-tiny=y" >> "$CFG"
 fi
 
+# Enable lightweight SFTP server for WinSCP/MobaXterm file management on spacious-flash targets
+if grep -qE '^CONFIG_TARGET_(qualcommax|qualcommbe|rockchip|x86)=y$' "$CFG"; then
+  echo "CONFIG_PACKAGE_openssh-sftp-server=y" >> "$CFG"
+fi
+
 # PassWall extra legacy iptables TProxy kmod if available
 if grep -q '^CONFIG_PACKAGE_luci-app-passwall=y$' "$CFG"; then
   echo "CONFIG_PACKAGE_kmod-ipt-tproxy=y" >> "$CFG"
