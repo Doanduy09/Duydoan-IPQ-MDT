@@ -113,7 +113,8 @@ get_image_dd() {
 	rm -f "$_gi_err" "$_dd_err" "$_grc_f"
 
 	[ "$_drc" -eq 0 ] || return 1
-	if [ -n "$_grc" ] && [ "$_grc" -ne 0 ]; then
+	[ -n "$_grc" ] || return 1
+	if [ "$_grc" -ne 0 ]; then
 		case "$*" in
 			*count=*) [ "$_grc" -eq 141 ] || return 1 ;;
 			*) return 1 ;;
@@ -334,5 +335,5 @@ default_do_upgrade() {
 	_mrc=$?
 	_grc=$(cat "$_grc_f" 2>/dev/null)
 	rm -f "$_grc_f"
-	{ [ "$_mrc" -eq 0 ] && [ "${_grc:-0}" -eq 0 ]; } || return 1
+	{ [ "$_mrc" -eq 0 ] && [ "${_grc:-1}" -eq 0 ]; } || return 1
 }

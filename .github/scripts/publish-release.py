@@ -607,7 +607,17 @@ def ensure_draft_release(repo: str, tag: str, title: str, notes_file: str, sourc
             rcommit = (rmeta.get("targetCommitish") or "").strip().lower()
             ris_draft = bool(rmeta.get("isDraft"))
             rtag = run_gh(["api", f"repos/{repo}/git/ref/tags/{tag}"], timeout=60)
-            rtag_ok = rtag.returncode == 0 and json.loads(rtag.stdout)["object"].get("sha", "").lower() == source_sha
+            rtag_ok = False
+            if rtag.returncode == 0:
+                rtag_data = json.loads(rtag.stdout)
+                if isinstance(rtag_data, dict):
+                    robj = rtag_data.get("object") or {}
+                    rsha = (robj.get("sha") or "").lower()
+                    if robj.get("type") == "tag" and rsha:
+                        rt_deref = run_gh(["api", f"repos/{repo}/git/tags/{rsha}"], timeout=60)
+                        if rt_deref.returncode == 0:
+                            rsha = ((json.loads(rt_deref.stdout).get("object") or {}).get("sha") or "").lower()
+                    rtag_ok = rsha == source_sha
             if rid > 0 and rcommit == source_sha and ris_draft and (rtag_ok or "HTTP 404" in rtag.stderr):
                 resumed_id = rid
                 break
