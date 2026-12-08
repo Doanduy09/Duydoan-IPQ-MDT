@@ -51,6 +51,22 @@ jobs:
           except ValueError:
               raise SystemExit(f"Invalid keep_success_runs input: {raw_keep!r}")
           now_utc = datetime.now(timezone.utc)
+          import re
+          FALLBACK_RE = re.compile(r"^release-fallback-(.+)-r(\d+)-a\d+$")
+          TAG_RE = re.compile(r"(.+-)\d{4}\.\d{2}\.\d{2}-\d{4}(?:-r(\d+)(?:-a(\d+))?)?$")
+          max_rid_by_pref = {}
+          try:
+              for rel in json.loads(subprocess.check_output(["gh", "release", "list", "--repo", repo, "--limit", "200", "--json", "tagName,isDraft,isPrerelease"], text=True)):
+                  if rel.get("isDraft") or rel.get("isPrerelease"):
+                      continue
+                  t = str(rel.get("tagName") or "")
+                  gm, rm = TAG_RE.fullmatch(t), re.search(r"-r(\d+)(?:-a\d+)?$", t)
+                  if gm and rm:
+                      p, rnum = gm.group(1), int(rm.group(1))
+                      if rnum > max_rid_by_pref.get(p, 0):
+                          max_rid_by_pref[p] = rnum
+          except Exception:
+              pass
 
           protected_artifact_runs = set()
           try:
@@ -69,15 +85,18 @@ jobs:
                       if wr_id <= 0:
                           continue
                       aname = str(art.get("name") or "")
-                      if aname.startswith("release-fallback-"):
-                          protected_artifact_runs.add(wr_id)
-                          continue
                       age_h = 0.0
                       if art.get("created_at"):
                           try:
                               age_h = (now_utc - datetime.fromisoformat(art["created_at"].replace("Z", "+00:00"))).total_seconds() / 3600.0
                           except Exception:
                               age_h = 0.0
+                      if aname.startswith("release-fallback-"):
+                          fm = FALLBACK_RE.match(aname)
+                          superseded = bool(fm and max_rid_by_pref.get(fm.group(1) + "-", 0) > int(fm.group(2)))
+                          if not superseded and age_h < 24.0:
+                              protected_artifact_runs.add(wr_id)
+                          continue
                       # Only short grace window (1.0h) unless run is superseded by a newer build below
                       if age_h < 1.0:
                           protected_artifact_runs.add(wr_id)
@@ -122,9 +141,20 @@ jobs:
                   while ridx < len(rs):
                       robj, ridx = dec_r.raw_decode(rs, ridx)
                       for a in robj.get("artifacts", []):
-                          if not a.get("expired") and str(a.get("name") or "").startswith("release-fallback-"):
-                              print(f"🛡️ [SKIP DELETE - UNEXPIRED FALLBACK] Run {run_id} ({a.get('name')})")
-                              return False
+                          an = str(a.get("name") or "")
+                          if not a.get("expired") and an.startswith("release-fallback-"):
+                              fm = FALLBACK_RE.match(an)
+                              sup = bool(fm and max_rid_by_pref.get(fm.group(1) + "-", 0) > int(fm.group(2)))
+                              a_age_h = 0.0
+                              if a.get("created_at"):
+                                  try:
+                                      a_age_h = (now_utc - datetime.fromisoformat(a["created_at"].replace("Z", "+00:00"))).total_seconds() / 3600.0
+                                  except Exception:
+                                      a_age_h = 0.0
+                              if not sup and a_age_h < 24.0:
+                                  print(f"🛡️ [SKIP DELETE - UNEXPIRED FALLBACK] Run {run_id} ({an})")
+                                  return False
+                              subprocess.run(["gh", "api", "-X", "DELETE", f"repos/{repo_name}/actions/artifacts/{a.get('id')}"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=30)
                       while ridx < len(rs) and rs[ridx].isspace():
                           ridx += 1
               except Exception as exc:
@@ -144,8 +174,8 @@ jobs:
               name = r.get("workflowName") or r.get("name", "")
               ref_ts = r.get("updatedAt") or r.get("createdAt") or ""
 
-              # BẢO TỒN TUYỆT ĐỐI TIẾN TRÌNH ĐANG CHẠY / HÀNG ĐỢI
-              run_key = (name, branch)
+              # BẢO TỒN TUYỆT ĐỐI TIẾN TRÌNH ĐANG CHẠY / HÀNG ĐỢI (gộp theo workflow, không tách headBranch)
+              run_key = name
               if status in ["in_progress", "queued", "waiting", "pending", "requested"]:
                   newer_runs.add(run_key)
                   print(f"🛡️ [GIỮ LẠI - ĐANG BUILD] Run {rid} ({name} - {branch})")
@@ -173,9 +203,9 @@ jobs:
                   continue
               newer_runs.add(run_key)
 
-              # Các run thành công: giữ lại theo từng (workflow, branch) để không xóa nhầm workflow khác
+              # Các run thành công: giữ lại theo từng workflow (không phụ thuộc branch cũ/mới)
               if conclusion == "success":
-                  run_key = (name, branch)
+                  run_key = name
                   cur_keep = success_counts.get(run_key, 0)
                   if cur_keep < keep_success:
                       success_counts[run_key] = cur_keep + 1
@@ -453,13 +483,28 @@ jobs:
         run: |
           python3 - << 'PYEOF'
           from datetime import datetime, timezone
-          import json, os, subprocess
+          import json, os, re, subprocess
 
           repo = os.environ.get("REPO", "")
           if not repo:
               raise SystemExit(0)
 
           now_utc = datetime.now(timezone.utc)
+          FALLBACK_RE = re.compile(r"^release-fallback-(.+)-r(\d+)-a\d+$")
+          TAG_RE = re.compile(r"(.+-)\d{4}\.\d{2}\.\d{2}-\d{4}(?:-r(\d+)(?:-a(\d+))?)?$")
+          max_rid_by_pref = {}
+          try:
+              for rel in json.loads(subprocess.check_output(["gh", "release", "list", "--repo", repo, "--limit", "200", "--json", "tagName,isDraft,isPrerelease"], text=True)):
+                  if rel.get("isDraft") or rel.get("isPrerelease"):
+                      continue
+                  t = str(rel.get("tagName") or "")
+                  gm, rm = TAG_RE.fullmatch(t), re.search(r"-r(\d+)(?:-a\d+)?$", t)
+                  if gm and rm:
+                      p, rnum = gm.group(1), int(rm.group(1))
+                      if rnum > max_rid_by_pref.get(p, 0):
+                          max_rid_by_pref[p] = rnum
+          except Exception:
+              pass
           active_ids = set()
           for st in ("in_progress", "queued", "waiting", "pending", "requested"):
               try:
@@ -502,17 +547,19 @@ jobs:
               if wr_id <= 0 or wr_id in active_ids:
                   print(f"🛡️ [GIỮ ARTIFACT ĐANG BUILD] {aname} (run {wr_id})")
                   continue
-              if aname.startswith("release-fallback-"):
-                  print(f"🛡️ [GIỮ FALLBACK ARTIFACT CHỜ PUBLISH] {aname} (id={art.get('id')}, run={wr_id})")
-                  continue
-              grace_h = 1.0
               age_h = 0.0
               if art.get("created_at"):
                   try:
                       age_h = (now_utc - datetime.fromisoformat(art["created_at"].replace("Z", "+00:00"))).total_seconds() / 3600.0
                   except Exception:
                       age_h = 0.0
-              if age_h < grace_h:
+              if aname.startswith("release-fallback-"):
+                  fm = FALLBACK_RE.match(aname)
+                  sup = bool(fm and max_rid_by_pref.get(fm.group(1) + "-", 0) > int(fm.group(2)))
+                  if not sup and age_h < 24.0:
+                      print(f"🛡️ [GIỮ FALLBACK ARTIFACT CHỜ PUBLISH] {aname} (id={art.get('id')}, run={wr_id})")
+                      continue
+              elif age_h < 1.0:
                   print(f"🛡️ [GIỮ ARTIFACT MỚI <1H] {aname} ({age_h:.2f}h)")
                   continue
               aid = art.get("id")
