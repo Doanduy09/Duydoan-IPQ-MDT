@@ -915,22 +915,54 @@ def verify_single_release(
             result["errors"].append("profiles.json rỗng (0 thiết bị)")
             return result
 
-        # Gate 1B: .manifest package & kernel audit
-        manifests = [os.path.join(work, fn) for fn in os.listdir(work) if fn.endswith(".manifest")]
+        # Gate 1B: .manifest sha256sums & per-profile package audit (never mask missing package via cross-device union)
+        manifests = sorted(os.path.join(work, fn) for fn in os.listdir(work) if fn.endswith(".manifest"))
+        mf_by_name: dict[str, set[str]] = {}
         mf_pkgs = set()
         for mp in manifests:
+            mname = os.path.basename(mp)
+            exp_msha = sha_map.get(mname)
+            if not exp_msha:
+                result["ok"] = False
+                result["errors"].append(f"{mname}: manifest thiếu khỏi sha256sums!")
+                return result
+            if sha256_file(mp).lower() != exp_msha.lower():
+                result["ok"] = False
+                result["errors"].append(f"{mname}: sha256 manifest không khớp sha256sums!")
+                return result
+            pkgs_here: set[str] = set()
             with open(mp, "r", encoding="utf-8", errors="replace") as f:
                 for ln in f:
                     pkg, _, ver = ln.partition(" - ")
                     pkg = pkg.strip()
                     if pkg:
+                        pkgs_here.add(pkg)
                         mf_pkgs.add(pkg)
                         if pkg == "kernel":
                             m = re.match(r"(\d+\.\d+\.\d+)", ver.strip())
                             if m:
                                 result["kernel"] = m.group(1)
+            mf_by_name[mname] = pkgs_here
 
-        result["has_modem_app"] = "luci-app-doanduy-modem" in mf_pkgs
+        target_slug = target_name.replace("/", "-")
+        shared_mf = [mn for mn in mf_by_name if not any(f"-{pid}." in mn or mn.startswith(f"{pid}.") for pid in profiles)]
+        per_profile_missing = []
+        if not manifests:
+            result["ok"] = False
+            result["errors"].append("Không tìm thấy tệp .manifest trong release!")
+        else:
+            for pid in sorted(profiles):
+                pm = [mn for mn in mf_by_name if f"-{pid}." in mn or mn.startswith(f"{pid}.")]
+                cand_mfs = pm if pm else ([mn for mn in shared_mf if target_slug in mn] or shared_mf)
+                if not cand_mfs:
+                    per_profile_missing.append(f"{pid} (no manifest)")
+                elif not any("luci-app-doanduy-modem" in mf_by_name[mn] for mn in cand_mfs):
+                    per_profile_missing.append(f"{pid} ({', '.join(cand_mfs)})")
+            for mn, pset in sorted(mf_by_name.items()):
+                if "luci-app-doanduy-modem" not in pset:
+                    per_profile_missing.append(f"{mn} (manifest missing pkg)")
+
+        result["has_modem_app"] = bool(manifests) and not per_profile_missing
         result["passwall"] = ("luci-app-passwall" in mf_pkgs) or ("luci-app-passwall2" in mf_pkgs)
         for k in ("kmod-qca-nss-drv", "kmod-qca-nss-ecm", "kmod-qcom-ppe", "kmod-mediatek_hnat", "kmod-mt_wifi", "kmod-warp", "bridger"):
             if k in mf_pkgs:
@@ -938,12 +970,9 @@ def verify_single_release(
         for wk in ("kmod-usb-net-qmi-wwan", "kmod-usb-net-cdc-mbim", "kmod-mtk-t7xx", "kmod-mhi-net", "atinout"):
             if wk in mf_pkgs:
                 result["wwan_kmods"].append(wk)
-        if not manifests:
+        if manifests and per_profile_missing:
             result["ok"] = False
-            result["errors"].append("Không tìm thấy tệp .manifest trong release!")
-        elif not result["has_modem_app"]:
-            result["ok"] = False
-            result["errors"].append("Thiếu gói luci-app-doanduy-modem trong manifest!")
+            result["errors"].append(f"Thiếu gói luci-app-doanduy-modem trong manifest của: {', '.join(per_profile_missing[:6])}")
 
         # Gate 2..4: Verify EVERY profile's primary image (or first profile only in --smoke-only mode)
         profile_items = sorted(profiles.items())

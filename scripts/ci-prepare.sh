@@ -7,8 +7,8 @@ echo "=========================================================="
 echo ">> [1/4] Embedding DoanDuy Modem Suite & atinout..."
 echo "=========================================================="
 # 1. Embed DoanDuy Modem, Auto-Mesh & SmartHome Suite directly into package/
-DEFAULT_MODEM_SHA="95cabb95be02f5899363d5ba278371964db019a7"
-DEFAULT_MODEM_VERSION="2.9.0-r91"
+DEFAULT_MODEM_SHA="d78a108ddb1c35369791d5218ece7c98a99ec846"
+DEFAULT_MODEM_VERSION="2.9.0-r92"
 modem_sha="${DOANDUY_MODEM_REVISION:-$DEFAULT_MODEM_SHA}"
 if [[ ! "$modem_sha" =~ ^[0-9a-f]{40}$ ]]; then
     echo "::error::DoanDuy modem revision must be a full lowercase Git SHA" >&2
@@ -286,43 +286,7 @@ if [ -f "$MTWIFI_UC" ]; then
   fi
 fi
 
-# Hide cellular modem interfaces (duydoan5g) in LuCI Network->Interfaces unless UP with an active IP
-LUCI_IFACES_JS="feeds/luci/modules/luci-mod-network/htdocs/luci-static/resources/view/network/interfaces.js"
-if [ -f "$LUCI_IFACES_JS" ]; then
-  python3 - "$LUCI_IFACES_JS" << 'IFACE_EOF'
-import sys, re
-p = sys.argv[1]
-with open(p, "r", encoding="utf-8") as f:
-    s = f.read()
-marker = "/* duydoan5g-active-only */"
-if marker not in s:
-    pat = re.compile(
-        r"s\.cfgsections\s*=\s*function\(\)\s*\{\s*"
-        r"return\s+this\.networks\.map\(function\(n\)\s*\{\s*return\s+n\.getName\(\);?\s*\}\)\s*"
-        r"\.filter\(function\(n\)\s*\{\s*return\s+n\s*!=\s*['\"]loopback['\"];?\s*\}\);\s*"
-        r"\};"
-    )
-    repl = """s.cfgsections = function() { /* duydoan5g-active-only */
-			return this.networks.filter(function(n) {
-				var name = n.getName();
-				if (name == 'loopback')
-					return false;
-				var proto = n.getProtocol();
-				if (proto == 'duydoan5g' || ((name == 'duydoan_5g' || name == 'modem') && (proto == 'mbim' || proto == 'qmi' || proto == 'ncm' || proto == 'modemmanager'))) {
-					var addrs = n.getIPAddrs();
-					var addrs6 = n.getIP6Addrs();
-					return n.isUp() && ((Array.isArray(addrs) && addrs.length > 0) || (Array.isArray(addrs6) && addrs6.length > 0));
-				}
-				return true;
-			}).map(function(n) { return n.getName(); });
-		};"""
-    ns, cnt = pat.subn(repl, s, count=1)
-    assert cnt == 1, f"Failed to patch cfgsections in {p}"
-    with open(p, "w", encoding="utf-8", newline="\n") as f:
-        f.write(ns)
-    print(f"  [PASS] Patched {p} (duydoan5g hidden unless SIM + network UP with IP)")
-IFACE_EOF
-fi
+# Keep all configured interfaces (including down/unaddressed duydoan5g modems) visible in LuCI Network->Interfaces management grid
 
 if [ -f feeds/packages/net/haproxy/Makefile ]; then
   sed -i '/USE_QUIC=1/d; /USE_QUIC_OPENSSL_COMPAT=1/d' feeds/packages/net/haproxy/Makefile
@@ -390,24 +354,38 @@ PW2_EOF
   ./scripts/feeds update -i passwall2
 fi
 
-# Prevent MULTI_PROFILE MediaTek image assembly failures when ubootmod devices declare preloader/fip ARTIFACTS without BL2 packages enabled
+# Prevent MULTI_PROFILE MediaTek image assembly failures by filtering only preloader/fip ARTIFACTS while preserving factory.ubi & other factory images
 python3 - << 'PYEOF'
 import os, re
+drop_art_re = re.compile(r"(?:^|-)(?:preloader\.bin|bl31-uboot\.fip)$")
 for mk in ("target/linux/mediatek/image/filogic.mk", "target/linux/mediatek/image/filogic-ext.mk"):
     if not os.path.isfile(mk):
         continue
     with open(mk, "r", encoding="utf-8") as f:
         lines = f.readlines()
     out = []
-    skip_cont = False
-    for ln in lines:
-        if skip_cont:
-            skip_cont = ln.rstrip("\r\n").endswith("\\")
+    i = 0
+    while i < len(lines):
+        ln = lines[i]
+        m_list = re.match(r"^(\s*ARTIFACTS\s*:=\s*)(.*)$", ln)
+        if m_list:
+            buf = [ln]
+            while buf[-1].rstrip("\r\n").endswith("\\") and i + 1 < len(lines):
+                i += 1
+                buf.append(lines[i])
+            raw_rhs = " ".join(x.rstrip("\r\n").rstrip("\\") for x in [m_list.group(2)] + buf[1:])
+            toks = [t for t in raw_rhs.split() if t and not drop_art_re.search(t)]
+            if toks:
+                out.append(f"{m_list.group(1)}{' '.join(toks)}\n")
+            i += 1
             continue
-        if re.match(r"^\s*(ARTIFACTS\s*:=\s*.*preloader\.bin|ARTIFACT/(preloader\.bin|bl31-uboot\.fip)\s*:=)", ln):
-            skip_cont = ln.rstrip("\r\n").endswith("\\")
+        if re.match(r"^\s*ARTIFACT/(?:[^\s:=]+-)?(?:preloader\.bin|bl31-uboot\.fip)\s*:=", ln):
+            while lines[i].rstrip("\r\n").endswith("\\") and i + 1 < len(lines):
+                i += 1
+            i += 1
             continue
         out.append(ln)
+        i += 1
     with open(mk, "w", encoding="utf-8", newline="\n") as f:
         f.writelines(out)
 PYEOF
@@ -434,7 +412,10 @@ for d in files/etc files/usr package/base-files/files/etc/uci-defaults package/b
          target/linux/mediatek/filogic/base-files/etc target/linux/ipq40xx/base-files/lib/upgrade \
          target/linux/ramips/mt7621/base-files/lib/upgrade target/linux/qualcommax/base-files \
          target/linux/rockchip/armv8/base-files/etc/init.d target/linux/rockchip/armv8/base-files/etc/hotplug.d \
-         target/linux/qualcommbe/ipq95xx/base-files/lib/upgrade target/linux/qualcommbe/ipq53xx/base-files/lib/upgrade; do
+         target/linux/rockchip/armv8/base-files/etc/uci-defaults \
+         target/linux/qualcommbe/base-files/etc/uci-defaults \
+         target/linux/qualcommbe/ipq95xx/base-files/lib/upgrade target/linux/qualcommbe/ipq53xx/base-files/lib/upgrade \
+         target/linux/qualcommbe/ipq95xx/base-files/etc/uci-defaults target/linux/qualcommbe/ipq53xx/base-files/etc/uci-defaults; do
   [ -d "$d" ] || continue
   while IFS= read -r sf; do
     [ -f "$sf" ] || continue

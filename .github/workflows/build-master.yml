@@ -708,7 +708,7 @@ jobs:
                   if wait_s:
                       time.sleep(wait_s)
                   log_res = subprocess.run(
-                      ["gh", "api", f"repos/{repo}/actions/jobs/{job_id}/logs"],
+                      ["gh", "api", "--allow-escape-sequences", f"repos/{repo}/actions/jobs/{job_id}/logs"],
                       capture_output=True, text=True, timeout=60,
                   )
                   if log_res.returncode != 0 or not log_res.stdout:
@@ -863,16 +863,14 @@ jobs:
               else:
                   missing.append(aname)
 
-          if missing:
-              print(f"::error::Missing staged release artifact(s) for succeeded build(s): {', '.join(missing)}", file=sys.stderr)
-              sys.exit(1)
-
           with open(out_tsv, "w", encoding="utf-8", newline="\n") as f:
               for aid, aname, rpath, tname in rows:
                   f.write(f"{aid}\t{aname}\t{rpath}\t{tname}\n")
 
           with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8", newline="\n") as out:
               out.write(f"has_fallback={'true' if rows else 'false'}\n")
+              out.write(f"has_missing={'true' if missing else 'false'}\n")
+              out.write(f"missing_list={', '.join(missing)}\n")
           print(f">> Found {len(rows)} staged release artifact(s) to publish.", flush=True)
           PYEOF
 
@@ -944,6 +942,12 @@ jobs:
           if [ "$failed" -gt 0 ]; then
             exit 1
           fi
+
+      - name: Fail if Any Staged Sibling Artifact Was Missing
+        if: ${{ !cancelled() && steps.check.outputs.has_missing == 'true' }}
+        run: |
+          echo "::error::Missing staged release artifact(s) for succeeded build(s): ${{ steps.check.outputs.missing_list }}" >&2
+          exit 1
 
   cache-rollover:
     name: "Roll Old [master] Caches"
