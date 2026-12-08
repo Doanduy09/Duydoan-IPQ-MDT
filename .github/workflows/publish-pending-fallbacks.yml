@@ -158,7 +158,7 @@ jobs:
               for wait_s in (0, 3, 6, 10, 15):
                   if wait_s:
                       time.sleep(wait_s)
-                  r = subprocess.run(["gh", "api", f"repos/{repo}/actions/jobs/{job_id}/logs"], capture_output=True, text=True, timeout=60)
+                  r = subprocess.run(["gh", "api", "--allow-escape-sequences", f"repos/{repo}/actions/jobs/{job_id}/logs"], capture_output=True, text=True, timeout=60)
                   if r.returncode == 0 and r.stdout:
                       return r.stdout
                   last_err = (r.stderr or f"rc={r.returncode}").strip()

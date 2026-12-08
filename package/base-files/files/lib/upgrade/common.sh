@@ -98,13 +98,28 @@ get_image() { # <source> [ <command> ]
 
 get_image_dd() {
 	local from="$1"; shift
+	local _gi_err="/tmp/.gi_dd_g.$$" _dd_err="/tmp/.gi_dd_d.$$" _grc_f="/tmp/.gi_dd_grc.$$" _drc=1 _grc=1
+	rm -f "$_gi_err" "$_dd_err" "$_grc_f"
 
-	(
-		exec 3>&2
-		( exec 3>&2; get_image "$from" 2>&1 1>&3 | grep -v -F ' Broken pipe'     ) 2>&1 1>&3 \
-			| ( exec 3>&2; dd "$@" 2>&1 1>&3 | grep -v -E ' records (in|out)') 2>&1 1>&3
-		exec 3>&-
-	)
+	{
+		get_image "$from" 2>"$_gi_err"
+		echo $? > "$_grc_f"
+	} | dd "$@" 2>"$_dd_err"
+	_drc=$?
+
+	[ -s "$_gi_err" ] && grep -v -F ' Broken pipe' "$_gi_err" >&2
+	[ -s "$_dd_err" ] && grep -v -E ' records (in|out)' "$_dd_err" >&2
+	_grc=$(cat "$_grc_f" 2>/dev/null)
+	rm -f "$_gi_err" "$_dd_err" "$_grc_f"
+
+	[ "$_drc" -eq 0 ] || return 1
+	if [ -n "$_grc" ] && [ "$_grc" -ne 0 ]; then
+		case "$*" in
+			*count=*) [ "$_grc" -eq 141 ] || return 1 ;;
+			*) return 1 ;;
+		esac
+	fi
+	return 0
 }
 
 get_magic_word() {
@@ -307,12 +322,17 @@ indicate_upgrade() {
 # $(1): path to image
 # $(2): (optional) pipe command to extract firmware, e.g. dd bs=n skip=m
 default_do_upgrade() {
+	local _grc_f="/tmp/.def_upg_grc.$$" _mrc=1 _grc=1
+	rm -f "$_grc_f"
 	sync
 	echo 3 > /proc/sys/vm/drop_caches
 	if [ -n "$UPGRADE_BACKUP" ]; then
-		get_image "$1" "$2" | mtd $MTD_ARGS $MTD_CONFIG_ARGS -j "$UPGRADE_BACKUP" write - "${PART_NAME:-image}"
+		{ get_image "$1" "$2"; echo $? > "$_grc_f"; } | mtd $MTD_ARGS $MTD_CONFIG_ARGS -j "$UPGRADE_BACKUP" write - "${PART_NAME:-image}"
 	else
-		get_image "$1" "$2" | mtd $MTD_ARGS write - "${PART_NAME:-image}"
+		{ get_image "$1" "$2"; echo $? > "$_grc_f"; } | mtd $MTD_ARGS write - "${PART_NAME:-image}"
 	fi
-	[ $? -ne 0 ] && exit 1
+	_mrc=$?
+	_grc=$(cat "$_grc_f" 2>/dev/null)
+	rm -f "$_grc_f"
+	{ [ "$_mrc" -eq 0 ] && [ "${_grc:-0}" -eq 0 ]; } || return 1
 }

@@ -900,9 +900,31 @@ if os.path.isfile(cfg_path):
             if kb is not None and kb < min_kb:
                 too_small.add(dev)
 
+    dev_sizes = {}
+    for dev in blocks:
+        merged = resolve_block(dev)
+        msz = re.findall(r"^\s*IMAGE_SIZE\s*:=\s*([^\n]+)", merged, re.M)
+        if msz:
+            kb = parse_kb(msz[-1])
+            if kb is not None:
+                dev_sizes[dev] = kb
+
+    # Ensure FIP dependency builds whenever glinet_gl-be10000-ubootmod is enabled so factory.ubi has its u-boot.fip input
+    if re.search(r"^(?:CONFIG_TARGET_DEVICE_[^=]+_DEVICE_glinet_gl-be10000-ubootmod=y|CONFIG_TARGET_PROFILE=\"DEVICE_glinet_gl-be10000-ubootmod\")$", cfg_txt, re.M):
+        if not re.search(r"^CONFIG_PACKAGE_u-boot-mt7987_glinet_gl-be10000=y$", cfg_txt, re.M):
+            cfg_txt = cfg_txt.rstrip("\n") + "\nCONFIG_PACKAGE_u-boot-mt7987_glinet_gl-be10000=y\n"
+            with open(cfg_path, "w", encoding="utf-8", newline="\n") as f:
+                f.write(cfg_txt)
+
     dropped = []
     if too_small:
         has_multi = bool(re.search(r"^CONFIG_TARGET_MULTI_PROFILE=y$", cfg_txt, re.M))
+        m_single = re.search(r'^CONFIG_TARGET_PROFILE="DEVICE_([^"]+)"$', cfg_txt, re.M)
+        if not has_multi and m_single and m_single.group(1) in too_small:
+            sdev = m_single.group(1)
+            raise SystemExit(
+                f"[FLASH GUARD] Single-profile device '{sdev}' (IMAGE_SIZE={dev_sizes.get(sdev, '?')} KiB) is below tier '{tier}' minimum {min_kb} KiB!"
+            )
         out_lines = []
         for ln in cfg_txt.splitlines():
             m = re.match(r"^(CONFIG_TARGET_DEVICE_[^=]+_DEVICE_([^=]+))=y$", ln)
