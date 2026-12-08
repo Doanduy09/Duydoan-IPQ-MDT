@@ -69,19 +69,41 @@ def read_squashfs_installed_packages(sysupg_tar_path: str) -> tuple[set[str], se
     if not shutil.which("unsquashfs"):
         raise RuntimeError("[ROM GATE] unsquashfs is unavailable; refusing unverified SquashFS package inventory")
     with tempfile.TemporaryDirectory() as tmpd:
-        with tarfile.open(sysupg_tar_path, "r:*") as tf:
-            root_member = next(
-                (m for m in tf.getmembers() if m.isfile() and os.path.basename(m.name) == "root"),
-                None,
-            )
-            if root_member is None:
-                raise RuntimeError(f"[ROM GATE] {os.path.basename(sysupg_tar_path)}: sysupgrade tar missing squashfs root member")
-            root_img = os.path.join(tmpd, "root.squashfs")
-            src = tf.extractfile(root_member)
-            if src is None:
-                raise RuntimeError(f"[ROM GATE] {os.path.basename(sysupg_tar_path)}: unreadable squashfs root member")
-            with src, open(root_img, "wb") as dst:
-                shutil.copyfileobj(src, dst)
+        root_img = os.path.join(tmpd, "root.squashfs")
+        with open(sysupg_tar_path, "rb") as mf:
+            magic4 = mf.read(4)
+        if tarfile.is_tarfile(sysupg_tar_path):
+            with tarfile.open(sysupg_tar_path, "r:*") as tf:
+                root_member = next(
+                    (m for m in tf.getmembers() if m.isfile() and os.path.basename(m.name) == "root"),
+                    None,
+                )
+                if root_member is None:
+                    raise RuntimeError(f"[ROM GATE] {os.path.basename(sysupg_tar_path)}: sysupgrade tar missing squashfs root member")
+                src = tf.extractfile(root_member)
+                if src is None:
+                    raise RuntimeError(f"[ROM GATE] {os.path.basename(sysupg_tar_path)}: unreadable squashfs root member")
+                with src, open(root_img, "wb") as dst:
+                    shutil.copyfileobj(src, dst)
+        else:
+            import sys as _sys
+            _sdir = os.path.dirname(os.path.abspath(__file__))
+            if _sdir not in _sys.path:
+                _sys.path.insert(0, _sdir)
+            import hermes_rom_lab_verifier as _hrl
+            extracted = False
+            if magic4 == b"hsqs":
+                shutil.copyfile(sysupg_tar_path, root_img)
+                extracted = True
+            elif magic4 == b"\xd0\x0d\xfe\xed":
+                extracted = _hrl.extract_fit_squashfs(sysupg_tar_path, root_img)
+            elif magic4 == b"UBI#":
+                _kdummy = os.path.join(tmpd, "kernel.bin")
+                _, extracted = _hrl.extract_ubi_volumes(sysupg_tar_path, _kdummy, root_img)
+            elif magic4 == b"\x27\x05\x19\x56":
+                extracted = _hrl.extract_legacy_uimage_squashfs(sysupg_tar_path, root_img)
+            if not extracted or not os.path.isfile(root_img):
+                raise RuntimeError(f"[ROM GATE] {os.path.basename(sysupg_tar_path)}: could not extract SquashFS rootfs (magic={magic4.hex()})")
 
         sq_out = subprocess.check_output(["unsquashfs", "-ls", root_img], text=True, stderr=subprocess.DEVNULL)
         sq_files = set()
@@ -566,6 +588,7 @@ def ensure_draft_release(repo: str, tag: str, title: str, notes_file: str, sourc
     notes_args = ["--notes-file", notes_file] if os.path.isfile(notes_file) else ["--notes", title]
     create_args = ["release", "create", tag, "--repo", repo, "--draft", "--target", source_sha, "--title", title, *notes_args]
     max_attempts = len(BACKOFF_SCHEDULE) + 1
+    resumed_id = 0
     for attempt in range(1, max_attempts + 1):
         verify_fallback_producer_fresh(repo)
         try:
@@ -577,12 +600,26 @@ def ensure_draft_release(repo: str, tag: str, title: str, notes_file: str, sourc
             if cres.returncode == 0:
                 break
             cerr = (cres.stderr or cres.stdout or "").strip()
+        reread = run_gh(view_args, timeout=60)
+        if reread.returncode == 0:
+            rmeta = json.loads(reread.stdout)
+            rid = int(rmeta.get("databaseId") or 0)
+            rcommit = (rmeta.get("targetCommitish") or "").strip().lower()
+            ris_draft = bool(rmeta.get("isDraft"))
+            rtag = run_gh(["api", f"repos/{repo}/git/ref/tags/{tag}"], timeout=60)
+            rtag_ok = rtag.returncode == 0 and json.loads(rtag.stdout)["object"].get("sha", "").lower() == source_sha
+            if rid > 0 and rcommit == source_sha and ris_draft and (rtag_ok or "HTTP 404" in rtag.stderr):
+                resumed_id = rid
+                break
+            raise RuntimeError(f"Release {tag} appeared during create with unexpected state (id={rid}, draft={ris_draft}, sha={rcommit})")
         if attempt < max_attempts and (cres is None or is_retryable(cerr)):
             wait_s = BACKOFF_SCHEDULE[attempt - 1]
             print(f"[WARN] create draft release {tag} failed (attempt {attempt}/{max_attempts}): {cerr[:240]} -> sleeping {wait_s}s...", flush=True)
             time.sleep(wait_s)
             continue
         raise RuntimeError(f"create draft release {tag} failed after {attempt} attempt(s): {cerr}")
+    if resumed_id > 0:
+        return resumed_id, False
     created = run_gh(view_args, timeout=60)
     if created.returncode != 0:
         raise RuntimeError(f"Created draft release {tag} could not be verified: {created.stderr.strip()}")

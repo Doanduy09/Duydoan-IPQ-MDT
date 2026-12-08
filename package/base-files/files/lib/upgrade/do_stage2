@@ -5,14 +5,30 @@
 include /lib/upgrade
 
 v "Performing system upgrade..."
+_upg_rc=0
 if type 'platform_do_upgrade' >/dev/null 2>/dev/null; then
-	platform_do_upgrade "$IMAGE"
+	platform_do_upgrade "$IMAGE" || _upg_rc=$?
 else
-	default_do_upgrade "$IMAGE"
+	default_do_upgrade "$IMAGE" || _upg_rc=$?
+fi
+if [ "$_upg_rc" -ne 0 ]; then
+	v "System upgrade failed (rc=$_upg_rc); aborting before config copy and reboot!"
+	if type 'platform_upgrade_failed' >/dev/null 2>/dev/null; then
+		platform_upgrade_failed "$_upg_rc" || true
+	fi
+	exit "$_upg_rc"
 fi
 
 if [ -n "$UPGRADE_BACKUP" ] && type 'platform_copy_config' >/dev/null 2>/dev/null; then
-	platform_copy_config
+	_cfg_rc=0
+	platform_copy_config || _cfg_rc=$?
+	if [ "$_cfg_rc" -ne 0 ]; then
+		v "Backup config copy failed (rc=$_cfg_rc); aborting completion!"
+		if type 'platform_upgrade_failed' >/dev/null 2>/dev/null; then
+			platform_upgrade_failed "$_cfg_rc" || true
+		fi
+		exit "$_cfg_rc"
+	fi
 fi
 
 v "Upgrade completed"
