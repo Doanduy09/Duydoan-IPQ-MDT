@@ -186,9 +186,9 @@ CONFIG_PACKAGE_wget-ssl=y
 CONFIG_PACKAGE_jq=y
 CONFIG_PACKAGE_xxd=y
 CONFIG_PACKAGE_socat=y
-CONFIG_PACKAGE_etherwake=y
-CONFIG_PACKAGE_luci-app-wol=y
-CONFIG_PACKAGE_luci-i18n-wol-vi=y
+# CONFIG_PACKAGE_etherwake is not set
+# CONFIG_PACKAGE_luci-app-wol is not set
+# CONFIG_PACKAGE_luci-i18n-wol-vi is not set
 CONFIG_PACKAGE_zoneinfo-core=y
 CONFIG_PACKAGE_zoneinfo-asia=y
 # CONFIG_PACKAGE_autocore is not set
@@ -307,9 +307,9 @@ CONFIG_PACKAGE_wget-ssl=y
 CONFIG_PACKAGE_jq=y
 CONFIG_PACKAGE_xxd=y
 CONFIG_PACKAGE_socat=y
-CONFIG_PACKAGE_etherwake=y
-CONFIG_PACKAGE_luci-app-wol=y
-CONFIG_PACKAGE_luci-i18n-wol-vi=y
+# CONFIG_PACKAGE_etherwake is not set
+# CONFIG_PACKAGE_luci-app-wol is not set
+# CONFIG_PACKAGE_luci-i18n-wol-vi is not set
 CONFIG_PACKAGE_zoneinfo-core=y
 CONFIG_PACKAGE_zoneinfo-asia=y
 CONFIG_PACKAGE_autocore=y
@@ -556,9 +556,9 @@ CONFIG_PACKAGE_wget-ssl=y
 CONFIG_PACKAGE_jq=y
 CONFIG_PACKAGE_xxd=y
 CONFIG_PACKAGE_socat=y
-CONFIG_PACKAGE_etherwake=y
-CONFIG_PACKAGE_luci-app-wol=y
-CONFIG_PACKAGE_luci-i18n-wol-vi=y
+# CONFIG_PACKAGE_etherwake is not set
+# CONFIG_PACKAGE_luci-app-wol is not set
+# CONFIG_PACKAGE_luci-i18n-wol-vi is not set
 CONFIG_PACKAGE_adb=y
 CONFIG_PACKAGE_adb-enablemodem=y
 CONFIG_PACKAGE_zoneinfo-core=y
