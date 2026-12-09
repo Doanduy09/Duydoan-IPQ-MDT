@@ -408,6 +408,45 @@ def purge_old_published_for_tag(repo: str, new_tag: str, keep_releases: int = 1)
         print(f">> [POST-PUBLISH] No older releases to delete for '{group_prefix}'.", flush=True)
 
 
+def purge_prebuild_releases_for_matrix(repo: str, matrix_json: str, active_ids: set[int]) -> None:
+    if not matrix_json:
+        return
+    try:
+        m = json.loads(matrix_json)
+        prefixes = {
+            f"{str(it['tag_prefix']).rstrip('-')}-"
+            for it in (m.get("include") or [])
+            if isinstance(it, dict) and it.get("tag_prefix")
+        }
+    except Exception as exc:
+        print(f"[WARN] Could not parse MATRIX_JSON for pre-build release prune: {exc}", flush=True)
+        return
+    if not prefixes:
+        return
+    try:
+        releases = gh_json(["release", "list", "--repo", repo, "--limit", "200", "--json", "tagName,isDraft"])
+    except Exception as exc:
+        print(f"[WARN] release list for pre-build prune failed: {exc}", flush=True)
+        return
+    deleted = 0
+    for r in releases:
+        tag = str(r.get("tagName") or "")
+        gm = GENERATED_TAG_RE.fullmatch(tag)
+        if not gm or gm.group(1) not in prefixes:
+            continue
+        rm = RUN_ATTEMPT_IN_TAG_RE.search(tag)
+        if rm and int(rm.group(1)) in active_ids:
+            continue
+        res = subprocess.run(
+            ["gh", "release", "delete", tag, "--repo", repo, "--yes", "--cleanup-tag"],
+            capture_output=True, text=True,
+        )
+        if res.returncode == 0:
+            print(f">> [PRE-CLEAN] Deleted prior release & tag before rebuild: {tag}", flush=True)
+            deleted += 1
+    print(f">> [PRE-CLEAN] Purged {deleted} prior release(s) matching rebuild matrix prefixes.", flush=True)
+
+
 def main() -> int:
     parser = argparse.ArgumentParser()
     group = parser.add_mutually_exclusive_group(required=True)
@@ -424,6 +463,7 @@ def main() -> int:
     if args.pre_build:
         cur_run_id = int(os.environ.get("CUR_RUN_ID") or os.environ.get("GITHUB_RUN_ID") or "0")
         wf_name = (os.environ.get("WF_NAME") or os.environ.get("GITHUB_WORKFLOW") or "").strip()
+        matrix_json = (os.environ.get("MATRIX_JSON") or "").strip()
         active_ids, active_ok, fallback_pub_active = get_active_run_ids(repo, cur_run_id)
         run_cache: dict[int, bool] = {}
         if active_ok:
@@ -432,12 +472,12 @@ def main() -> int:
                 repo, active_ids, run_cache, fallback_pub_active=fallback_pub_active, superseded_run_ids=superseded_ids
             )
             if art_ok:
-                # Draft deletion is coordinated exclusively by Auto-Clean.yml under the shared duydoan-release-mutation lock
-                purge_old_workflow_runs(repo, wf_name, cur_run_id, keep_success=1, protected_run_ids=protected_runs)
+                purge_old_workflow_runs(repo, wf_name, cur_run_id, keep_success=0, protected_run_ids=protected_runs)
             else:
                 print(">> [PRE-CLEAN] Skipping run purge (fail-closed: artifact lookup failed).", flush=True)
+            purge_prebuild_releases_for_matrix(repo, matrix_json, active_ids)
         else:
-            print(">> [PRE-CLEAN] Skipping run/artifact/draft purge (fail-closed: active run lookup failed).", flush=True)
+            print(">> [PRE-CLEAN] Skipping run/artifact/release purge (fail-closed: active run lookup failed).", flush=True)
         purge_superseded_caches(repo)
         return 0
 
