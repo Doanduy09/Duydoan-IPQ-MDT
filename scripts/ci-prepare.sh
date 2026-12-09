@@ -1,4 +1,4 @@
-#!/usr/bin/env bash
+﻿#!/usr/bin/env bash
 # [VERIFIED-GOLDEN: ci-prepare-v4-passwall2-lean-vi-and-mt3053-guard | 2026-11-27 | DO NOT MODIFY UNLESS TARGETED]
 # Unified Pre-Build Preparation, 5G Package Embedding & NAND Partition Gate (Duydoan-IPQ-MTK)
 set -euo pipefail
@@ -7,8 +7,8 @@ echo "=========================================================="
 echo ">> [1/4] Embedding DoanDuy Modem Suite & atinout..."
 echo "=========================================================="
 # 1. Embed DoanDuy Modem, Auto-Mesh & SmartHome Suite directly into package/
-DEFAULT_MODEM_SHA="0952407f006e6cc4ee8d4a6b39b27fbdc2d3e587"
-DEFAULT_MODEM_VERSION="2.9.0-r108"
+DEFAULT_MODEM_SHA="f7c7a108794cb5213f8ee1bb5ad38d63168988ee"
+DEFAULT_MODEM_VERSION="2.9.0-r109"
 modem_sha="${DOANDUY_MODEM_REVISION:-$DEFAULT_MODEM_SHA}"
 if [[ ! "$modem_sha" =~ ^[0-9a-f]{40}$ ]]; then
     echo "::error::DoanDuy modem revision must be a full lowercase Git SHA" >&2
