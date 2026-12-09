@@ -31,7 +31,7 @@ Signed-off-by: ViKing <viking.yfy@qq.com>
 +			if (skb->dev)
 +				sdata = ieee80211_sdata_from_skb(local, skb);
 +			if (!sdata ||
-+			    ieee80211_lookup_ra_sta(sdata, skb, &sta) ||
++			    ieee80211_lookup_ra_sta(sdata, skb, &sta, false) ||
 +			    IS_ERR(sta))
 +				sta = NULL;
 +		} else {
