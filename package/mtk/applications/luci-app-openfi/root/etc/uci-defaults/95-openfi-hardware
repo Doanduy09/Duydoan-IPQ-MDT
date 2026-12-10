@@ -1,0 +1,13 @@
+#!/bin/sh
+case "$(cat /tmp/sysinfo/board_name 2>/dev/null)" in
+    openfi,6c|openfi,6c1) ;;
+    *) exit 0;;
+esac
+# Retire the old LAN/WAN switch action without changing network defaults.
+case "$(uci -q get openfi.switch.func)" in
+    0|2|3) ;; *) uci set openfi.switch.func='0';;
+esac
+uci -q delete openfi.switch.lan
+uci commit openfi
+/etc/init.d/openfi enable
+exit 0

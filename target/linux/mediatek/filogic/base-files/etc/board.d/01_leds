@@ -250,8 +250,10 @@ openembed,som7981)
 	ucidef_set_led_netdev "lanact" "LANACT" "amber:lan" "eth1" "rx tx"
 	ucidef_set_led_netdev "lanlink" "LANLINK" "green:lan" "eth1" "link"
 	;;
-openfi,6c)
-	ucidef_set_led_netdev "lan" "LAN" "green:lan" "eth0" "link tx rx"
+openfi,6c|\
+openfi,6c1)
+	ucidef_set_led_netdev "internet" "INTERNET" "internet" "eth0" "link tx rx"
+	ucidef_set_led_netdev "wifi" "WIFI" "wifi" "rax0" "link tx rx"
 	;;
 openwrt,one)
 	ucidef_set_led_netdev "wanact" "WANACT" "mdio-bus:0f:green:wan" "eth0" "rx tx"

@@ -190,7 +190,7 @@ jobs:
     env:
       EXPECTED_BUILD_TARGET: ${{ matrix.target_dir }}
       EXPECTED_BUILD_STACK: ${{ matrix.id == 'mediatek-filogic' && 'filogic' || (matrix.id == 'x86-64' && 'x86' || 'lean') }}
-      REQUIRED_DEVICE_PROFILE: ${{ matrix.id == 'mediatek-filogic' && 'asus_tuf-ax6000,viettel_32x6,viettel_nr3053,sdmc_mt3053' || (matrix.id == 'ramips-mt7621' && 'xiaomi_mi-router-3g,xiaomi_mi-router-3-pro' || (matrix.id == 'ipq40xx-generic' && 'p2w_r619ac-128m' || '')) }}
+      REQUIRED_DEVICE_PROFILE: ${{ matrix.id == 'mediatek-filogic' && 'asus_tuf-ax6000,viettel_32x6,viettel_nr3053,sdmc_mt3053,openfi_6c' || (matrix.id == 'ramips-mt7621' && 'xiaomi_mi-router-3g,xiaomi_mi-router-3-pro' || (matrix.id == 'ipq40xx-generic' && 'p2w_r619ac-128m' || '')) }}
 
     steps:
       - name: Checkout Branch (master-passwall)
@@ -486,7 +486,7 @@ jobs:
               fi
               ;;
             mediatek-filogic)
-              for p in viettel_32x6 viettel_nr3053 sdmc_mt3053 wirelesstag_zx7981pd-stock; do
+              for p in viettel_32x6 viettel_nr3053 sdmc_mt3053 wirelesstag_zx7981pd-stock openfi_6c; do
                 grep -Fxq "$p" /tmp/final_profiles.txt || { echo "::error::mediatek-filogic missing $p" >&2; exit 1; }
               done
               ;;
