@@ -13,6 +13,7 @@
 	compatible = "openfi,6c", "mediatek,mt7981b";
 
 	aliases {
+		label-mac-device = &gmac1;
 		led-boot = &led_sys_green;
 		led-failsafe = &led_sys_green;
 		led-running = &led_sys_green;
