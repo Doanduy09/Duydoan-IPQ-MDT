@@ -42,28 +42,24 @@ define Device/rk3576
   SOC := rk3576
   KERNEL_LOADADDR := 0x43000000
   BOOT_FLOW := pine64-img
-  DEVICE_PACKAGES := kmod-phy-rockchip-usbdp
 endef
 
 define Device/rk3582
   SOC := rk3582
   KERNEL_LOADADDR := 0x03000000
   BOOT_FLOW := pine64-img
-  DEVICE_PACKAGES := kmod-phy-rockchip-usbdp
 endef
 
 define Device/rk3588
   SOC := rk3588
   KERNEL_LOADADDR := 0x03000000
   BOOT_FLOW := pine64-img
-  DEVICE_PACKAGES := kmod-phy-rockchip-usbdp
 endef
 
 define Device/rk3588s
   SOC := rk3588s
   KERNEL_LOADADDR := 0x03000000
   BOOT_FLOW := pine64-img
-  DEVICE_PACKAGES := kmod-phy-rockchip-usbdp
 endef
 
 define Device/IfnameMigration
