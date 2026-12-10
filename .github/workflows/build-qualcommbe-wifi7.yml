@@ -1045,17 +1045,18 @@ jobs:
           set_out("delivered", "true" if delivered else "false")
           PYEOF
 
-      - name: Fallback Direct Telegram (Only if VM Webhook Unreachable)
-        if: steps.vm_signal.outputs.delivered != 'true'
+      - name: Send Direct Telegram Build Report
+        if: always()
         env:
           BUILD_RESULT: ${{ (needs.build.result == 'success' && (needs.release-fallback.result == 'success' || needs.release-fallback.result == 'skipped')) && 'success' || needs.build.result == 'cancelled' && 'cancelled' || 'failure' }}
           REPO: ${{ github.repository }}
           RUN_ID: ${{ github.run_id }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TG_BOT_TOKEN: ${{ secrets.TG_BOT_TOKEN }}
           TG_CHAT_ID: ${{ secrets.TG_CHAT_ID }}
         run: |
           python3 - << 'PYEOF'
-          import os, json, urllib.request
+          import html, os, json, urllib.request
           tg_token = os.environ.get("TG_BOT_TOKEN", "").strip()
           tg_chat_id = os.environ.get("TG_CHAT_ID", "").strip()
           if not tg_token or not tg_chat_id:
@@ -1063,15 +1064,38 @@ jobs:
           res = os.environ.get("BUILD_RESULT", "unknown")
           rid = os.environ.get("RUN_ID", "")
           repo = os.environ.get("REPO", "")
-          emoji = "✅" if res == "success" else "⚠️"
-          msg = (
-              f"{emoji} <b>[qualcommbe-wifi7] KERNEL 6.18 WI-FI 7 BUILD ({res.upper()})</b>\n"
-              f"📌 <b>Run ID</b>: <a href='https://github.com/{repo}/actions/runs/{rid}'>{rid}</a>"
-          )
+          gh_tok = os.environ.get("GITHUB_TOKEN", "").strip()
+          label = "Nhánh qualcommbe-wifi7 (Kernel 6.18 • IPQ95xx/IPQ53xx Wi-Fi 7)"
+          emoji = "✅" if res == "success" else ("⛔" if res == "cancelled" else "❌")
+          status_vn = "HOÀN TẤT THÀNH CÔNG" if res == "success" else ("ĐÃ HỦY" if res == "cancelled" else "CÓ LỖI")
+          lines = [
+              f"{emoji} <b>ĐÃ BUILD XONG {html.escape(label)} — {status_vn}</b>",
+              f"📌 Run ID: <a href='https://github.com/{repo}/actions/runs/{rid}'>{rid}</a>",
+          ]
+          try:
+              req_j = urllib.request.Request(
+                  f"https://api.github.com/repos/{repo}/actions/runs/{rid}/jobs?per_page=50",
+                  headers={"Authorization": f"Bearer {gh_tok}", "Accept": "application/vnd.github+json"} if gh_tok else {"Accept": "application/vnd.github+json"},
+              )
+              with urllib.request.urlopen(req_j, timeout=10) as r:
+                  jobs = json.loads(r.read().decode("utf-8")).get("jobs", [])
+              icon = {"success": "✅", "failure": "❌", "cancelled": "⛔", "skipped": "⏭️"}
+              details = []
+              for j in jobs:
+                  jn = j.get("name", "")
+                  if jn.startswith("Build ") or jn.startswith("Publish "):
+                      jc = j.get("conclusion") or j.get("status") or "unknown"
+                      details.append(f"  {icon.get(jc, '•')} {html.escape(jn)}: <code>{html.escape(jc)}</code>")
+              if details:
+                  lines.append("📦 <b>Chi tiết Target:</b>\n" + "\n".join(details))
+          except Exception:
+              pass
+          lines.append(f"🏷 Releases: https://github.com/{repo}/releases")
+          msg = "\n".join(lines)
           try:
               req = urllib.request.Request(
                   f"https://api.telegram.org/bot{tg_token}/sendMessage",
-                  data=json.dumps({"chat_id": tg_chat_id, "text": msg, "parse_mode": "HTML"}).encode("utf-8"),
+                  data=json.dumps({"chat_id": tg_chat_id, "text": msg, "parse_mode": "HTML", "disable_web_page_preview": True}).encode("utf-8"),
                   headers={"Content-Type": "application/json"},
               )
               urllib.request.urlopen(req, timeout=10)
