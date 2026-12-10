@@ -22,4 +22,10 @@ reload_service() {
 	else
 		/usr/libexec/network/packet-steering.uc $opts "$packet_steering"
 	fi
+	if [ -x /etc/hotplug.d/iface/98-doanduy-wwan-rps ]; then
+		local _wifc
+		for _wifc in $(uci -q show network 2>/dev/null | sed -n "s/^network\.\([^.=]*\)\.proto='duydoan5g'$/\1/p"); do
+			ifstatus "$_wifc" 2>/dev/null | grep -q '"up": true' && ACTION=ifup INTERFACE="$_wifc" sh /etc/hotplug.d/iface/98-doanduy-wwan-rps >/dev/null 2>&1 || true
+		done
+	fi
 }
