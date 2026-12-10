@@ -194,7 +194,7 @@ jobs:
     env:
       EXPECTED_BUILD_TARGET: ${{ matrix.target_dir }}
       EXPECTED_BUILD_STACK: wed
-      REQUIRED_DEVICE_PROFILE: ${{ matrix.id == 'mediatek-filogic-mt7986' && 'asus_tuf-ax6000' || (matrix.id == 'mediatek-filogic-mt7981' && 'viettel_32x6,viettel_nr3053,sdmc_mt3053' || '') }}
+      REQUIRED_DEVICE_PROFILE: ${{ matrix.id == 'mediatek-filogic-mt7986' && 'asus_tuf-ax6000' || (matrix.id == 'mediatek-filogic-mt7981' && 'viettel_32x6,viettel_nr3053,sdmc_mt3053,openfi_6c' || '') }}
 
     steps:
       - name: Checkout Branch (filogic-wed-25.12)
@@ -430,7 +430,7 @@ jobs:
           echo ">> [PROFILE GATE] Enforcing $(wc -l < /tmp/final_profiles.txt) profile(s): $REQ_CSV"
           case "${{ matrix.id }}" in
             mediatek-filogic-mt7981)
-              for p in viettel_32x6 viettel_nr3053 sdmc_mt3053 wirelesstag_zx7981pd-stock; do
+              for p in viettel_32x6 viettel_nr3053 sdmc_mt3053 wirelesstag_zx7981pd-stock openfi_6c; do
                 grep -Fxq "$p" /tmp/final_profiles.txt || { echo "::error::mt7981 WED missing $p" >&2; exit 1; }
               done
               ;;

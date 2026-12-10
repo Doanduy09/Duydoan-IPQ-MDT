@@ -95,6 +95,7 @@ jobs:
             "target/linux/mediatek/dts/mt7981b-viettel-nr3053.dts"
             "target/linux/mediatek/dts/mt7981b-viettel-32x6.dts"
             "target/linux/mediatek/dts/mt7981b-sdmc-mt3053.dts"
+            "target/linux/mediatek/dts/mt7981b-openfi-6c.dts"
             "target/linux/ramips/dts/mt7621_viettel_vap-120wd.dts"
             ".github/assets"
             ".github/workflows"
