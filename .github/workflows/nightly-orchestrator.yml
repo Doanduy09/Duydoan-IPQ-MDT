@@ -1,0 +1,308 @@
+# SPDX-License-Identifier: MIT
+# [VERIFIED-GOLDEN: github-native-nightly-orchestrator-v1 | 2026-12-11 | DO NOT MODIFY UNLESS TARGETED]
+name: "[Hệ Thống] Lịch Build Tự Động Hằng Đêm (GitHub Native)"
+run-name: "[Hệ Thống] Nightly Orchestrator (${{ inputs.dry_run && 'DRY-RUN' || 'MAX 18/20 SLOTS' }})"
+
+on:
+  schedule:
+    # 00:11 ICT hàng ngày (17:11 UTC) — tránh tắc nghẽn phút :00/:05 toàn cầu, chạy hoàn toàn trên GitHub
+    - cron: '11 17 * * *'
+  workflow_dispatch:
+    inputs:
+      run_sync:
+        description: 'Chạy thử ghép upstream (Trial-Before-Push) trước khi build'
+        required: false
+        default: true
+        type: boolean
+      dry_run:
+        description: 'Chỉ kiểm tra slot & quyền điều phối (không kích hoạt build thật)'
+        required: false
+        default: false
+        type: boolean
+
+concurrency:
+  group: duydoan-nightly-orchestrator
+  cancel-in-progress: false
+
+permissions:
+  actions: write
+  contents: write
+
+jobs:
+  orchestrate:
+    name: "Nightly Slot-Packed Controller (18/20)"
+    runs-on: ubuntu-latest
+    timeout-minutes: 330
+    steps:
+      - name: Run GitHub-Native Trial-Gate & 18/20 Slot-Packed Orchestrator
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TG_BOT_TOKEN: ${{ secrets.TG_BOT_TOKEN }}
+          TG_CHAT_ID: ${{ secrets.TG_CHAT_ID }}
+          REPO: ${{ github.repository }}
+          SELF_RUN_ID: ${{ github.run_id }}
+          RUN_SYNC: ${{ github.event_name != 'workflow_dispatch' || inputs.run_sync != false }}
+          DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run == true }}
+        run: |
+          python3 - << 'PYORCH'
+          import json
+          import os
+          import subprocess
+          import sys
+          import time
+          import urllib.request
+
+          REPO = os.environ["REPO"]
+          SELF_RUN_ID = int(os.environ.get("SELF_RUN_ID", "0") or 0)
+          RUN_SYNC = os.environ.get("RUN_SYNC", "true").lower() == "true"
+          DRY_RUN = os.environ.get("DRY_RUN", "false").lower() == "true"
+          TG_TOKEN = os.environ.get("TG_BOT_TOKEN", "")
+          TG_CHAT = os.environ.get("TG_CHAT_ID", "")
+          STEP_SUMMARY = os.environ.get("GITHUB_STEP_SUMMARY", "")
+          MAX_CHILD_JOBS = 18  # +1 slot for this controller = 19/20 peak (under 20 cap)
+
+          QUEUE = [
+              ("build-qualcommbe-wifi7.yml", 4, ["-f", "target=all", "-f", "passwall=both", "-f", "release=true"]),
+              ("build-master-passwall.yml", 4, ["-f", "target=all", "-f", "release=true"]),
+              ("build-filogic-wed-25.12.yml", 4, ["-f", "target=all", "-f", "passwall=both", "-f", "release=true"]),
+              ("build-rockchip.yml", 2, ["-f", "passwall=both", "-f", "release=true"]),
+              ("build-master.yml", 4, ["-f", "target=all", "-f", "release=true"]),
+              ("build-qualcomm-nss-25.12.yml", 4, ["-f", "target=all", "-f", "passwall=both", "-f", "release=true"]),
+          ]
+
+          def log(msg):
+              print(f"[{time.strftime('%H:%M:%S')}] {msg}", flush=True)
+
+          def summary(md):
+              if STEP_SUMMARY:
+                  with open(STEP_SUMMARY, "a", encoding="utf-8") as f:
+                      f.write(md + "\n")
+
+          def send_tg(text):
+              if not TG_TOKEN or not TG_CHAT:
+                  return
+              try:
+                  req = urllib.request.Request(
+                      f"https://api.telegram.org/bot{TG_TOKEN}/sendMessage",
+                      data=json.dumps({
+                          "chat_id": TG_CHAT,
+                          "text": text,
+                          "parse_mode": "HTML",
+                          "disable_web_page_preview": True,
+                      }).encode("utf-8"),
+                      headers={"Content-Type": "application/json"},
+                  )
+                  urllib.request.urlopen(req, timeout=12)
+              except Exception as exc:
+                  log(f"[WARN] Telegram notify failed: {exc}")
+
+          def gh_cmd(args, retries=3):
+              for attempt in range(retries):
+                  p = subprocess.run(["gh", *args], capture_output=True, text=True)
+                  if p.returncode == 0:
+                      return p.stdout
+                  log(f"[WARN] gh retry {attempt + 1}/{retries} ({' '.join(args[:4])}): {p.stderr.strip()}")
+                  time.sleep(3)
+              return None
+
+          def gh_api_json(endpoint):
+              raw = gh_cmd(["api", endpoint])
+              return json.loads(raw) if raw else None
+
+          def gh_paginated_jobs(run_id):
+              raw = gh_cmd(["api", "--paginate", f"repos/{REPO}/actions/runs/{run_id}/jobs?per_page=100"])
+              if raw is None:
+                  return None
+              dec, idx, s, jobs = json.JSONDecoder(), 0, raw.strip(), []
+              while idx < len(s):
+                  while idx < len(s) and s[idx].isspace():
+                      idx += 1
+                  if idx >= len(s):
+                      break
+                  page, idx = dec.raw_decode(s, idx)
+                  if isinstance(page, dict):
+                      jobs.extend(page.get("jobs", []))
+              return jobs
+
+          def dispatch_and_capture(wf, extra_args):
+              before_raw = gh_cmd(["run", "list", "-R", REPO, "--workflow", wf, "--limit", "1", "--json", "databaseId"])
+              before_id = None
+              if before_raw:
+                  arr = json.loads(before_raw)
+                  if arr:
+                      before_id = int(arr[0]["databaseId"])
+
+              if gh_cmd(["workflow", "run", wf, "--repo", REPO, "--ref", "master", *extra_args]) is None:
+                  raise RuntimeError(f"Failed to dispatch {wf}")
+
+              for _ in range(24):
+                  time.sleep(5)
+                  cur_raw = gh_cmd(["run", "list", "-R", REPO, "--workflow", wf, "--limit", "1", "--json", "databaseId"])
+                  if cur_raw:
+                      arr = json.loads(cur_raw)
+                      if arr and int(arr[0]["databaseId"]) != before_id:
+                          return int(arr[0]["databaseId"])
+              raise RuntimeError(f"Timed out capturing run_id after dispatching {wf}")
+
+          def count_effective_child_jobs(tracked):
+              runs_data = gh_api_json(f"repos/{REPO}/actions/runs?per_page=50")
+              if runs_data is None:
+                  return 0, 99, 1
+
+              extra_rids = set()
+              for r in runs_data.get("workflow_runs", []):
+                  rid = int(r["id"])
+                  if rid != SELF_RUN_ID and rid not in tracked and r.get("status") != "completed":
+                      extra_rids.add(rid)
+
+              active_runs = 0
+              effective_jobs = 0
+              api_errs = 0
+
+              for rid, exp_cost in list(tracked.items()) + [(r, 1) for r in sorted(extra_rids)]:
+                  if rid == SELF_RUN_ID:
+                      continue
+                  info = gh_api_json(f"repos/{REPO}/actions/runs/{rid}")
+                  if info is None:
+                      active_runs += 1
+                      effective_jobs += max(exp_cost, 1)
+                      api_errs += 1
+                      continue
+                  if info.get("status") == "completed":
+                      continue
+                  active_runs += 1
+                  jobs = gh_paginated_jobs(rid)
+                  if jobs is None:
+                      effective_jobs += max(exp_cost, 1)
+                      api_errs += 1
+                      continue
+                  unfinished = sum(1 for j in jobs if j.get("status") != "completed")
+                  if len(jobs) <= 1 and rid in tracked:
+                      effective_jobs += max(unfinished, exp_cost)
+                  else:
+                      effective_jobs += max(unfinished, 1)
+
+              return active_runs, effective_jobs, api_errs
+
+          if DRY_RUN:
+              ar, eff, errs = count_effective_child_jobs({})
+              wf_raw = gh_cmd(["workflow", "list", "-R", REPO, "-a", "--json", "name,state"])
+              wf_cnt = len(json.loads(wf_raw)) if wf_raw else 0
+              log(f"[DRY-RUN OK] workflows={wf_cnt} active_child_runs={ar} effective_child_jobs={eff}/{MAX_CHILD_JOBS} api_errs={errs}")
+              summary(f"### Dry-Run Verified\n- Workflows visible: `{wf_cnt}`\n- Active child runs: `{ar}`, effective child jobs: `{eff}/{MAX_CHILD_JOBS}`\n- API errors: `{errs}`")
+              sys.exit(0 if errs == 0 and wf_cnt >= 8 else 1)
+
+          sync_conc = "skipped"
+          if RUN_SYNC:
+              log(">>> [STEP 1/4] Dispatching sync-immortalwrt.yml (Trial-Before-Push, skip_auto_build=true)...")
+              sync_id = dispatch_and_capture("sync-immortalwrt.yml", ["-f", "skip_auto_build=true"])
+              log(f"[SYNC] Captured run_id={sync_id}; polling up to 45m...")
+              sync_conc = ""
+              for _ in range(180):
+                  info = gh_api_json(f"repos/{REPO}/actions/runs/{sync_id}")
+                  if info and info.get("status") == "completed":
+                      sync_conc = info.get("conclusion") or "unknown"
+                      break
+                  time.sleep(15)
+              if not sync_conc:
+                  gh_cmd(["run", "cancel", str(sync_id), "-R", REPO], retries=2)
+                  sync_conc = "timeout"
+
+              if sync_conc == "success":
+                  log("[SYNC PASS] Upstream trial verified & pushed (if changed); proceeding to build.")
+              else:
+                  jobs = gh_paginated_jobs(sync_id) or []
+                  detail = " | ".join(f"{j.get('name')}: {j.get('conclusion') or j.get('status')}" for j in jobs) or "unavailable"
+                  log(f"[SYNC WARN] Trial sync run {sync_id} ended '{sync_conc}' ({detail}). Keeping GitHub default branches intact and proceeding with builds!")
+                  send_tg(
+                      f"⚠️ <b>[Trial Update Thất Bại -> Dùng Mặc Định GitHub]</b>\n"
+                      f"Run sync <code>{sync_id}</code>: <code>{sync_conc}</code>.\n"
+                      f"🛡️ Không push code lỗi lên GitHub; giữ nguyên code mặc định ổn định và tiếp tục build tối đa <code>{MAX_CHILD_JOBS}/20</code> luồng.\n"
+                      f"🔎 Chi tiết: <code>{detail}</code>"
+                  )
+
+          log(f">>> [STEP 2/4] Starting Dynamic Slot-Packed Build (MAX_CHILD_JOBS={MAX_CHILD_JOBS} + 1 controller)...")
+          tracked = {}
+          pending = list(QUEUE)
+          start_ts = time.time()
+          max_build_sec = 4.5 * 3600
+
+          while True:
+              ar, eff, errs = count_effective_child_jobs(tracked)
+              dispatched = False
+              if errs == 0 and pending:
+                  next_pending = []
+                  for wf, cost, extra in pending:
+                      if eff + cost <= MAX_CHILD_JOBS:
+                          rid = dispatch_and_capture(wf, extra)
+                          tracked[rid] = cost
+                          eff += cost
+                          ar += 1
+                          dispatched = True
+                          log(f"[SLOT FILL] Dispatched {wf} (+{cost}, run={rid}) -> reserved={eff}/{MAX_CHILD_JOBS}")
+                      else:
+                          next_pending.append((wf, cost, extra))
+                  pending = next_pending
+
+              if dispatched:
+                  time.sleep(15)
+                  continue
+
+              log(f"[SLOTS] active_runs={ar} effective_jobs={eff}/{MAX_CHILD_JOBS} api_errs={errs} queued={len(pending)}")
+              if not pending and ar == 0 and errs == 0:
+                  break
+
+              if time.time() - start_ts > max_build_sec:
+                  msg = f"❌ <b>[Nightly Build Quá Giờ 4.5h]</b> Dừng chờ để chạy bước tổng kết/cleanup."
+                  log(msg)
+                  send_tg(msg)
+                  break
+
+              time.sleep(30 if pending else 60)
+
+          log(">>> [STEP 3/4] Checking for pending release-fallback-* artifacts...")
+          arts_raw = gh_cmd(["api", "--paginate", f"repos/{REPO}/actions/artifacts?per_page=100"]) or ""
+          fb_cnt = 0
+          dec, idx, s = json.JSONDecoder(), 0, arts_raw.strip()
+          while idx < len(s):
+              while idx < len(s) and s[idx].isspace():
+                  idx += 1
+              if idx >= len(s):
+                  break
+              page, idx = dec.raw_decode(s, idx)
+              for a in (page.get("artifacts", []) if isinstance(page, dict) else []):
+                  if not a.get("expired") and str(a.get("name") or "").startswith("release-fallback-"):
+                      fb_cnt += 1
+
+          if fb_cnt > 0:
+              log(f"[FALLBACK] Found {fb_cnt} artifact(s) -> dispatching publish-pending-fallbacks.yml...")
+              try:
+                  fb_id = dispatch_and_capture("publish-pending-fallbacks.yml", [])
+                  for _ in range(60):
+                      info = gh_api_json(f"repos/{REPO}/actions/runs/{fb_id}")
+                      if info and info.get("status") == "completed":
+                          break
+                      time.sleep(15)
+              except Exception as exc:
+                  log(f"[WARN] Fallback dispatch failed: {exc}")
+
+          log(">>> [STEP 4/4] Dispatching Auto-Clean.yml...")
+          gh_cmd(["workflow", "run", "Auto-Clean.yml", "--repo", REPO, "--ref", "master"], retries=2)
+
+          lines = []
+          failed = 0
+          for rid in tracked:
+              info = gh_api_json(f"repos/{REPO}/actions/runs/{rid}") or {}
+              conc = info.get("conclusion") or info.get("status") or "unknown"
+              name = info.get("name") or f"run-{rid}"
+              icon = "✅" if conc == "success" else "❌"
+              if conc != "success":
+                  failed += 1
+              lines.append(f"{icon} {name} (<code>{rid}</code>): <b>{conc}</b>")
+
+          body = "\n".join(lines) if lines else "(no tracked builds)"
+          summary(f"### GitHub Nightly Orchestrator Report\n- Sync: `{sync_conc}`\n\n" + "\n".join(f"- {l}" for l in lines))
+          send_tg(f"🏁 <b>[Hoàn Tất Lịch Build Đêm GitHub Native]</b>\nTrial Sync: <code>{sync_conc}</code> | Trần: <code>{MAX_CHILD_JOBS}/20</code>\n{body}")
+          if failed > 0:
+              sys.exit(1)
+          PYORCH
