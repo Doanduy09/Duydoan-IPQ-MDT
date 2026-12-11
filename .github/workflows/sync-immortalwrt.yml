@@ -1,14 +1,19 @@
 # SPDX-License-Identifier: MIT
-# [VERIFIED-GOLDEN: upstream-sync-master-618-and-2410 | 2026-11-26 | DO NOT MODIFY UNLESS TARGETED]
+# [VERIFIED-GOLDEN: upstream-sync-trial-gate-v2 | 2026-12-11 | DO NOT MODIFY UNLESS TARGETED]
 name: Sync Upstream ImmortalWrt (master->SNAPSHOT)
-run-name: "[Hệ Thống] Sync Upstream ImmortalWrt (master=SNAPSHOT 6.18)"
+run-name: "[Hệ Thống] Trial & Sync Upstream ImmortalWrt (master=SNAPSHOT 6.18)"
 
 on:
-  # Driven nightly by Debian VM orchestrator (/usr/local/bin/daily_github_firmware_trigger.sh) to avoid GitHub cron delay & dual triggers.
+  # Driven nightly by Debian VM orchestrator (/usr/local/bin/daily_github_firmware_trigger.sh).
   workflow_dispatch:
     inputs:
       force_build:
         description: 'Kích hoạt build lại tất cả 6 nhánh sau khi đồng bộ'
+        required: false
+        default: false
+        type: boolean
+      skip_auto_build:
+        description: 'Chỉ chạy thử + đồng bộ code (orchestrator tự điều phối Wave 1-3)'
         required: false
         default: false
         type: boolean
@@ -23,9 +28,9 @@ permissions:
 
 jobs:
   sync_branches:
-    name: "Sync [${{ matrix.branch }}] <- immortalwrt:${{ matrix.upstream_ref }}"
+    name: "Trial & Sync [${{ matrix.branch }}] <- immortalwrt:${{ matrix.upstream_ref }}"
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
@@ -43,22 +48,71 @@ jobs:
           ref: ${{ matrix.branch }}
           fetch-depth: 0
 
-      - name: Configure Git Identity
+      - name: Install Host Build Prerequisites (Trial Env Match)
         run: |
+          set -euo pipefail
+          for attempt in 1 2 3; do
+            if sudo apt-get update -qq && sudo apt-get install -y -qq \
+              build-essential clang flex bison g++ gawk gettext git \
+              libncurses-dev libssl-dev python3-setuptools rsync swig \
+              unzip zlib1g-dev file wget zstd >/dev/null; then
+              exit 0
+            fi
+            echo "::warning::apt prereq install attempt $attempt/3 failed; retrying..."
+            sleep 10
+          done
+          exit 1
+
+      - name: Configure Git Identity & Verify Clean Workspace
+        run: |
+          set -euo pipefail
           git config user.name "Doanduy09-Bot"
           git config user.email "doanduy09@gmail.com"
           git config pull.rebase false
           git checkout -B "${{ matrix.branch }}" "origin/${{ matrix.branch }}"
+          if [ -n "$(git status --porcelain)" ]; then
+            echo "::error::Dirty checkout on ${{ matrix.branch }} before sync!" >&2
+            exit 1
+          fi
 
-      - name: Sync Upstream ImmortalWrt (${{ matrix.upstream_ref }})
+      - name: Trial Merge, Preflight (ci-prepare + feeds + defconfig) & Atomic Push
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TG_BOT_TOKEN: ${{ secrets.TG_BOT_TOKEN }}
+          TG_CHAT_ID: ${{ secrets.TG_CHAT_ID }}
           FORCE_BUILD: ${{ inputs.force_build }}
+          SKIP_AUTO_BUILD: ${{ inputs.skip_auto_build }}
+          REPO_NAME: ${{ github.repository }}
+          RUN_ID: ${{ github.run_id }}
         run: |
           set -euo pipefail
           BRANCH="${{ matrix.branch }}"
           UP_REF="${{ matrix.upstream_ref }}"
           PRE_MERGE_SHA=$(git rev-parse HEAD)
+
+          send_tg() {
+            local text="$1"
+            [ -n "${TG_BOT_TOKEN:-}" ] && [ -n "${TG_CHAT_ID:-}" ] || return 0
+            python3 - "$TG_BOT_TOKEN" "$TG_CHAT_ID" "$text" << 'PYTG' || true
+          import json, sys, urllib.request
+          tok, cid, msg = sys.argv[1], sys.argv[2], sys.argv[3]
+          req = urllib.request.Request(
+              f"https://api.telegram.org/bot{tok}/sendMessage",
+              data=json.dumps({"chat_id": cid, "text": msg, "parse_mode": "HTML", "disable_web_page_preview": True}).encode("utf-8"),
+              headers={"Content-Type": "application/json"},
+          )
+          urllib.request.urlopen(req, timeout=10)
+          PYTG
+          }
+
+          write_trial_result() {
+            local res="$1" sha="$2" reason="$3"
+            mkdir -p "${RUNNER_TEMP}/sync_results"
+            python3 - "$BRANCH" "$res" "$sha" "$reason" > "${RUNNER_TEMP}/sync_results/${BRANCH}.json" << 'PYRES'
+          import json, sys
+          print(json.dumps({"branch": sys.argv[1], "result": sys.argv[2], "sha": sys.argv[3], "reason": sys.argv[4]}))
+          PYRES
+          }
 
           git remote add upstream https://github.com/immortalwrt/immortalwrt.git 2>/dev/null || git remote set-url upstream https://github.com/immortalwrt/immortalwrt.git
           git fetch upstream "$UP_REF"
@@ -66,6 +120,7 @@ jobs:
           UPSTREAM_SHA=$(git rev-parse "upstream/$UP_REF")
           if git merge-base --is-ancestor "upstream/$UP_REF" HEAD; then
             echo ">> [ALREADY UP-TO-DATE] Nhánh $BRANCH đã đồng bộ hoàn toàn với immortalwrt:$UP_REF."
+            write_trial_result "up_to_date" "$PRE_MERGE_SHA" "already_synced"
             exit 0
           fi
 
@@ -132,6 +187,8 @@ jobs:
           git merge --no-commit --no-ff "upstream/$UP_REF" || echo ">> Tự động bảo lưu cấu hình Doanduy khi hợp nhất $UP_REF..."
           if [ ! -f "$(git rev-parse --git-path MERGE_HEAD)" ]; then
             echo "::error::git merge did not enter merge state on $BRANCH" >&2
+            write_trial_result "fallback_default" "$PRE_MERGE_SHA" "merge_init_failed"
+            send_tg "⚠️ <b>[Trial Update THẤT BẠI]</b> Nhánh <code>$BRANCH</code> không khởi tạo được merge từ upstream -> <b>Giữ nguyên mặc định GitHub</b>."
             exit 1
           fi
 
@@ -148,7 +205,6 @@ jobs:
             fi
           done
 
-          # Tuyệt đối không cho phép file all / all.enc cũ quay trở lại
           git rm -f --ignore-unmatch \
             package/base-files/files/etc/init.d/all \
             package/base-files/files/etc/init.d/all.enc \
@@ -157,6 +213,7 @@ jobs:
             package/base-files/files/etc/init.d/pcie_5g_dialer \
             package/base-files/files/etc/uci-defaults/patch_hnat.lua \
             package/base-files/files/etc/uci-defaults/99-qmodem-pcie \
+            package/base-files/files/etc/uci-defaults/99-default-theme-argon \
             package/base-files/files/etc/uci-defaults/99-default-theme-argon \
             files/etc/uci-defaults/30_luci-theme-argon \
             package/base-files/files/usr/bin/modem_autodial.sh \
@@ -168,30 +225,136 @@ jobs:
           if [ -n "$UNMERGED" ]; then
             echo "::error::Unresolved merge conflicts on $BRANCH: $UNMERGED" >&2
             git merge --abort || true
+            write_trial_result "fallback_default" "$PRE_MERGE_SHA" "merge_conflict"
+            send_tg "⚠️ <b>[Trial Update THẤT BẠI - Conflict]</b> Nhánh <code>$BRANCH</code> đụng độ file với upstream -> <b>Giữ nguyên mặc định ổn định trên GitHub</b>."
+            exit 1
+          fi
+
+          if ! git diff --cached --quiet "$PRE_MERGE_SHA" -- .github; then
+            echo "::error::SECURITY/INVARIANT — .github/ mutated during merge on $BRANCH!" >&2
+            git merge --abort || true
+            write_trial_result "fallback_default" "$PRE_MERGE_SHA" "github_dir_changed"
             exit 1
           fi
 
           git add -A
           git commit -m "sync($BRANCH): merge upstream immortalwrt:$UP_REF ($UPSTREAM_SHA) [skip ci]"
-          git push origin "$BRANCH"
-          if [ "$FORCE_BUILD" != "true" ]; then
+          CANDIDATE_SHA=$(git rev-parse HEAD)
+
+          # Double check clean ancestor & untouched .github tree before running trial worktree
+          if ! git merge-base --is-ancestor "$PRE_MERGE_SHA" "$CANDIDATE_SHA" || ! git diff --quiet "$PRE_MERGE_SHA" "$CANDIDATE_SHA" -- .github; then
+            echo "::error::Candidate commit $CANDIDATE_SHA violated ancestor or .github invariant!" >&2
+            write_trial_result "fallback_default" "$PRE_MERGE_SHA" "candidate_invariant_failed"
+            exit 1
+          fi
+
+          echo ">> [TRIAL GATE] Testing merged candidate $CANDIDATE_SHA in isolated worktree before pushing..."
+          TRIAL_DIR=$(mktemp -d /tmp/dd_sync_trial.XXXXXX)
+          git worktree add --detach "$TRIAL_DIR" "$CANDIDATE_SHA"
+          cleanup_trial() {
+            git worktree remove --force "$TRIAL_DIR" 2>/dev/null || rm -rf "$TRIAL_DIR" 2>/dev/null || true
+          }
+          trap cleanup_trial EXIT
+
+          trial_ok=1
+          trial_fail_step=""
+          (
+            cd "$TRIAL_DIR"
+            chmod +x scripts/ci-prepare.sh .github/scripts/*.sh
+            bash -n scripts/ci-prepare.sh
+            if ! ./scripts/ci-prepare.sh; then
+              echo "STEP=ci-prepare" > /tmp/trial_fail_step
+              exit 1
+            fi
+            for link in package/feeds/video/qt5base package/feeds/luci/luci-app-fwknopd; do
+              [ -L "$link" ] && unlink "$link"
+            done
+            rm -f tmp/.packageinfo tmp/.config-package.in
+
+            if [ ! -f package/luci-app-doanduy-modem/Makefile ]; then
+              echo "STEP=missing-modem-pkg" > /tmp/trial_fail_step
+              exit 1
+            fi
+
+            for cfg in *.config; do
+              [ -f "$cfg" ] || continue
+              echo ">> [TRIAL DEFCONFIG] Testing $cfg..."
+              rm -f .config .config.old
+              cp "$cfg" .config
+              echo "CONFIG_PACKAGE_luci-app-doanduy-modem=y" >> .config
+              if ! make defconfig >/tmp/defconfig_trial.log 2>&1; then
+                tail -n 30 /tmp/defconfig_trial.log >&2 || true
+                echo "STEP=defconfig($cfg)" > /tmp/trial_fail_step
+                exit 1
+              fi
+              if ! grep -q '^CONFIG_TARGET_.*=y$' .config; then
+                echo "::error::Trial defconfig dropped CONFIG_TARGET_* on $cfg!" >&2
+                echo "STEP=target-dropped($cfg)" > /tmp/trial_fail_step
+                exit 1
+              fi
+              if ! grep -q '^CONFIG_PACKAGE_luci-app-doanduy-modem=y$' .config; then
+                echo "::error::Trial defconfig dropped luci-app-doanduy-modem=y on $cfg!" >&2
+                echo "STEP=modem-dropped($cfg)" > /tmp/trial_fail_step
+                exit 1
+              fi
+              if [ "$cfg" = "mediatek_filogic_all.config" ]; then
+                for prof in viettel_nr3053 sdmc_mt3053 openfi_6c; do
+                  if ! grep -qE "^CONFIG_TARGET_DEVICE_.*_DEVICE_${prof}=y$" .config; then
+                    echo "::error::Trial defconfig dropped critical profile $prof on $cfg!" >&2
+                    echo "STEP=profile-dropped($prof)" > /tmp/trial_fail_step
+                    exit 1
+                  fi
+                done
+              fi
+            done
+          ) || trial_ok=0
+
+          cleanup_trial
+          trap - EXIT
+
+          if [ "$trial_ok" -ne 1 ]; then
+            [ -s /tmp/trial_fail_step ] && trial_fail_step=$(cat /tmp/trial_fail_step) || trial_fail_step="unknown"
+            echo "::error::Trial gate FAILED ($trial_fail_step) on $BRANCH — NOT pushing $CANDIDATE_SHA! Keeping GitHub default $PRE_MERGE_SHA." >&2
+            printf '### ⚠️ Update Trial FAILED on `%s` (%s)\n- Upstream: `%s`\n- Kept GitHub default: `%s`\n' "$BRANCH" "$trial_fail_step" "$UPSTREAM_SHA" "$PRE_MERGE_SHA" >> "$GITHUB_STEP_SUMMARY"
+            write_trial_result "fallback_default" "$PRE_MERGE_SHA" "$trial_fail_step"
+            send_tg "⚠️ <b>[Trial Update THẤT BẠI]</b> Nhánh <code>$BRANCH</code> lỗi ở bước <code>$trial_fail_step</code> khi ghép upstream <code>${UPSTREAM_SHA:0:8}</code> -> <b>ĐÃ GIỮ NGUYÊN MẶC ĐỊNH GITHUB</b> (<code>${PRE_MERGE_SHA:0:8}</code>)."
+            exit 1
+          fi
+
+          # Only push sealed CANDIDATE_SHA if workspace is spotless and remote wasn't altered concurrently
+          git push --force-with-lease="refs/heads/$BRANCH:$PRE_MERGE_SHA" origin "$CANDIDATE_SHA:refs/heads/$BRANCH"
+          echo ">> [TRIAL PASSED] Pushed verified merge commit $CANDIDATE_SHA to origin/$BRANCH."
+          printf '### ✅ Update Trial PASSED on `%s`\n- Merged upstream: `%s`\n- New SHA: `%s`\n' "$BRANCH" "$UPSTREAM_SHA" "$CANDIDATE_SHA" >> "$GITHUB_STEP_SUMMARY"
+          write_trial_result "updated" "$CANDIDATE_SHA" "ok"
+          send_tg "✅ <b>[Trial Update ĐẠT]</b> Nhánh <code>$BRANCH</code> đã ghép upstream <code>${UPSTREAM_SHA:0:8}</code> và qua kiểm thử ci-prepare/feeds/defconfig -> Sẵn sàng build bản mới!"
+
+          if [ "$FORCE_BUILD" != "true" ] && [ "$SKIP_AUTO_BUILD" != "true" ]; then
             case "$BRANCH" in
               master)
-                gh workflow run "build-master.yml" --repo "${{ github.repository }}" -r master -f target=all -f release=false
+                gh workflow run "build-master.yml" --repo "$REPO_NAME" -r master -f target=all -f release=false
                 ;;
               master-passwall)
-                gh workflow run "build-master-passwall.yml" --repo "${{ github.repository }}" -r master -f target=all -f release=false
+                gh workflow run "build-master-passwall.yml" --repo "$REPO_NAME" -r master -f target=all -f release=false
                 ;;
               rockchip)
-                gh workflow run "build-rockchip.yml" --repo "${{ github.repository }}" -r master -f passwall=both -f release=false
+                gh workflow run "build-rockchip.yml" --repo "$REPO_NAME" -r master -f passwall=both -f release=false
                 ;;
             esac
           fi
 
+      - name: Upload Branch Trial Receipt
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: sync-trial-${{ matrix.branch }}
+          path: ${{ runner.temp }}/sync_results/${{ matrix.branch }}.json
+          if-no-files-found: ignore
+          retention-days: 3
+
   dispatch_builds:
     name: "Trigger All Builds (After Sync Succeeds)"
     needs: [sync_branches]
-    if: ${{ success() && inputs.force_build == true }}
+    if: ${{ success() && inputs.force_build == true && inputs.skip_auto_build != true }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
