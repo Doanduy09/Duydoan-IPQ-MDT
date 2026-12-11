@@ -67,6 +67,11 @@ jobs:
             fi
             run_meta=$(GH_TOKEN="$ART_TOKEN" gh api "repos/$GITHUB_REPOSITORY/actions/runs/$wfrid" --jq '[.head_repository.full_name // "", .event // "", .head_branch // "", .head_sha // "", .path // "", .status // "", (.run_attempt // 0)] | @tsv' 2>/dev/null || true)
             IFS=$'\t' read -r run_repo run_event run_branch run_sha run_path run_status latest_attempt <<< "$run_meta"
+            if [ -z "$run_meta" ]; then
+              echo "::warning::Skipping orphaned fallback artifact $aname ($aid): producing run $wfrid was already deleted." >&2
+              GH_TOKEN="$ART_TOKEN" gh api -X DELETE "repos/$GITHUB_REPOSITORY/actions/artifacts/$aid" >/dev/null 2>&1 || true
+              continue
+            fi
             if [ "$run_status" != "completed" ]; then
               echo "::warning::Skipping fallback artifact $aname ($aid): producing run $wfrid is not completed (status=${run_status:-unknown})" >&2
               FAIL=1
