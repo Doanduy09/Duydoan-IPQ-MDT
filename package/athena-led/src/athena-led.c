@@ -663,7 +663,7 @@ typedef struct {
     struct timespec prev_ts;
     uint64_t rx_bps;
     uint64_t tx_bps;
-    char prev_ifname[32];
+    char prev_ifname[64];
     int wan_online;
     int mesh_searching;
     int mesh_active;
@@ -800,10 +800,11 @@ static int json_get_scalar(const char *js, const char *key, int *out_val) {
 }
 
 static void sample_network_and_mesh(live_telemetry_t *t) {
-    /* 1. Resolve true active default route in /proc/net/route first (lowest metric wins) */
-    char def_ifname[32] = "";
+    /* 1. Collect all active default-route interfaces (supports Multi-WAN aggregation) */
+    char def_ifs[8][32];
+    int n_def = 0;
+    char def_sig[64] = "";
     int has_def_route = 0;
-    int best_metric = 0x7fffffff;
     const char *proc_route_env = getenv("ATHENA_PROC_NET_ROUTE");
     const char *proc_route = (proc_route_env && *proc_route_env) ? proc_route_env : "/proc/net/route";
     FILE *rfp = fopen(proc_route, "r");
@@ -818,15 +819,26 @@ static void sample_network_and_mesh(live_telemetry_t *t) {
             if (sscanf(rline, "%31s %x %x %x %d %d %d",
                        iface, &dest, &gw, &flags, &refcnt, &use, &metric) >= 7) {
                 if (dest == 0 && (flags & 0x1) != 0) {
-                    if (!has_def_route || metric < best_metric) {
-                        best_metric = metric;
-                        snprintf(def_ifname, sizeof(def_ifname), "%s", iface);
-                        has_def_route = 1;
+                    int seen = 0;
+                    for (int k = 0; k < n_def; k++) {
+                        if (strcmp(def_ifs[k], iface) == 0) { seen = 1; break; }
                     }
+                    if (!seen && n_def < 8) {
+                        snprintf(def_ifs[n_def], sizeof(def_ifs[n_def]), "%s", iface);
+                        n_def++;
+                    }
+                    has_def_route = 1;
                 }
             }
         }
         fclose(rfp);
+    }
+    for (int k = 0; k < n_def; k++) {
+        size_t cur = strlen(def_sig);
+        if (cur + strlen(def_ifs[k]) + 2 < sizeof(def_sig)) {
+            if (cur > 0) strcat(def_sig, "+");
+            strcat(def_sig, def_ifs[k]);
+        }
     }
 
     const char *env_net_dev = getenv("ATHENA_PROC_NET_DEV");
@@ -850,8 +862,10 @@ static void sample_network_and_mesh(live_telemetry_t *t) {
             while (*ifname == ' ' || *ifname == '\t')
                 ifname++;
             int is_wan = 0;
-            if (def_ifname[0] != '\0') {
-                is_wan = (strcmp(ifname, def_ifname) == 0);
+            if (n_def > 0) {
+                for (int k = 0; k < n_def; k++) {
+                    if (strcmp(ifname, def_ifs[k]) == 0) { is_wan = 1; break; }
+                }
             } else if (allow_dev_fallback) {
                 /* Offline test fallback when no route file is supplied */
                 if (strncmp(ifname, "wwan", 4) == 0 || strncmp(ifname, "rmnet", 5) == 0 ||
@@ -879,8 +893,8 @@ static void sample_network_and_mesh(live_telemetry_t *t) {
 
     struct timespec now;
     clock_gettime(CLOCK_MONOTONIC, &now);
-    if (strcmp(def_ifname, t->prev_ifname) != 0) {
-        snprintf(t->prev_ifname, sizeof(t->prev_ifname), "%s", def_ifname);
+    if (strcmp(def_sig, t->prev_ifname) != 0) {
+        snprintf(t->prev_ifname, sizeof(t->prev_ifname), "%s", def_sig);
         t->prev_rx = sum_rx;
         t->prev_tx = sum_tx;
         t->prev_ts = now;
@@ -972,11 +986,17 @@ static void sample_network_and_mesh(live_telemetry_t *t) {
         t->max_temp_mc = max_mc;
 
         const char *sms_path = getenv("ATHENA_SMS_INBOX_FILE");
-        if (!sms_path || !*sms_path)
-            sms_path = "/tmp/sms_inbox.json";
-        char sbuf[512];
-        ssize_t slen = read_small_file(sms_path, sbuf, sizeof(sbuf));
+        char sbuf[4096];
+        ssize_t slen = -1;
+        if (sms_path && *sms_path) {
+            slen = read_small_file(sms_path, sbuf, sizeof(sbuf));
+        } else {
+            slen = read_small_file("/tmp/sms_inbox_v2.json", sbuf, sizeof(sbuf));
+            if (slen <= 4)
+                slen = read_small_file("/tmp/sms_inbox.json", sbuf, sizeof(sbuf));
+        }
         if (slen > 4 &&
+            !strstr(sbuf, "\"messages\":[]") &&
             !strstr(sbuf, "Hộp thư trống") &&
             !strstr(sbuf, "Đã xóa sạch") &&
             !strstr(sbuf, "chưa nhận được") &&
