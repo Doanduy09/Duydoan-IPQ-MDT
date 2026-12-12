@@ -316,9 +316,9 @@ return view.extend({
 		]);
 
 		o = s.taboption('display', form.Value, 'url', 'Đường dẫn URL hoặc File nội bộ',
-			'Hỗ trợ http(s)://... hoặc đường dẫn file nội bộ như /tmp/weather.txt (timeout an toàn 4 giây, không gây đơ đồng hồ).');
-		o.default = '';
-		o.placeholder = 'Ví dụ: /tmp/weather.txt hoặc https://ifconfig.me';
+			'Hỗ trợ http(s)://... hoặc đường dẫn file nội bộ như file:///tmp/athena_brain.txt (timeout an toàn 4 giây, không gây đơ đồng hồ).');
+		o.default = 'file:///tmp/athena_brain.txt';
+		o.placeholder = 'Ví dụ: file:///tmp/athena_brain.txt hoặc https://ifconfig.me';
 		o.rmempty = true;
 		o.retain = true;
 		o.depends({ option: 'getByUrl', '!contains': true });
