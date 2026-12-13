@@ -287,7 +287,7 @@ jobs:
             /mnt/build_wrt/.ccache
             /mnt/build_wrt/staging_dir/host*
             /mnt/build_wrt/staging_dir/tool*
-          key: wrt612-filogic-wed-25.12-${{ matrix.id }}-${{ hashFiles('tools/**', 'toolchain/**', 'feeds.conf.default', matrix.config) }}
+          key: wrt612-filogic-wed-25.12-${{ matrix.id }}-${{ hashFiles('tools/**', 'toolchain/**', 'feeds.conf.default', 'feeds.lock', matrix.config) }}
           restore-keys: |
             wrt612-filogic-wed-25.12-${{ matrix.id }}-
 
@@ -494,11 +494,22 @@ jobs:
           ccache -s || true
           echo "status=success" >> "$GITHUB_OUTPUT"
 
+      - name: Upload Build Logs on Failure (7d Retention)
+        if: failure()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: build-failure-${{ matrix.tag_prefix }}-r${{ github.run_id }}-a${{ github.run_attempt }}
+          path: |
+            logs/
+            .config
+          if-no-files-found: ignore
+          retention-days: 7
+
       - name: Save Kernel 6.12 Build Cache (filogic-wed-25.12 / ${{ matrix.id }})
         if: success() && inputs.modem_revision == '' && steps.cache-restore.outputs.cache-hit != 'true' && (matrix.passwall == false || inputs.passwall == 'true')
         uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5
         with:
-          key: wrt612-filogic-wed-25.12-${{ matrix.id }}-${{ hashFiles('tools/**', 'toolchain/**', 'feeds.conf.default', matrix.config) }}
+          key: wrt612-filogic-wed-25.12-${{ matrix.id }}-${{ hashFiles('tools/**', 'toolchain/**', 'feeds.conf.default', 'feeds.lock', matrix.config) }}
           path: |
             /mnt/build_wrt/.ccache
             /mnt/build_wrt/staging_dir/host*
@@ -958,6 +969,9 @@ jobs:
 
   cache-rollover:
     name: "Roll Old [filogic-wed-25.12] Caches"
+    permissions:
+      actions: write
+      contents: read
     needs: [plan, build, release-fallback]
     if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
@@ -966,24 +980,55 @@ jobs:
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       GH_REPO: ${{ github.repository }}
     steps:
-      - name: Prune Superseded Caches for filogic-wed-25.12
+      - name: Prune Superseded Caches Safely (Keep Latest Per Ref/Prefix)
         run: |
-          set -euo pipefail
-          for prefix in wrt612-filogic-wed-25.12-mediatek-filogic-mt7981- wrt612-filogic-wed-25.12-mediatek-filogic-mt7986-; do
-            kept=0
-            while IFS=$'\t' read -r cid ckey; do
-              [ -n "$cid" ] || continue
-              if [ "$kept" -eq 0 ]; then
-                echo "Keep latest cache: $ckey (id=$cid)"
-                kept=1
-                continue
-              fi
-              echo "Delete superseded cache: $ckey (id=$cid)"
-              gh cache delete "$cid" --repo "$GH_REPO" || echo "warn: delete failed for $cid"
-            done < <(gh cache list --repo "$GH_REPO" --ref "$GITHUB_REF" --key "$prefix" --sort created_at --order desc --limit 50 --json id,key --jq '.[] | [.id, .key] | @tsv')
-          done
+          python3 - << 'PYCACHE'
+          import json, os, subprocess, sys
+
+          repo = os.environ["GH_REPO"]
+          prefixes = "for prefix in wrt612-filogic-wed-25.12-mediatek-filogic-mt7981- wrt612-filogic-wed-25.12-mediatek-filogic-mt7986-;".replace("for prefix in ", "").rstrip(";").split()
+
+          raw = subprocess.check_output(
+              ["gh", "api", f"repos/{repo}/actions/caches?per_page=100", "--paginate"],
+              text=True,
+          ).strip()
+          caches = []
+          dec, idx = json.JSONDecoder(), 0
+          while idx < len(raw):
+              while idx < len(raw) and raw[idx].isspace():
+                  idx += 1
+              if idx >= len(raw):
+                  break
+              obj, idx = dec.raw_decode(raw, idx)
+              caches.extend(obj.get("actions_caches", []))
+          caches.sort(key=lambda c: str(c.get("created_at") or ""), reverse=True)
+
+          for prefix in prefixes:
+              kept_refs = set()
+              for c in caches:
+                  ckey = str(c.get("key") or "")
+                  if not ckey.startswith(prefix):
+                      continue
+                  cid = str(c.get("id") or "")
+                  cref = str(c.get("ref") or "")
+                  if cref not in kept_refs:
+                      kept_refs.add(cref)
+                      print(f"Keep latest cache: {ckey} (ref={cref}, id={cid})")
+                      continue
+                  print(f"Delete superseded cache: {ckey} (ref={cref}, id={cid})")
+                  res = subprocess.run(
+                      ["gh", "api", "-X", "DELETE", f"repos/{repo}/actions/caches/{cid}"],
+                      capture_output=True, text=True,
+                  )
+                  if res.returncode != 0 and "HTTP 404" not in (res.stderr or ""):
+                      print(f"::error::Failed deleting cache {cid}: {res.stderr.strip()}", file=sys.stderr)
+                      sys.exit(1)
+          PYCACHE
 
   hermes_audit:
+    permissions:
+      actions: read
+      contents: read
     name: "Hermes Sentinel Report [filogic-wed-25.12] (Kernel 6.12)"
     needs: [plan, build, release-fallback]
     if: always()
