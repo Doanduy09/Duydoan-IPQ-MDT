@@ -60,7 +60,7 @@ jobs:
             trial_cache_prefix: wrt-rockchip-rockchip-armv8-
     steps:
       - name: Checkout Source Branch ${{ matrix.branch }}
-        uses: actions/checkout@fbc6f3992d24b48f273f7fcc4a7b6c09 # v5
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           ref: ${{ matrix.branch }}
           fetch-depth: 0
@@ -401,7 +401,7 @@ jobs:
       matrix: ${{ fromJson(needs.collect_trial_matrix.outputs.matrix) }}
     steps:
       - name: Checkout Candidate Staging Ref (${{ matrix.branch }})
-        uses: actions/checkout@fbc6f3992d24b48f273f7fcc4a7b6c09 # v5
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           ref: refs/sync-trials/${{ matrix.branch }}
           fetch-depth: 1
@@ -542,7 +542,7 @@ jobs:
     timeout-minutes: 15
     steps:
       - name: Checkout Master Repo Context
-        uses: actions/checkout@fbc6f3992d24b48f273f7fcc4a7b6c09 # v5
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           ref: master
           fetch-depth: 1
