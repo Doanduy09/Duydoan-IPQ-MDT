@@ -1094,6 +1094,129 @@ def publish_draft_pinned(repo: str, tag: str, release_id: int, source_sha: str) 
         raise RuntimeError(f"publish release {tag} (id={release_id}) failed after {attempt} attempt(s): {err}")
 
 
+
+OTA_TYPE_PRIORITY = {
+    "sysupgrade": 0,
+    "nand-sysupgrade": 1,
+    "combined": 2,
+    "combined-efi": 3,
+}
+
+
+def pick_ota_image(
+    images: list[dict], expected_meta: dict[str, tuple[int, str]]
+) -> tuple[str, int, str] | None:
+    best: tuple[tuple[int, int, int, str], str, int, str] | None = None
+    for im in images:
+        if not isinstance(im, dict):
+            continue
+        itype = str(im.get("type") or "").strip().lower()
+        name = str(im.get("name") or "").strip()
+        if itype not in OTA_TYPE_PRIORITY or not name or name not in expected_meta:
+            continue
+        fs_rank = 0 if str(im.get("filesystem") or "").strip().lower() == "squashfs" else 1
+        ext_rank = 0 if name.endswith(".itb") else (1 if name.endswith(".bin") else (2 if name.endswith(".img.gz") else 3))
+        size_b, sha_hex = expected_meta[name]
+        rank = (OTA_TYPE_PRIORITY[itype], fs_rank, ext_rank, name)
+        if best is None or rank < best[0]:
+            best = (rank, name, int(size_b), sha_hex)
+    if best is None:
+        return None
+    return best[1], best[2], best[3]
+
+
+def build_ota_manifest(
+    repo: str,
+    tag: str,
+    source_sha: str,
+    fw_dir: str,
+    expected_meta: dict[str, tuple[int, str]],
+) -> tuple[str, dict] | None:
+    tm = re.fullmatch(r"(.+?)-(\d{4}\.\d{2}\.\d{2}-\d{4}(?:-r\d+-a\d+)?)", tag)
+    if not tm:
+        return None
+    ota_group, ota_version = tm.group(1), tm.group(2)
+    profiles_path = os.path.join(fw_dir, "profiles.json")
+    if not os.path.isfile(profiles_path):
+        return None
+    with open(profiles_path, "r", encoding="utf-8") as pf:
+        pdata = json.load(pf)
+    profiles_out: dict[str, dict] = {}
+    for pid, pinfo in sorted((pdata.get("profiles") or {}).items()):
+        if not isinstance(pinfo, dict):
+            continue
+        picked = pick_ota_image(pinfo.get("images") or [], expected_meta)
+        if not picked:
+            continue
+        img_name, img_size, img_sha = picked
+        sup = pinfo.get("supported_devices") or [pid.replace("_", ",")]
+        profiles_out[pid] = {
+            "supported": [str(s) for s in sup if s],
+            "image": img_name,
+            "sha256": img_sha,
+            "size": img_size,
+            "url": f"https://github.com/{repo}/releases/download/{tag}/{img_name}",
+        }
+    return ota_group, {
+        "v": 1,
+        "group": ota_group,
+        "version": ota_version,
+        "source_sha": source_sha,
+        "tag": tag,
+        "profiles": profiles_out,
+    }
+
+
+def publish_ota_manifest(
+    repo: str,
+    tag: str,
+    source_sha: str,
+    fw_dir: str,
+    expected_meta: dict[str, tuple[int, str]],
+) -> None:
+    built = build_ota_manifest(repo, tag, source_sha, fw_dir, expected_meta)
+    if not built:
+        print(f"[WARN] Could not build OTA manifest for tag={tag}", flush=True)
+        return
+    ota_group, manifest = built
+    if not manifest.get("profiles"):
+        print(f"[WARN] OTA manifest for {ota_group} has 0 profiles; skipping upload.", flush=True)
+        return
+
+    with tempfile.TemporaryDirectory() as tmpd:
+        mpath = os.path.join(tmpd, f"{ota_group}.json")
+        with open(mpath, "w", encoding="utf-8", newline="\n") as mf:
+            json.dump(manifest, mf, separators=(",", ":"), ensure_ascii=False)
+            mf.write("\n")
+
+        chk = run_gh(["release", "view", "ota-manifest", "--repo", repo], timeout=45)
+        if chk.returncode != 0:
+            crt = run_gh(
+                [
+                    "release", "create", "ota-manifest",
+                    "--repo", repo,
+                    "--title", "DOANDUY ROM OTA Manifests",
+                    "--notes", "Rolling per-group OTA JSON manifests for Duydoan-IPQ-MDT routers.",
+                    "--target", source_sha,
+                ],
+                timeout=60,
+            )
+            if crt.returncode != 0:
+                chk2 = run_gh(["release", "view", "ota-manifest", "--repo", repo], timeout=45)
+                if chk2.returncode != 0:
+                    raise RuntimeError(f"Failed creating rolling ota-manifest release: {crt.stderr.strip()}")
+
+        run_with_backoff(
+            f"upload OTA manifest {ota_group}.json",
+            ["release", "upload", "ota-manifest", mpath, "--clobber", "--repo", repo],
+            timeout=120,
+        )
+        print(
+            f">> Published OTA manifest ota-manifest/{ota_group}.json ({len(manifest['profiles'])} profiles, version={manifest['version']}).",
+            flush=True,
+        )
+
+
 def main() -> int:
     argv = sys.argv[1:]
     if argv == ["--stage-fallback"]:
@@ -1191,6 +1314,8 @@ def main() -> int:
         publish_draft_pinned(repo, tag, release_id, source_sha)
         verify_published_release(repo, tag, release_id, source_sha)
         print(f">> Successfully published {tag} (id={release_id}, {len(assets)} assets verified)!", flush=True)
+
+    publish_ota_manifest(repo, tag, source_sha, fw_dir, expected_remote_meta)
 
     cleaner = os.path.join(os.path.dirname(os.path.abspath(__file__)), "ci-clean.py")
     if os.path.isfile(cleaner):

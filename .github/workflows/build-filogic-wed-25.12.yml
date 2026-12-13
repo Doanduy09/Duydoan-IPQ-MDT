@@ -489,6 +489,12 @@ jobs:
           CMAKE_POLICY_VERSION_MINIMUM: "3.5"
         run: |
           echo "Compiling [filogic-wed-25.12] ${{ matrix.title }} with $(nproc) threads..."
+          BUILD_DATE=$(date +'%Y.%m.%d-%H%M')
+          echo "BUILD_DATE=$BUILD_DATE" >> "$GITHUB_ENV"
+          mkdir -p files/etc
+          printf 'OTA_GROUP=%s\nOTA_BRANCH=%s\nOTA_STACK=%s\nOTA_PASSWALL=%s\nOTA_SOURCE_SHA=%s\nOTA_VERSION=%s\n' \
+            "${{ matrix.tag_prefix }}" "filogic-wed-25.12" "${{ env.EXPECTED_BUILD_STACK }}" "${{ matrix.passwall }}" \
+            "${{ env.RELEASE_SOURCE_SHA }}" "${BUILD_DATE}-r${{ github.run_id }}-a${{ github.run_attempt }}" > files/etc/doanduy_ota
           make -j$(nproc) || make -j1 V=s
           ccache -M 1500M -c || true
           ccache -s || true
@@ -530,7 +536,7 @@ jobs:
             done
           fi
           echo "FIRMWARE=$PWD" >> "$GITHUB_ENV"
-          echo "BUILD_DATE=$(date +'%Y.%m.%d-%H%M')" >> "$GITHUB_ENV"
+          [ -n "${BUILD_DATE:-}" ] || echo "BUILD_DATE=$(date +'%Y.%m.%d-%H%M')" >> "$GITHUB_ENV"
           echo "status=success" >> "$GITHUB_OUTPUT"
 
       - name: Validate and prepare firmware assets
