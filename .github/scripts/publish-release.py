@@ -1167,6 +1167,14 @@ def build_ota_manifest(
     }
 
 
+def _ota_ver_tuple(ver: str) -> tuple[str, int, int]:
+    d = re.sub(r"-r\d+.*$", "", str(ver or ""))
+    d_digits = re.sub(r"[^0-9]", "", d).rjust(16, "0")
+    rm = re.search(r"-r(\d+)", str(ver or ""))
+    am = re.search(r"-a(\d+)$", str(ver or ""))
+    return (d_digits, int(rm.group(1)) if rm else 0, int(am.group(1)) if am else 0)
+
+
 def publish_ota_manifest(
     repo: str,
     tag: str,
@@ -1190,6 +1198,23 @@ def publish_ota_manifest(
             mf.write("\n")
 
         chk = run_gh(["release", "view", "ota-manifest", "--repo", repo], timeout=45)
+        if chk.returncode == 0:
+            cur_mf_p = os.path.join(tmpd, "cur_remote.json")
+            dl_cur = run_gh(
+                ["release", "download", "ota-manifest", "--repo", repo, "-p", f"{ota_group}.json", "-O", cur_mf_p, "--clobber"],
+                timeout=45,
+            )
+            if dl_cur.returncode == 0 and os.path.isfile(cur_mf_p):
+                try:
+                    cur_ver = str(json.load(open(cur_mf_p, "r", encoding="utf-8")).get("version") or "")
+                    if cur_ver and _ota_ver_tuple(cur_ver) > _ota_ver_tuple(manifest["version"]):
+                        print(
+                            f">> [OTA SKIP] Remote ota-manifest/{ota_group}.json is newer ({cur_ver} > {manifest['version']}); refusing downgrade overwrite.",
+                            flush=True,
+                        )
+                        return
+                except Exception as exc:
+                    print(f"[WARN] Could not parse existing remote manifest {ota_group}.json ({exc}); proceeding.", flush=True)
         if chk.returncode != 0:
             crt = run_gh(
                 [
