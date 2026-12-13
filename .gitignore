@@ -38,3 +38,4 @@ git-src
 .vscode*
 __pycache__/
 *.py[cod]
+/files/etc/doanduy_ota

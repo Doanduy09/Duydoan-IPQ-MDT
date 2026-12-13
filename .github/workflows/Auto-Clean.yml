@@ -307,6 +307,8 @@ jobs:
           failed = []
           for release in releases:
               tag = release["tagName"]
+              if tag in {"ota-manifest", "app-manifest"}:
+                  continue
               match = generated_tag.fullmatch(tag)
               if not (match and match[1] in prefixes):
                   continue
