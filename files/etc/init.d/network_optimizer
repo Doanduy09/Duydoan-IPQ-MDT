@@ -7,43 +7,49 @@ USE_PROCD=1
 start_service() {
     [ "$(uci -q get system.@system[0].doanduy_opt_disabled 2>/dev/null)" = "1" ] && return 0
 
+    local devopt_ok=0 sysctl_ok=0 _rc
     # Single Source of Truth: delegate sysctl + IRQ/RPS + ZRAM tuning to device_opt.sh apply_boot when installed
     if [ -x /usr/bin/device_opt.sh ]; then
-        /usr/bin/device_opt.sh apply_boot >/dev/null 2>&1 || true
-    elif [ -f /etc/sysctl.d/99-zz-doanduy-opt.conf ]; then
-        sysctl -p /etc/sysctl.d/99-zz-doanduy-opt.conf >/dev/null 2>&1
-    elif [ -f /etc/sysctl.d/99-doanduy-opt.conf ]; then
-        sysctl -p /etc/sysctl.d/99-doanduy-opt.conf >/dev/null 2>&1
-    else
-        [ -f /etc/sysctl.d/99-performance.conf ] && sysctl -p /etc/sysctl.d/99-performance.conf >/dev/null 2>&1
-
-        local ram_kb
-        ram_kb=$(awk '/MemTotal/ {print $2}' /proc/meminfo 2>/dev/null || echo 524288)
-        if [ "${ram_kb:-0}" -le 280000 ]; then
-            sysctl -w net.netfilter.nf_conntrack_max=16384 \
-                      net.core.rmem_max=4194304 \
-                      net.core.wmem_max=4194304 \
-                      net.ipv4.tcp_rmem="4096 87380 4194304" \
-                      net.ipv4.tcp_wmem="4096 65536 4194304" >/dev/null 2>&1
-        elif [ "${ram_kb:-0}" -le 600000 ]; then
-            sysctl -w net.netfilter.nf_conntrack_max=32768 \
-                      net.core.rmem_max=8388608 \
-                      net.core.wmem_max=8388608 \
-                      net.ipv4.tcp_rmem="4096 87380 8388608" \
-                      net.ipv4.tcp_wmem="4096 65536 8388608" >/dev/null 2>&1
+        /usr/bin/device_opt.sh apply_boot >/dev/null 2>&1
+        _rc=$?
+        if [ "$_rc" -eq 0 ]; then
+            devopt_ok=1
         else
-            sysctl -w net.netfilter.nf_conntrack_max=65536 \
-                      net.core.rmem_max=16777216 \
-                      net.core.wmem_max=16777216 \
-                      net.ipv4.tcp_rmem="4096 87380 16777216" \
-                      net.ipv4.tcp_wmem="4096 65536 16777216" >/dev/null 2>&1
+            logger -t network_optimizer -p daemon.err "device_opt.sh apply_boot failed (rc=$_rc), activating fallback optimizer"
         fi
     fi
 
-    # Fallback RPS/IRQ path ONLY when device_opt.sh is absent
-    if [ ! -x /usr/bin/device_opt.sh ] && [ ! -x /etc/init.d/qca-nss-ecm ] && [ ! -x /etc/init.d/mtk_smp ] && [ ! -x /etc/init.d/mtk-smp ]; then
+    if [ "$devopt_ok" -eq 0 ]; then
+        if [ -f /etc/sysctl.d/99-zz-doanduy-opt.conf ]; then
+            sysctl -p /etc/sysctl.d/99-zz-doanduy-opt.conf >/dev/null 2>&1 && sysctl_ok=1 || logger -t network_optimizer -p daemon.warn "sysctl failed for 99-zz-doanduy-opt.conf, falling back"
+        elif [ -f /etc/sysctl.d/99-doanduy-opt.conf ]; then
+            sysctl -p /etc/sysctl.d/99-doanduy-opt.conf >/dev/null 2>&1 && sysctl_ok=1 || logger -t network_optimizer -p daemon.warn "sysctl failed for 99-doanduy-opt.conf, falling back"
+        fi
+        if [ "$sysctl_ok" -eq 0 ]; then
+            [ -f /etc/sysctl.d/99-performance.conf ] && { sysctl -p /etc/sysctl.d/99-performance.conf >/dev/null 2>&1 || logger -t network_optimizer -p daemon.warn "sysctl partial/failure for 99-performance.conf"; }
+
+            local ram_kb ct_max buf_max tcp_wdef
+            ram_kb=$(awk '/MemTotal/ {print $2; exit}' /proc/meminfo 2>/dev/null | tr -dc '0-9')
+            [ -n "$ram_kb" ] || ram_kb=524288
+            if [ "$ram_kb" -le 280000 ]; then
+                ct_max=16384; buf_max=4194304; tcp_wdef="4096 65536 4194304"
+            elif [ "$ram_kb" -le 600000 ]; then
+                ct_max=32768; buf_max=8388608; tcp_wdef="4096 65536 8388608"
+            else
+                ct_max=65536; buf_max=16777216; tcp_wdef="4096 65536 16777216"
+            fi
+            sysctl -w "net.netfilter.nf_conntrack_max=$ct_max" >/dev/null 2>&1 || true
+            sysctl -w "net.core.rmem_max=$buf_max" >/dev/null 2>&1 || true
+            sysctl -w "net.core.wmem_max=$buf_max" >/dev/null 2>&1 || true
+            sysctl -w "net.ipv4.tcp_rmem=4096 87380 $buf_max" >/dev/null 2>&1 || true
+            sysctl -w "net.ipv4.tcp_wmem=$tcp_wdef" >/dev/null 2>&1 || true
+        fi
+    fi
+
+    # Fallback RPS/IRQ path ONLY when device_opt.sh was absent or failed
+    if [ "$devopt_ok" -eq 0 ] && [ ! -x /etc/init.d/qca-nss-ecm ] && [ ! -x /etc/init.d/mtk_smp ] && [ ! -x /etc/init.d/mtk-smp ]; then
         local nprocs ifpath ifn q irq_line irq_id
-        nprocs=$(grep -c '^processor' /proc/cpuinfo 2>/dev/null || echo 1)
+        nprocs=$(awk '/^processor/{n++} END{print (n+0>0?n:1)}' /proc/cpuinfo 2>/dev/null)
         [ "$nprocs" -lt 1 ] 2>/dev/null && nprocs=1
         [ "$nprocs" -gt 16 ] 2>/dev/null && nprocs=16
 
@@ -130,17 +136,19 @@ start_service() {
         fi
     fi
 
-    if [ ! -x /usr/bin/device_opt.sh ]; then
+    if [ "$devopt_ok" -eq 0 ] && command -v ip >/dev/null 2>&1; then
         local _tx_ram_kb
-        _tx_ram_kb=$(awk '/MemTotal/ {print $2}' /proc/meminfo 2>/dev/null || echo 524288)
-        if [ "${_tx_ram_kb:-0}" -gt 280000 ]; then
+        _tx_ram_kb=$(awk '/MemTotal/ {print $2; exit}' /proc/meminfo 2>/dev/null | tr -dc '0-9')
+        [ -n "$_tx_ram_kb" ] || _tx_ram_kb=524288
+        if [ "$_tx_ram_kb" -gt 280000 ]; then
             for iface in eth0 eth1 eth2 eth3 lan0 lan1 lan2 lan3 lan4 lan5 lan6 lan7 lan8 wan wan_sfp \
                          10g-1 10g-2 10g-sfp 10g-copper sfp0 sfp1 \
                          phy0-ap0 phy1-ap0 phy2-ap0 ra0 rai0 rax0 \
                          wwan0 mhi_hwip0 rmnet_mhi0 rmnet_mhi0.1; do
-                [ -d "/sys/class/net/$iface" ] && ip link set "$iface" txqueuelen 2048 2>/dev/null
+                [ -d "/sys/class/net/$iface" ] && ip link set "$iface" txqueuelen 2048 2>/dev/null || true
             done
         fi
     fi
+    return 0
 }
 # [/VERIFIED-GOLDEN]
