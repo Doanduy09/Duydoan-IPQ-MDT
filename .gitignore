@@ -5,6 +5,7 @@
 /dl
 /.config
 /.config.old
+/.toolchain_build_ver
 /bin
 /build_dir
 /staging_dir
@@ -13,11 +14,15 @@
 /feeds
 /feeds.conf
 /files
+/target/linux/feeds
 /overlay
 /package/feeds
 /package/openwrt-packages
 /*.patch
+/llvm-bpf*
 key-build*
+private-key.pem
+public-key.pem
 *.orig
 *.rej
 *~
@@ -29,6 +34,8 @@ git-src
 .project
 .cproject
 .ccache
+.sccache
 .vscode*
 __pycache__/
 *.py[cod]
+/files/etc/doanduy_ota
