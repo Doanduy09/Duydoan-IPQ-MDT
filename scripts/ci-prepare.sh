@@ -265,7 +265,68 @@ for feeds_file in feeds.conf feeds.conf.default; do
     sed -i -E '/^[[:space:]]*src-[^[:space:]]+[[:space:]]+(qmodem[[:space:]]|[^[:space:]]+[[:space:]]+[^[:space:]]*\/QModem([.;/[:space:]]|$))/Id' "$feeds_file"
   fi
 done
+if [ -f feeds.lock ]; then
+  echo ">> [FEEDS LOCK] Enforcing locked feed commits from feeds.lock..."
+  python3 - << 'PYLOCK'
+import os, re, shutil, subprocess, sys
+
+locks = {}
+with open("feeds.lock", "r", encoding="utf-8") as f:
+    for raw in f:
+        s = raw.strip()
+        if not s or s.startswith("#"):
+            continue
+        parts = s.split()
+        if len(parts) >= 2 and re.fullmatch(r"[0-9a-f]{40}", parts[1]):
+            locks[parts[0]] = parts[1]
+
+out_lines = []
+with open("feeds.conf.default", "r", encoding="utf-8") as f:
+    for raw in f:
+        s = raw.strip()
+        if not s or s.startswith("#"):
+            continue
+        parts = s.split()
+        if len(parts) < 3 or not parts[0].startswith("src-git"):
+            out_lines.append(raw)
+            continue
+        ftype, fname, spec = parts[0], parts[1], parts[2]
+        if fname not in locks:
+            print(f"[FATAL] Feed '{fname}' missing 40-hex SHA in feeds.lock!", file=sys.stderr)
+            sys.exit(1)
+        url = spec.split(";", 1)[0].split("^", 1)[0]
+        sha = locks[fname]
+        # Strip ;branch before appending ^sha40 (scripts/feeds splits ';' before '^')
+        out_lines.append(f"src-git {fname} {url}^{sha}\n")
+        feed_dir = os.path.join("feeds", fname)
+        if os.path.isdir(feed_dir):
+            cur = subprocess.run(["git", "-C", feed_dir, "rev-parse", "HEAD"], capture_output=True, text=True)
+            if cur.returncode != 0 or cur.stdout.strip().lower() != sha:
+                shutil.rmtree(feed_dir, ignore_errors=True)
+
+with open("feeds.conf", "w", encoding="utf-8", newline="\n") as f:
+    f.writelines(out_lines)
+PYLOCK
+fi
 ./scripts/feeds update -a || ./scripts/feeds update -f -a
+if [ -f feeds.lock ]; then
+  python3 - << 'PYVERIFY'
+import re, subprocess, sys
+with open("feeds.lock", "r", encoding="utf-8") as f:
+    for raw in f:
+        s = raw.strip()
+        if not s or s.startswith("#"):
+            continue
+        parts = s.split()
+        if len(parts) >= 2 and re.fullmatch(r"[0-9a-f]{40}", parts[1]):
+            fname, sha = parts[0], parts[1]
+            cur = subprocess.run(["git", "-C", f"feeds/{fname}", "rev-parse", "HEAD"], capture_output=True, text=True)
+            if cur.returncode != 0 or cur.stdout.strip().lower() != sha:
+                print(f"[FATAL] Feed '{fname}' HEAD={cur.stdout.strip()} != locked {sha}!", file=sys.stderr)
+                sys.exit(1)
+print("  [PASS] All feeds verified against feeds.lock SHAs.")
+PYVERIFY
+fi
 ACTIVE_FEEDS_CONF="feeds.conf.default"
 [ -f feeds.conf ] && ACTIVE_FEEDS_CONF="feeds.conf"
 while read -r ftype fname _rest; do
@@ -391,6 +452,7 @@ for mk in ("target/linux/mediatek/image/filogic.mk", "target/linux/mediatek/imag
 PYEOF
 
 ./scripts/feeds install -a
+rm -f feeds.conf
 
 for f in \
   feeds/nss_packages/qca-nss-ecm/Makefile \
