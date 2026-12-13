@@ -30,7 +30,7 @@ _emmc_checked_tar_dd() {
 	} | dd of="$_dev" bs=512 >"$_ddlog" 2>&1
 	_drc=$?
 	cat "$_ddlog" >&2 2>/dev/null || true
-	_blks=$(grep "records out" "$_ddlog" 2>/dev/null | cut -d' ' -f1)
+	_blks=$(awk '/records out/{split($1,a,"+"); print (a[1]+0)+((a[2]+0>0)?1:0); exit}' "$_ddlog" 2>/dev/null)
 	_trc=$(cat "$_trc_f" 2>/dev/null)
 	rm -f "$_trc_f" "$_ddlog"
 	[ "$_drc" -eq 0 ] && [ "${_trc:-1}" -eq 0 ] && case "$_blks" in ''|*[!0-9]*|0) return 1 ;; esac || return 1
@@ -133,7 +133,7 @@ emmc_upgrade_fit() {
 		{ get_image "$fit_file" | fwtool -i /dev/null -T -; echo $? > "$_irc_f"; } | dd of="$EMMC_KERN_DEV" bs=512 >"$_ddlog" 2>&1
 		_drc=$?
 		cat "$_ddlog" >&2 2>/dev/null || true
-		_blks=$(grep "records out" "$_ddlog" 2>/dev/null | cut -d' ' -f1)
+		_blks=$(awk '/records out/{split($1,a,"+"); print (a[1]+0)+((a[2]+0>0)?1:0); exit}' "$_ddlog" 2>/dev/null)
 		_irc=$(cat "$_irc_f" 2>/dev/null)
 		rm -f "$_irc_f" "$_ddlog"
 		[ "$_drc" -eq 0 ] && [ "${_irc:-1}" -eq 0 ] && case "$_blks" in ''|*[!0-9]*|0) return 1 ;; esac || return 1
