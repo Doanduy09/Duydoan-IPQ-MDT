@@ -20,8 +20,10 @@ import subprocess
 import sys
 
 ACTIVE_STATUSES = {"in_progress", "queued", "pending", "waiting", "requested"}
-FAILED_GRACE_HOURS = 1.0
+FAILED_GRACE_HOURS = 168.0
 ARTIFACT_GRACE_HOURS = 1.0
+DIAG_ARTIFACT_GRACE_HOURS = 168.0
+DIAG_ARTIFACT_PREFIXES = ("sync-trial-", "trial-", "build-failure-")
 GENERATED_TAG_RE = re.compile(r"(.+-)\d{4}\.\d{2}\.\d{2}-\d{4}(?:-r\d+-a\d+)?")
 
 ACTIVE_CACHE_PREFIXES = sorted(
@@ -149,6 +151,11 @@ def purge_old_workflow_runs(
         if con == "success" and kept_success < keep_success:
             kept_success += 1
             continue
+        if con in {"failure", "cancelled", "startup_failure", "timed_out"}:
+            ref_ts = str(r.get("updatedAt") or r.get("createdAt") or "")
+            age_h = age_hours_utc(ref_ts, now_utc)
+            if age_h is None or age_h < FAILED_GRACE_HOURS:
+                continue
         if safe_delete_run(repo, rid):
             deleted += 1
     print(f">> [PRE-CLEAN] Purged {deleted} old run(s) for '{wf_name}' (kept {kept_success} recent success).", flush=True)
@@ -207,9 +214,7 @@ def _get_published_max_rid_by_prefix(repo: str) -> dict[str, int]:
 
 
 def _fallback_artifact_is_superseded(aname: str, wr_id: int, max_by_pref: dict[str, int], superseded: set[int]) -> bool:
-    if wr_id in superseded:
-        return True
-    # Name format: release-fallback-<prefix>r<run_id>-a<attempt>
+    # Name format: release-fallback-<prefix>r<run_id>-a<attempt> (never blanket-supersede unrelated targets in subset runs)
     m = re.match(r"^release-fallback-(.+)-r(\d+)-a\d+$", aname)
     if m:
         pref = m.group(1) + "-"
@@ -251,6 +256,10 @@ def purge_completed_artifacts(
         if aname.startswith("release-fallback-"):
             is_sup = _fallback_artifact_is_superseded(aname, wf_run_id, max_by_pref, superseded)
             if not is_sup and (age_h is None or age_h < 24.0):
+                protected_runs.add(wf_run_id)
+                continue
+        elif aname.startswith(DIAG_ARTIFACT_PREFIXES):
+            if age_h is None or age_h < DIAG_ARTIFACT_GRACE_HOURS:
                 protected_runs.add(wf_run_id)
                 continue
         elif wf_run_id not in superseded:

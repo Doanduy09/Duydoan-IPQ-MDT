@@ -99,7 +99,11 @@ jobs:
                           if not superseded and age_h < 24.0:
                               protected_artifact_runs.add(wr_id)
                           continue
-                      # Only short grace window (1.0h) unless run is superseded by a newer build below
+                      if aname.startswith(("sync-trial-", "trial-", "build-failure-")):
+                          if age_h < 168.0:
+                              protected_artifact_runs.add(wr_id)
+                          continue
+                      # Short grace window (1.0h) for other transient artifacts
                       if age_h < 1.0:
                           protected_artifact_runs.add(wr_id)
                   while aidx < len(art_raw) and art_raw[aidx].isspace():
@@ -196,8 +200,8 @@ jobs:
                           age_hours = (now_utc - dt).total_seconds() / 3600.0
                       except Exception:
                           age_hours = 0.0
-                  if not has_newer_build and age_hours < 1.0:
-                      print(f"🛡️ [GIỮ LOG TẠM <1H] Run {rid} ({conclusion}, {age_hours:.1f}h < 1h)")
+                  if age_hours < 168.0:
+                      print(f"🛡️ [GIỮ LOG LỖI <7D] Run {rid} ({conclusion}, {age_hours:.1f}h < 168h)")
                       continue
                   print(f"🗑️ [XÓA LỖI/HỦY CŨ] Run {rid} ({conclusion})")
                   if safe_delete_run(repo, rid):
