@@ -68,13 +68,17 @@ jobs:
       - name: Install Host Build Prerequisites (Trial Env Match)
         run: |
           set -euo pipefail
+          if [ -s /etc/apt/sources.list.d/ubuntu.sources ] || [ -s /etc/apt/sources.list.d/ubuntu.list ] || grep -qE '^[[:space:]]*deb[[:space:]]' /etc/apt/sources.list 2>/dev/null; then
+            sudo find /etc/apt/sources.list.d -maxdepth 1 -type f ! -name 'ubuntu.sources' ! -name 'ubuntu.list' -delete || true
+          fi
           for attempt in 1 2 3; do
-            if sudo apt-get update -qq && sudo apt-get install -y -qq \
+            if sudo DEBIAN_FRONTEND=noninteractive apt-get -o Acquire::Retries=5 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30 update -qq && sudo DEBIAN_FRONTEND=noninteractive apt-get -o Acquire::Retries=5 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30 install -y -qq \
               build-essential clang flex bison g++ gawk gettext git \
               libncurses-dev libssl-dev python3-setuptools rsync swig \
               unzip zlib1g-dev file wget zstd >/dev/null; then
               exit 0
             fi
+            sudo rm -rf /var/lib/apt/lists/* || true
             sleep 10
           done
           exit 1
@@ -419,8 +423,11 @@ jobs:
             rm -rf "$GITHUB_WORKSPACE/$d"
             ln -sfn "/mnt/build_wrt/$d" "$GITHUB_WORKSPACE/$d"
           done
+          if [ -s /etc/apt/sources.list.d/ubuntu.sources ] || [ -s /etc/apt/sources.list.d/ubuntu.list ] || grep -qE '^[[:space:]]*deb[[:space:]]' /etc/apt/sources.list 2>/dev/null; then
+            sudo find /etc/apt/sources.list.d -maxdepth 1 -type f ! -name 'ubuntu.sources' ! -name 'ubuntu.list' -delete || true
+          fi
           for attempt in 1 2 3; do
-            if sudo apt-get update -qq && sudo apt-get install -y -qq \
+            if sudo DEBIAN_FRONTEND=noninteractive apt-get -o Acquire::Retries=5 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30 update -qq && sudo DEBIAN_FRONTEND=noninteractive apt-get -o Acquire::Retries=5 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30 install -y -qq \
               ack antlr3 asciidoc autoconf automake autopoint binutils bison build-essential \
               bzip2 ccache cmake cpio curl device-tree-compiler ecj fastjar flex gawk gettext \
               gcc-multilib g++-multilib git gperf haveged help2man intltool libelf-dev libglib2.0-dev \
@@ -431,6 +438,7 @@ jobs:
               uglifyjs upx-ucl unzip vim wget xmlto xxd zlib1g-dev zstd file >/dev/null; then
               exit 0
             fi
+            sudo rm -rf /var/lib/apt/lists/* || true
             sleep 10
           done
           exit 1
