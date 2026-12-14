@@ -193,6 +193,7 @@ function handle_setup(data) {
             get: () => { return sprintf("%02d", i); }
         }
     })();
+    let pending_vifs = [];
 
     // keep iterating sequence for config.interfaces
     // we assume that UCI arrays are ordered
@@ -236,8 +237,8 @@ function handle_setup(data) {
             if (!config.disabled) {
                 // if previous ifaces were disabled, netifd idx may mismatch with UCI index
                 log.info(`[Setup] Add interface: ${idx} -> ${calc_ifname} (mode: ${mode}, netifd idx: ${netifd_idx.get()})`);
-                // here set vif with real netifd idx
-                netifd.set_vif(netifd_idx.get(), calc_ifname);
+                // Defer vif registration until cfg.setup() finishes so netifd doesn't race bridge add before radio init
+                push(pending_vifs, { idx: netifd_idx.get(), ifname: calc_ifname });
                 // increase the netifd idx
                 netifd_idx.increase();
             } else {
@@ -253,6 +254,8 @@ function handle_setup(data) {
     if (data.data?.profile_hash)
         netifd.set_data({});
     let applied = cfg.setup(data, all_devs);
+    for (let vif in pending_vifs)
+        netifd.set_vif(vif.idx, vif.ifname);
     netifd.set_data(applied);
     // notify netifd to setup
 	netifd.set_up();
