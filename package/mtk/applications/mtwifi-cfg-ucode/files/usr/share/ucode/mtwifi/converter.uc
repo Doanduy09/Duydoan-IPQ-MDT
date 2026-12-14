@@ -178,7 +178,10 @@ export function convert(uci_cfg) {
 	}
 
     // TWT, ALWAYS set to 0 for NON AX devices
-	dat.TWTSupport = (is_ax && conf.twt) ? conf.twt : "0";
+	let twt_val = (is_ax && conf.twt) ? conf.twt : "0";
+	if (twt_val === true || twt_val === false)
+		twt_val = twt_val ? "1" : "0";
+	dat.TWTSupport = twt_val;
 
 	// chip-wide cfgs
 	// for DBDC cards, only set for main DEVICE
@@ -188,8 +191,11 @@ export function convert(uci_cfg) {
 			let uci_key = k;
 			let dat_key = v[0];
 			let def_val = v[1];
-			// priority: uci_key, default value
-			dat[dat_key] = conf[uci_key] || def_val;
+			// priority: uci_key, default value; coerce UCI booleans to DAT 1/0
+			let val = (conf[uci_key] != null && conf[uci_key] !== "") ? conf[uci_key] : def_val;
+			if (val === true || val === false)
+				val = val ? "1" : "0";
+			dat[dat_key] = val;
 		}
 	}
 
