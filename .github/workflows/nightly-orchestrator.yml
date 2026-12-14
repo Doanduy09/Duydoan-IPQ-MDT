@@ -263,25 +263,43 @@ jobs:
                   return rid
               raise RuntimeError(f"API dispatch for {wf} returned no workflow_run_id: {raw!r}")
 
+          self_info = gh_api_json(f"repos/{REPO}/actions/runs/{SELF_RUN_ID}") if SELF_RUN_ID > 0 else None
+          SELF_WORKFLOW_ID = int((self_info or {}).get("workflow_id") or 0)
+          if SELF_WORKFLOW_ID <= 0:
+              wf_self = gh_api_json(f"repos/{REPO}/actions/workflows/nightly-orchestrator.yml")
+              SELF_WORKFLOW_ID = int((wf_self or {}).get("id") or 0)
+
+          def is_self_orchestrator_run(r):
+              if int(r.get("id") or 0) == SELF_RUN_ID:
+                  return True
+              if SELF_WORKFLOW_ID > 0 and int(r.get("workflow_id") or 0) == SELF_WORKFLOW_ID:
+                  return True
+              rpath = str(r.get("path") or "").split("@", 1)[0]
+              return rpath == ".github/workflows/nightly-orchestrator.yml" or rpath.endswith("/nightly-orchestrator.yml")
+
           def count_effective_child_jobs(tracked):
-              runs_data = gh_api_json(f"repos/{REPO}/actions/runs?per_page=50")
+              runs_data = gh_api_json(f"repos/{REPO}/actions/runs?status=in_progress&per_page=100")
               if runs_data is None:
-                  return 0, 99, 1
+                  return len(tracked), 99, 1
               extra_rids = {
                   int(r["id"]) for r in runs_data.get("workflow_runs", [])
-                  if int(r["id"]) != SELF_RUN_ID and int(r["id"]) not in tracked and r.get("status") != "completed"
+                  if not is_self_orchestrator_run(r)
+                  and int(r["id"]) not in tracked
+                  and r.get("status") == "in_progress"
               }
-              active_runs, effective_jobs, api_errs = 0, 0, 0
+              tracked_active, effective_jobs, api_errs = 0, 0, 0
               for rid, exp_cost in list(tracked.items()) + [(r, 1) for r in sorted(extra_rids)]:
                   info = gh_api_json(f"repos/{REPO}/actions/runs/{rid}")
                   if info is None:
-                      active_runs += 1
+                      if rid in tracked:
+                          tracked_active += 1
                       effective_jobs += max(exp_cost, 1)
                       api_errs += 1
                       continue
                   if info.get("status") == "completed":
                       continue
-                  active_runs += 1
+                  if rid in tracked:
+                      tracked_active += 1
                   jobs = gh_paginated_jobs(rid)
                   if jobs is None:
                       effective_jobs += max(exp_cost, 1)
@@ -289,7 +307,7 @@ jobs:
                       continue
                   unfinished = sum(1 for j in jobs if j.get("status") != "completed")
                   effective_jobs += max(unfinished, exp_cost if (len(jobs) <= 1 and rid in tracked) else 1)
-              return active_runs, effective_jobs, api_errs
+              return tracked_active, effective_jobs, api_errs
 
           def verify_release_groups(tracked_rids=None):
               releases = gh_paginated_list(f"repos/{REPO}/releases?per_page=100", None)
@@ -315,12 +333,12 @@ jobs:
               return sorted(matched_by_group.keys()), missing, "ok"
 
           if DRY_RUN:
-              ar, eff, errs = count_effective_child_jobs({})
+              ta, eff, errs = count_effective_child_jobs({})
               wf_raw = gh_cmd(["workflow", "list", "-R", REPO, "-a", "--json", "name,state"])
               wf_cnt = len(json.loads(wf_raw)) if wf_raw else 0
               present_g, missing_g, g_err = verify_release_groups(tracked_rids=None)
-              log(f"[DRY-RUN OK] workflows={wf_cnt} active_child_runs={ar} effective_child_jobs={eff}/{MAX_CHILD_JOBS} release_groups={len(present_g)}/22 api_errs={errs}")
-              summary(f"### Dry-Run Verified\n- Workflows visible: `{wf_cnt}`\n- Active child runs: `{ar}`, effective child jobs: `{eff}/{MAX_CHILD_JOBS}`\n- Current published groups: `{len(present_g)}/22` (missing: `{missing_g}`)\n- API errors: `{errs}`")
+              log(f"[DRY-RUN OK] workflows={wf_cnt} tracked_active={ta} effective_child_jobs={eff}/{MAX_CHILD_JOBS} release_groups={len(present_g)}/22 api_errs={errs}")
+              summary(f"### Dry-Run Verified\n- Workflows visible: `{wf_cnt}`\n- Tracked active runs: `{ta}`, effective child jobs: `{eff}/{MAX_CHILD_JOBS}`\n- Current published groups: `{len(present_g)}/22` (missing: `{missing_g}`)\n- API errors: `{errs}`")
               sys.exit(0 if errs == 0 and g_err == "ok" and wf_cnt >= 8 else 1)
 
           log(f">>> [PHASE 2 START] Sync={SYNC_CONC}, MAX_CHILD_JOBS={MAX_CHILD_JOBS}, BUILD_BUDGET={(BUILD_DEADLINE - JOB_START_MONO)/60:.0f}m, GLOBAL_CAP=320m")
@@ -329,11 +347,14 @@ jobs:
           build_timed_out = False
 
           while time.monotonic() < GLOBAL_DEADLINE:
-              ar, eff, errs = count_effective_child_jobs(tracked)
+              ta, eff, errs = count_effective_child_jobs(tracked)
+              if not pending and ta == 0 and errs == 0:
+                  log(f"[SLOTS] All {len(tracked)} tracked builds completed (effective_other_jobs={eff}/{MAX_CHILD_JOBS}).")
+                  break
               if time.monotonic() >= BUILD_DEADLINE:
-                  if pending or ar > 0:
+                  if pending or ta > 0:
                       build_timed_out = True
-                      msg = f"❌ <b>[Nightly Build Hết Quỹ Thời Gian Phase Build]</b> Còn active={ar}, queued={len(pending)} -> dừng chờ để kiểm tra fallback & bảo toàn bản quay lui."
+                      msg = f"❌ <b>[Nightly Build Hết Quỹ Thời Gian Phase Build]</b> Còn tracked_active={ta}, queued={len(pending)} -> dừng chờ để kiểm tra fallback & bảo toàn bản quay lui."
                       log(msg)
                       send_tg(msg)
                   break
@@ -346,7 +367,7 @@ jobs:
                           rid = dispatch_exact(wf, inputs_dict)
                           tracked[rid] = cost
                           eff += cost
-                          ar += 1
+                          ta += 1
                           dispatched = True
                           log(f"[SLOT FILL] Dispatched {wf} (+{cost}, exact_run_id={rid}) -> reserved={eff}/{MAX_CHILD_JOBS}")
                       else:
@@ -357,8 +378,8 @@ jobs:
                   time.sleep(15)
                   continue
 
-              log(f"[SLOTS] active_runs={ar} effective_jobs={eff}/{MAX_CHILD_JOBS} api_errs={errs} queued={len(pending)}")
-              if not pending and ar == 0 and errs == 0:
+              log(f"[SLOTS] tracked_active={ta} effective_jobs={eff}/{MAX_CHILD_JOBS} api_errs={errs} queued={len(pending)}")
+              if not pending and ta == 0 and errs == 0:
                   break
               time.sleep(30 if pending else 60)
 
