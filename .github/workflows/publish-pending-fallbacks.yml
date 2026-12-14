@@ -36,7 +36,21 @@ jobs:
         run: |
           sudo mkdir -p /mnt/fb_work
           sudo chown "$USER:$USER" /mnt/fb_work
-          command -v aria2c >/dev/null 2>&1 && command -v unsquashfs >/dev/null 2>&1 || (sudo apt-get update -qq && sudo apt-get install -y -qq aria2 squashfs-tools)
+          if ! command -v aria2c >/dev/null 2>&1 || ! command -v unsquashfs >/dev/null 2>&1; then
+            if [ -s /etc/apt/sources.list.d/ubuntu.sources ] || [ -s /etc/apt/sources.list.d/ubuntu.list ] || grep -qE '^[[:space:]]*deb[[:space:]]' /etc/apt/sources.list 2>/dev/null; then
+              sudo find /etc/apt/sources.list.d -maxdepth 1 -type f ! -name 'ubuntu.sources' ! -name 'ubuntu.list' -delete || true
+            fi
+            apt_ok=0
+            for attempt in 1 2 3; do
+              if sudo DEBIAN_FRONTEND=noninteractive apt-get -o Acquire::Retries=5 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30 -qq update && sudo DEBIAN_FRONTEND=noninteractive apt-get -o Acquire::Retries=5 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30 install -y -qq --no-install-recommends aria2 squashfs-tools; then
+                apt_ok=1
+                break
+              fi
+              sudo rm -rf /var/lib/apt/lists/* || true
+              sleep 10
+            done
+            [ "$apt_ok" -eq 1 ] || exit 1
+          fi
           df -h / /mnt
 
       - name: Discover & Publish Pending Fallback Artifacts (Direct SAS Stream)
