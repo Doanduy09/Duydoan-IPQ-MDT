@@ -1175,6 +1175,75 @@ def _ota_ver_tuple(ver: str) -> tuple[str, int, int]:
     return (d_digits, int(rm.group(1)) if rm else 0, int(am.group(1)) if am else 0)
 
 
+def _clean_changelog_line(text: str) -> str:
+    s = re.sub(r"[\x00-\x1f\x7f]+", " ", str(text or "")).strip()
+    s = re.sub(r"\s*\[skip ci\]\s*", " ", s, flags=re.IGNORECASE).strip()
+    return (s[:137] + "...") if len(s) > 140 else s
+
+
+def collect_ota_changelog(
+    repo: str,
+    prev_sha: str,
+    source_sha: str,
+    prev_changelog: list[str] | None = None,
+) -> list[str]:
+    prev_s = (prev_sha or "").strip().lower()
+    src_s = (source_sha or "").strip().lower()
+    if prev_s and prev_s == src_s and prev_changelog:
+        return [c for c in (_clean_changelog_line(x) for x in prev_changelog) if c][:8]
+
+    subjects: list[str] = []
+    if re.fullmatch(r"[0-9a-f]{40}", prev_s) and re.fullmatch(r"[0-9a-f]{40}", src_s) and prev_s != src_s:
+        res = run_gh(["api", f"repos/{repo}/compare/{prev_s}...{src_s}"], timeout=45)
+        if res.returncode == 0 and res.stdout.strip():
+            try:
+                cdata = json.loads(res.stdout)
+                commits = list(reversed(cdata.get("commits") or []))
+                for c in commits:
+                    msg = ((c.get("commit") or {}).get("message") or "").splitlines()
+                    parents = c.get("parents") or []
+                    if len(parents) <= 1 and msg and msg[0].strip():
+                        subjects.append(msg[0])
+                if not subjects:
+                    for c in commits:
+                        msg = ((c.get("commit") or {}).get("message") or "").splitlines()
+                        if msg and msg[0].strip():
+                            subjects.append(msg[0])
+            except Exception:
+                subjects = []
+
+    if not subjects and re.fullmatch(r"[0-9a-f]{40}", src_s):
+        res = run_gh(["api", f"repos/{repo}/commits?sha={src_s}&per_page=10"], timeout=45)
+        if res.returncode == 0 and res.stdout.strip():
+            try:
+                arr = json.loads(res.stdout)
+                if isinstance(arr, list):
+                    for c in arr:
+                        msg = ((c.get("commit") or {}).get("message") or "").splitlines()
+                        parents = c.get("parents") or []
+                        if len(parents) <= 1 and msg and msg[0].strip():
+                            subjects.append(msg[0])
+                    if not subjects:
+                        for c in arr:
+                            msg = ((c.get("commit") or {}).get("message") or "").splitlines()
+                            if msg and msg[0].strip():
+                                subjects.append(msg[0])
+            except Exception:
+                subjects = []
+
+    out: list[str] = []
+    seen: set[str] = set()
+    for subj in subjects:
+        cl = _clean_changelog_line(subj)
+        if not cl or cl in seen:
+            continue
+        seen.add(cl)
+        out.append(cl)
+        if len(out) >= 8:
+            break
+    return out
+
+
 def publish_ota_manifest(
     repo: str,
     tag: str,
@@ -1192,12 +1261,9 @@ def publish_ota_manifest(
         return
 
     with tempfile.TemporaryDirectory() as tmpd:
-        mpath = os.path.join(tmpd, f"{ota_group}.json")
-        with open(mpath, "w", encoding="utf-8", newline="\n") as mf:
-            json.dump(manifest, mf, separators=(",", ":"), ensure_ascii=False)
-            mf.write("\n")
-
         chk = run_gh(["release", "view", "ota-manifest", "--repo", repo], timeout=45)
+        prev_sha = ""
+        prev_changelog: list[str] = []
         if chk.returncode == 0:
             cur_mf_p = os.path.join(tmpd, "cur_remote.json")
             dl_cur = run_gh(
@@ -1206,7 +1272,12 @@ def publish_ota_manifest(
             )
             if dl_cur.returncode == 0 and os.path.isfile(cur_mf_p):
                 try:
-                    cur_ver = str(json.load(open(cur_mf_p, "r", encoding="utf-8")).get("version") or "")
+                    with open(cur_mf_p, "r", encoding="utf-8") as cf:
+                        cur_obj = json.load(cf)
+                    cur_ver = str(cur_obj.get("version") or "")
+                    prev_sha = str(cur_obj.get("source_sha") or "")
+                    if isinstance(cur_obj.get("changelog"), list):
+                        prev_changelog = [str(x) for x in cur_obj["changelog"]]
                     if cur_ver and _ota_ver_tuple(cur_ver) > _ota_ver_tuple(manifest["version"]):
                         print(
                             f">> [OTA SKIP] Remote ota-manifest/{ota_group}.json is newer ({cur_ver} > {manifest['version']}); refusing downgrade overwrite.",
@@ -1215,6 +1286,14 @@ def publish_ota_manifest(
                         return
                 except Exception as exc:
                     print(f"[WARN] Could not parse existing remote manifest {ota_group}.json ({exc}); proceeding.", flush=True)
+
+        manifest["published_at"] = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        manifest["changelog"] = collect_ota_changelog(repo, prev_sha, source_sha, prev_changelog)
+
+        mpath = os.path.join(tmpd, f"{ota_group}.json")
+        with open(mpath, "w", encoding="utf-8", newline="\n") as mf:
+            json.dump(manifest, mf, separators=(",", ":"), ensure_ascii=False)
+            mf.write("\n")
         if chk.returncode != 0:
             crt = run_gh(
                 [
