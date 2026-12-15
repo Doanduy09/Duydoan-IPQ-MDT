@@ -1,8 +1,8 @@
 # Auto-locked feed commits (name sha40 url branch_or_HEAD)
-packages	7ee8a249234a7f8dd49aefb6d099d3686ae28c97	https://github.com/coolsnowwolf/packages.git	HEAD
-luci	47076c54351dd81df28edd91bb18859c2cf3b604	https://github.com/coolsnowwolf/luci.git	openwrt-25.12
+packages	e8415a246fc3e22dd2d1fe84f7c7edf86354bb4f	https://github.com/coolsnowwolf/packages.git	HEAD
+luci	583c927725466c9cc78569471f11a47e16a42fe6	https://github.com/coolsnowwolf/luci.git	openwrt-25.12
 routing	2d0f967bd6bd95d4c0d3c330e4713e79d75b4c54	https://github.com/coolsnowwolf/routing.git	HEAD
 telephony	d3bcb153813b1ff34b3dd0f1bf0dc913984f2921	https://github.com/coolsnowwolf/telephony.git	HEAD
 video	3a27d96d3b65355df0f25d5bd30d9795f477c717	https://github.com/coolsnowwolf/video	HEAD
-passwall_packages	21737c8705fee0f8deaf95acc024fce5038b68cd	https://github.com/Openwrt-Passwall/openwrt-passwall-packages.git	main
-passwall2	ff44db70d5d3460a1f65fc75be0ab640024aaeab	https://github.com/Openwrt-Passwall/openwrt-passwall2.git	main
+passwall_packages	c3dc849a9ed30c0620dc0f27d14f7d15c3e449c7	https://github.com/Openwrt-Passwall/openwrt-passwall-packages.git	main
+passwall2	6c119265481f9b4ab8c1857b8c077422275860e5	https://github.com/Openwrt-Passwall/openwrt-passwall2.git	main
