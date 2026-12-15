@@ -945,16 +945,56 @@ def load_fallback_env(fallback_dir: str) -> None:
 
 
 def verify_published_release(repo: str, tag: str, release_id: int, source_sha: str) -> None:
-    post_tag = run_gh(["api", f"repos/{repo}/git/ref/tags/{tag}"], timeout=60)
-    if post_tag.returncode != 0:
-        raise RuntimeError(f"Release tag ref check failed for {tag}: {post_tag.stderr.strip()}")
+    verify_delays = (2, 4, 8, 12, 20)
+    post_tag = None
+    last_err = ""
+    for attempt in range(len(verify_delays) + 1):
+        try:
+            post_tag = run_gh(["api", f"repos/{repo}/git/ref/tags/{tag}"], timeout=60)
+        except subprocess.TimeoutExpired:
+            post_tag = None
+            last_err = "Timeout after 60s"
+        else:
+            if post_tag.returncode == 0:
+                break
+            last_err = (post_tag.stderr or post_tag.stdout or "").strip()
+            if "http 404" not in last_err.lower() and not is_retryable(last_err):
+                raise RuntimeError(f"Release tag ref check failed for {tag}: {last_err}")
+        if attempt < len(verify_delays):
+            wait_s = verify_delays[attempt]
+            print(f"[WARN] verify tag ref {tag} transient ({last_err[:160]}) -> retry in {wait_s}s...", flush=True)
+            time.sleep(wait_s)
+    if post_tag is None or post_tag.returncode != 0:
+        raise RuntimeError(f"Release tag ref check failed for {tag}: {last_err}")
     post_tag_obj = json.loads(post_tag.stdout)["object"]
     if post_tag_obj["type"] != "commit" or post_tag_obj["sha"].lower() != source_sha:
         raise RuntimeError(f"Release tag {tag} does not point to {source_sha}")
-    post_rel = run_gh(["api", f"repos/{repo}/releases/{release_id}"], timeout=60)
-    if post_rel.returncode != 0:
-        raise RuntimeError(f"Release state verification failed for id={release_id}: {post_rel.stderr.strip()}")
-    post_rel_obj = json.loads(post_rel.stdout)
+
+    post_rel = None
+    post_rel_obj = None
+    last_err = ""
+    for attempt in range(len(verify_delays) + 1):
+        try:
+            post_rel = run_gh(["api", f"repos/{repo}/releases/{release_id}"], timeout=60)
+        except subprocess.TimeoutExpired:
+            post_rel = None
+            last_err = "Timeout after 60s"
+        else:
+            if post_rel.returncode == 0:
+                post_rel_obj = json.loads(post_rel.stdout)
+                if post_rel_obj.get("draft") is False:
+                    break
+                last_err = f"draft={post_rel_obj.get('draft')!r} (waiting for publish propagation)"
+            else:
+                last_err = (post_rel.stderr or post_rel.stdout or "").strip()
+                if "http 404" not in last_err.lower() and not is_retryable(last_err):
+                    raise RuntimeError(f"Release state verification failed for id={release_id}: {last_err}")
+        if attempt < len(verify_delays):
+            wait_s = verify_delays[attempt]
+            print(f"[WARN] verify release id={release_id} transient ({last_err[:160]}) -> retry in {wait_s}s...", flush=True)
+            time.sleep(wait_s)
+    if post_rel is None or post_rel.returncode != 0 or post_rel_obj is None:
+        raise RuntimeError(f"Release state verification failed for id={release_id}: {last_err}")
     if (
         post_rel_obj.get("draft") is not False
         or post_rel_obj.get("tag_name") != tag
