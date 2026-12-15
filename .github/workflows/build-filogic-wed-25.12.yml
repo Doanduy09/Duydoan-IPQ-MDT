@@ -644,6 +644,7 @@ jobs:
           lines.extend([
               "",
               "#### ⚠️ Lưu Ý Flash An Toàn:",
+              "- **U-Boot Khuyến Nghị cho MT798x (`ubootmod` / NR3053 / 32X6)**: Dùng [VIKINGYFY/bl-mt798x-dhcpd](https://github.com/VIKINGYFY/bl-mt798x-dhcpd) (bản từ `2026-12-12` trở đi đã vá `saveenv` sau khi chuyển NMBM → raw NAND, có sẵn DHCPD + WebUI 2025).",
               "- **Không giữ cấu hình cũ (`Keep settings`)** khi chuyển từ bản **`mt76`** (`SNAPSHOT`) sang **`mt_wifi` + HNAT/WED** (`25.12`).",
               "- Đối chiếu mã kiểm tra trong tệp `sha256sums` đi kèm trước khi nạp firmware.",
           ])

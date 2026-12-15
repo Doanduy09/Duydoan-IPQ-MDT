@@ -1,0 +1,99 @@
+name: "[Hệ Thống] Security & Upstream Drift Watch (25.12 / LEDE)"
+
+on:
+  schedule:
+    - cron: '0 2 * * 0' # Every Sunday 09:00 UTC+7
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check-drift:
+    name: "Audit Security & Upstream Drift (Read-Only)"
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Check package & kernel drift across 25.12 / LEDE branches
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TG_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TG_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          REPO: ${{ github.repository }}
+        run: |
+          python3 - << 'PYEOF'
+          import base64, json, os, re, subprocess, urllib.parse, urllib.request
+
+          repo = os.environ["REPO"]
+          tg_tok = os.environ.get("TG_BOT_TOKEN", "")
+          tg_chat = os.environ.get("TG_CHAT_ID", "")
+
+          def gh_file(target_repo: str, path: str, ref: str) -> str:
+              r = subprocess.run(
+                  ["gh", "api", f"repos/{target_repo}/contents/{path}?ref={ref}", "--jq", ".content"],
+                  capture_output=True, text=True, timeout=30,
+              )
+              if r.returncode != 0 or not r.stdout.strip():
+                  return ""
+              return base64.b64decode(r.stdout.strip()).decode("utf-8", errors="replace")
+
+          def pkg_ver(txt: str) -> str:
+              if not txt:
+                  return "?"
+              v = re.search(r"^PKG_(?:UPSTREAM_)?VERSION:=(.+)$", txt, re.M)
+              rel = re.search(r"^PKG_RELEASE:=(.+)$", txt, re.M)
+              kv = re.search(r"^LINUX_VERSION-6\.(?:12|18)\s*=\s*(.+)$", txt, re.M)
+              if kv:
+                  return kv.group(1).strip()
+              if v:
+                  return f"{v.group(1).strip()}-r{rel.group(1).strip() if rel else '?'}"
+              return "?"
+
+          checks = [
+              ("qualcomm-nss-25.12", "LiBwrt/LibWrt", "25.12-nss", [
+                  ("openssl", "package/libs/openssl/Makefile"),
+                  ("dnsmasq", "package/network/services/dnsmasq/Makefile"),
+                  ("dropbear", "package/network/services/dropbear/Makefile"),
+                  ("busybox", "package/utils/busybox/Makefile"),
+                  ("mac80211", "package/kernel/mac80211/Makefile"),
+                  ("kernel-6.12", "target/linux/generic/kernel-6.12"),
+              ]),
+              ("filogic-wed-25.12", "immortalwrt/immortalwrt", "openwrt-25.12", [
+                  ("openssl", "package/libs/openssl/Makefile"),
+                  ("dnsmasq", "package/network/services/dnsmasq/Makefile"),
+                  ("dropbear", "package/network/services/dropbear/Makefile"),
+                  ("busybox", "package/utils/busybox/Makefile"),
+                  ("odhcp6c", "package/network/ipv6/odhcp6c/Makefile"),
+              ]),
+              ("qualcommbe-wifi7", "immortalwrt/immortalwrt", "master", [
+                  ("openssl", "package/libs/openssl/Makefile"),
+                  ("dropbear", "package/network/services/dropbear/Makefile"),
+              ]),
+              ("qualcommbe-wifi7", "coolsnowwolf/lede", "master", [
+                  ("kernel-6.18", "include/kernel-6.18"),
+              ]),
+          ]
+
+          drifts = []
+          for branch, up_repo, up_ref, items in checks:
+              for name, path in items:
+                  ours = pkg_ver(gh_file(repo, path, branch))
+                  theirs = pkg_ver(gh_file(up_repo, path, up_ref))
+                  status = "OK" if ours == theirs else "DRIFT"
+                  print(f"[{branch}] {name:12s}: ours={ours} | {up_repo}@{up_ref}={theirs} -> {status}")
+                  if status == "DRIFT":
+                      drifts.append(f"• <b>{branch}</b> <code>{name}</code>: <code>{ours}</code> → <code>{theirs}</code> ({up_repo})")
+
+          if drifts:
+              msg = "🛡️ <b>[Security & Upstream Drift Watch]</b>\nPhát hiện cập nhật bảo mật/upstream mới trên các nhánh 25.12 / LEDE:\n\n" + "\n".join(drifts)
+              print("\n--- DRIFT DETECTED ---\n" + "\n".join(drifts))
+              if tg_tok and tg_chat:
+                  data = urllib.parse.urlencode({"chat_id": tg_chat, "text": msg, "parse_mode": "HTML"}).encode()
+                  req = urllib.request.Request(f"https://api.telegram.org/bot{tg_tok}/sendMessage", data=data)
+                  try:
+                      urllib.request.urlopen(req, timeout=15)
+                  except Exception as exc:
+                      print(f"[WARN] Telegram notify failed: {exc}")
+          else:
+              print(">> All watched 25.12 / LEDE branches are 100% synced on security baselines.")
+          PYEOF

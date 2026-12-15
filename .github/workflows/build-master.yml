@@ -664,6 +664,7 @@ jobs:
           mid = os.environ.get("MATRIX_ID", "")
           if mid == "mediatek-filogic":
               lines.append("- **Viettel / SDMC NR3053**: Bản U-Boot gốc chọn `sdmc_mt3053` (`factory.ubi` -> `sysupgrade.bin`); bản U-BootMod chọn `viettel_nr3053` (`.itb`). **Viettel 32X6 (256MB/128MB, 1W+2L)** chỉ dùng ảnh `viettel_32x6` (`.itb`) — TUYỆT ĐỐI KHÔNG flash chéo ảnh/FIP giữa NR3053 và 32X6.")
+              lines.append("- **U-Boot Khuyến Nghị cho MT798x (`ubootmod` / NR3053 / 32X6)**: Dùng [VIKINGYFY/bl-mt798x-dhcpd](https://github.com/VIKINGYFY/bl-mt798x-dhcpd) (bản từ `2026-12-12` trở đi đã vá `saveenv` sau khi chuyển NMBM → raw NAND, có sẵn DHCPD + WebUI 2025).")
           elif mid == "ramips-mt7621":
               lines.append("- **Xiaomi Mi Router 3G / 3 Pro & Viettel vAP-120WD (`ramips-mt7621`)**: Mi 3G cài mới nạp `kernel1.bin` + `rootfs0.bin` (nâng cấp dùng `sysupgrade.bin`); Mi 3 Pro & Viettel vAP-120WD cài mới dùng `factory.bin` (nâng cấp dùng `sysupgrade.bin`).")
           elif mid == "ipq40xx-generic":
