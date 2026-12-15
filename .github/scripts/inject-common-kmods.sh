@@ -693,6 +693,17 @@ CONFIG_PACKAGE_kmod-phy-realtek=y
 CONFIG_PACKAGE_kmod-phy-aquantia=y
 CONFIG_PACKAGE_kmod-sfp=y
 CONFIG_PACKAGE_cpufreq=y
+CONFIG_PACKAGE_luci-app-cpufreq=y
+EOF
+fi
+
+# ==============================================================================
+# [B3] ROCKCHIP ARMv8 (RK33xx / RK35xx) CPUFREQ LUCI UI
+# ==============================================================================
+if grep -q '^CONFIG_TARGET_rockchip=y$' "$CFG"; then
+  cat << 'EOF' >> "$CFG"
+CONFIG_PACKAGE_cpufreq=y
+CONFIG_PACKAGE_luci-app-cpufreq=y
 EOF
 fi
 
