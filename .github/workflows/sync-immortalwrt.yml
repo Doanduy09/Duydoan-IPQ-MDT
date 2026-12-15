@@ -429,7 +429,7 @@ jobs:
           for attempt in 1 2 3; do
             if sudo DEBIAN_FRONTEND=noninteractive apt-get -o Acquire::Retries=5 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30 update -qq && sudo DEBIAN_FRONTEND=noninteractive apt-get -o Acquire::Retries=5 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30 install -y -qq \
               ack antlr3 asciidoc autoconf automake autopoint binutils bison build-essential \
-              bzip2 ccache cmake cpio curl device-tree-compiler ecj fastjar flex gawk gettext \
+              bzip2 ccache clang cmake cpio curl device-tree-compiler ecj fastjar flex gawk gettext libbpf-dev libclang-dev libdw-dev lld llvm \
               gcc-multilib g++-multilib git gperf haveged help2man intltool libelf-dev libglib2.0-dev \
               libgmp3-dev libltdl-dev libmpc-dev libmpfr-dev libncurses5-dev libncursesw5-dev \
               libreadline-dev libssl-dev libtool lrzsz mkisofs msmtp nano ninja-build p7zip p7zip-full \
