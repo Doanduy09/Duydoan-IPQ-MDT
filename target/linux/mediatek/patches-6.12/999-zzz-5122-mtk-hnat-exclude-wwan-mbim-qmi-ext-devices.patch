@@ -1,0 +1,74 @@
+--- a/drivers/net/ethernet/mediatek/mtk_hnat/hnat_nf_hook.c
++++ b/drivers/net/ethernet/mediatek/mtk_hnat/hnat_nf_hook.c
+@@ -13,7 +13,9 @@
+ 
+ #include <linux/netfilter_bridge.h>
+ #include <linux/netfilter_ipv6.h>
++#include <linux/if_arp.h>
+ #include <linux/if_bridge.h>
++#include <linux/if_vlan.h>
+ 
+ #include <net/arp.h>
+ #include <net/neighbour.h>
+@@ -177,11 +179,51 @@ static inline bool extif_prefix_match(const char *name)
+ 	return false;
+ }
+ 
++static bool hnat_is_excluded_wwan_ext(const struct net_device *dev)
++{
++	const struct net_device *real_dev = dev;
++	const struct device *parent;
++
++	if (!dev)
++		return false;
++
++	if (is_vlan_dev(dev)) {
++		real_dev = vlan_dev_real_dev(dev);
++		if (!real_dev)
++			real_dev = dev;
++	}
++
++	if (real_dev->type == ARPHRD_NONE)
++		return true;
++#ifdef ARPHRD_RAWIP
++	if (real_dev->type == ARPHRD_RAWIP)
++		return true;
++#endif
++
++	parent = real_dev->dev.parent;
++	if (!parent || !parent->driver || !parent->driver->name)
++		return false;
++
++	if (!strcmp(parent->driver->name, "cdc_mbim") ||
++	    !strncmp(parent->driver->name, "qmi_wwan", 8) ||
++	    !strcmp(parent->driver->name, "sierra_net") ||
++	    !strcmp(parent->driver->name, "huawei_cdc_ncm") ||
++	    !strcmp(parent->driver->name, "mtk_t7xx") ||
++	    !strncmp(parent->driver->name, "mhi_", 4) ||
++	    !strncmp(parent->driver->name, "rmnet", 5))
++		return true;
++
++	return false;
++}
++
+ static inline int extif_set_dev(struct net_device *dev)
+ {
+ 	int i;
+ 	struct extdev_entry *ext_entry;
+ 
++	if (hnat_is_excluded_wwan_ext(dev))
++		return -1;
++
+ 	/* find from existing ext_if first */
+ 	for (i = 0; i < MAX_EXT_DEVS && hnat_priv->ext_if[i]; i++) {
+ 		ext_entry = hnat_priv->ext_if[i];
+@@ -3755,6 +3797,9 @@ void mtk_ppe_dev_register_hook(struct net_device *dev)
+ 	int i, number = 0;
+ 	struct extdev_entry *ext_entry;
+ 
++	if (hnat_is_excluded_wwan_ext(dev))
++		return;
++
+ 	for (i = 1; i < MAX_IF_NUM; i++) {
+ 		if (hnat_priv->wifi_hook_if[i] == dev) {
+ 			pr_info("%s : %s has been registered in wifi_hook_if table[%d]\n",
