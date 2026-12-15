@@ -17,8 +17,8 @@ jobs:
       - name: Check package & kernel drift across 25.12 / LEDE branches
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          TG_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
-          TG_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          TG_BOT_TOKEN: ${{ secrets.TG_BOT_TOKEN }}
+          TG_CHAT_ID: ${{ secrets.TG_CHAT_ID }}
           REPO: ${{ github.repository }}
         run: |
           python3 - << 'PYEOF'
@@ -41,12 +41,15 @@ jobs:
               if not txt:
                   return "?"
               v = re.search(r"^PKG_(?:UPSTREAM_)?VERSION:=(.+)$", txt, re.M)
+              sv = re.search(r"^PKG_SOURCE_VERSION:=(.+)$", txt, re.M)
               rel = re.search(r"^PKG_RELEASE:=(.+)$", txt, re.M)
               kv = re.search(r"^LINUX_VERSION-6\.(?:12|18)\s*=\s*(.+)$", txt, re.M)
               if kv:
                   return kv.group(1).strip()
               if v:
                   return f"{v.group(1).strip()}-r{rel.group(1).strip() if rel else '?'}"
+              if sv:
+                  return f"{sv.group(1).strip()[:8]}-r{rel.group(1).strip() if rel else '?'}"
               return "?"
 
           checks = [
