@@ -193,9 +193,11 @@ jobs:
               "LICENSE"
               "NOTICE"
               "SECURITY.md"
+              "package/luci-app-turboacc"
             )
             if [ "$BRANCH" = "rockchip" ]; then
               PROTECTED_PATHS+=(
+                "package/kernel/aic8800/patches/900-fix-cfg80211-cip-key-type.patch"
                 "target/linux/rockchip/image/armv8.mk"
                 "target/linux/rockchip/armv8/base-files/etc/board.d/01_leds"
                 "target/linux/rockchip/armv8/base-files/etc/board.d/02_network"
@@ -343,7 +345,7 @@ jobs:
 
       - name: Upload Candidate Trial Meta & Logs
         if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: sync-trial-meta-${{ matrix.branch }}
           path: |
@@ -428,14 +430,14 @@ jobs:
           fi
           for attempt in 1 2 3; do
             if sudo DEBIAN_FRONTEND=noninteractive apt-get -o Acquire::Retries=5 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30 update -qq && sudo DEBIAN_FRONTEND=noninteractive apt-get -o Acquire::Retries=5 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30 install -y -qq \
-              ack antlr3 asciidoc autoconf automake autopoint binutils bison build-essential \
-              bzip2 ccache clang cmake cpio curl device-tree-compiler ecj fastjar flex gawk gettext libbpf-dev libclang-dev libdw-dev lld llvm \
+              ack antlr3 asciidoc autoconf automake autopoint bc binutils bison build-essential \
+              bzip2 ccache clang cmake cpio curl device-tree-compiler ecj fastjar flex gawk genisoimage gettext libbpf-dev libclang-dev libdw-dev libgnutls28-dev lld llvm \
               gcc-multilib g++-multilib git gperf haveged help2man intltool libelf-dev libglib2.0-dev \
               libgmp3-dev libltdl-dev libmpc-dev libmpfr-dev libncurses5-dev libncursesw5-dev \
               libreadline-dev libssl-dev libtool lrzsz mkisofs msmtp nano ninja-build p7zip p7zip-full \
-              patch pkgconf python3 python3-pip python3-ply python3-docutils python3-pyelftools \
+              patch pkgconf python3 python3-cryptography python3-docutils python3-packaging python3-pip python3-ply python3-pyelftools \
               python3-setuptools qemu-utils re2c rsync scons squashfs-tools subversion swig texinfo \
-              uglifyjs upx-ucl unzip vim wget xmlto xxd zlib1g-dev zstd file >/dev/null; then
+              u-boot-tools uglifyjs upx-ucl unzip vim wget xmlto xxd zlib1g-dev zstd file >/dev/null; then
               exit 0
             fi
             sudo rm -rf /var/lib/apt/lists/* || true
@@ -484,14 +486,52 @@ jobs:
           echo "CONFIG_LUCI_LANG_vi=y" >> .config
           echo "# CONFIG_LUCI_LANG_zh_Hans is not set" >> .config
           if [ "${{ matrix.branch }}" = "master-passwall" ] || [ "${{ matrix.branch }}" = "rockchip" ]; then
-            echo "CONFIG_PACKAGE_luci-app-passwall2=y" >> .config
-            echo "CONFIG_PACKAGE_luci-i18n-passwall2-vi=y" >> .config
+            sed -i '/CONFIG_TARGET_ROOTFS_INITRAMFS/d; /luci-app-passwall/d; /CONFIG_PACKAGE_xray-core/d; /CONFIG_PACKAGE_haproxy/d' .config
+            cat << 'PWEOF' >> .config
+# CONFIG_TARGET_ROOTFS_INITRAMFS is not set
+# CONFIG_PACKAGE_luci-app-passwall is not set
+CONFIG_PACKAGE_luci-app-passwall2=y
+CONFIG_PACKAGE_luci-i18n-passwall2-vi=y
+CONFIG_PACKAGE_luci-app-passwall2_Basic_Core_SingBox=y
+# CONFIG_PACKAGE_luci-app-passwall2_Basic_Core_All is not set
+# CONFIG_PACKAGE_luci-app-passwall2_Basic_Core_Xray is not set
+CONFIG_PACKAGE_luci-app-passwall2_Nftables_Transparent_Proxy=y
+# CONFIG_PACKAGE_luci-app-passwall2_Iptables_Transparent_Proxy is not set
+# CONFIG_PACKAGE_luci-app-passwall2_INCLUDE_Haproxy is not set
+# CONFIG_PACKAGE_luci-app-passwall2_INCLUDE_Shadowsocks_Rust_Client is not set
+# CONFIG_PACKAGE_luci-app-passwall2_INCLUDE_Shadowsocks_Rust_Server is not set
+# CONFIG_PACKAGE_luci-app-passwall2_INCLUDE_ShadowsocksR_Libev_Client is not set
+# CONFIG_PACKAGE_luci-app-passwall2_INCLUDE_ShadowsocksR_Libev_Server is not set
+# CONFIG_PACKAGE_luci-app-passwall2_INCLUDE_Simple_Obfs is not set
+# CONFIG_PACKAGE_luci-app-passwall2_INCLUDE_V2ray_Plugin is not set
+# CONFIG_PACKAGE_xray-core is not set
+# CONFIG_PACKAGE_v2ray-plugin is not set
+# CONFIG_PACKAGE_shadowsocks-rust-sslocal is not set
+# CONFIG_PACKAGE_shadowsocks-rust-ssserver is not set
+# CONFIG_PACKAGE_shadowsocksr-libev-ssr-local is not set
+# CONFIG_PACKAGE_shadowsocksr-libev-ssr-redir is not set
+# CONFIG_PACKAGE_simple-obfs-client is not set
+# CONFIG_PACKAGE_haproxy is not set
+CONFIG_PACKAGE_sing-box=y
+CONFIG_SING_BOX_BUILD_QUIC=y
+CONFIG_SING_BOX_BUILD_UTLS=y
+CONFIG_SING_BOX_BUILD_WIREGUARD=y
+CONFIG_SING_BOX_BUILD_GVISOR=y
+CONFIG_SING_BOX_BUILD_CLASH_API=y
+# CONFIG_SING_BOX_BUILD_TAILSCALE is not set
+# CONFIG_SING_BOX_BUILD_ACME is not set
+CONFIG_PACKAGE_chinadns-ng=y
+CONFIG_PACKAGE_geoview=y
+CONFIG_PACKAGE_v2ray-geoip=y
+CONFIG_PACKAGE_v2ray-geosite=y
+PWEOF
           else
             sed -i '/luci-app-passwall/d' .config
             echo "# CONFIG_PACKAGE_luci-app-passwall is not set" >> .config
             echo "# CONFIG_PACKAGE_luci-app-passwall2 is not set" >> .config
           fi
           bash .github/scripts/prepare-build-host.sh
+          [ -f .github/scripts/prepare-rust.sh ] && bash .github/scripts/prepare-rust.sh || true
           bash .github/scripts/inject-common-kmods.sh .config --skip-flash-guard
           if grep -q '^define Package/input-support$' package/system/hardware-support/Makefile; then
             sed -i '/^CONFIG_PACKAGE_input-support=/d; /^# CONFIG_PACKAGE_input-support is not set$/d' .config
@@ -652,22 +692,13 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - name: Dispatch Build Workflows Across All 6 Branches
+      - name: Dispatch Slot-Packed Orchestrator (18/20 Runner Cap)
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
-          for wf in build-master.yml build-master-passwall.yml; do
-            gh api -X POST "repos/${{ github.repository }}/actions/workflows/${wf}/dispatches" -H "Accept: application/vnd.github+json" --input - << 'J' >/dev/null
-          {"ref":"master","return_run_details":true,"inputs":{"target":"all","release":"true"}}
-          J
-          done
-          for wf in build-qualcomm-nss-25.12.yml build-filogic-wed-25.12.yml build-qualcommbe-wifi7.yml; do
-            gh api -X POST "repos/${{ github.repository }}/actions/workflows/${wf}/dispatches" -H "Accept: application/vnd.github+json" --input - << 'J' >/dev/null
-          {"ref":"master","return_run_details":true,"inputs":{"target":"all","passwall":"both","release":"true"}}
-          J
-          done
-          gh api -X POST "repos/${{ github.repository }}/actions/workflows/build-rockchip.yml/dispatches" -H "Accept: application/vnd.github+json" --input - << 'J' >/dev/null
-          {"ref":"master","return_run_details":true,"inputs":{"passwall":"both","release":"true"}}
+          # Delegate to nightly-orchestrator.yml (skip_sync=true) instead of bursting 28 jobs past GitHub's 20-runner cap
+          gh api -X POST "repos/${{ github.repository }}/actions/workflows/nightly-orchestrator.yml/dispatches" -H "Accept: application/vnd.github+json" --input - << 'J' >/dev/null
+          {"ref":"master","return_run_details":true,"inputs":{"skip_sync":"true"}}
           J
 # [/VERIFIED-GOLDEN]

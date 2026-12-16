@@ -7,8 +7,8 @@ run-name: "[Hệ Thống] Auto-Clean & Release Purge (Giữ 2 Release Mới Nh�
 
 on:
   schedule:
-    # 04:05 AM ICT hàng ngày (21:05 UTC) — Chạy sau khi 3 đợt build đêm + fallback hoàn tất
-    - cron: '5 21 * * *'
+    # 12:05 PM ICT hàng ngày (05:05 UTC) — Chạy ngoài cửa sổ build đêm (17:11 -> 01:41 UTC) tránh xung đột lock/cache
+    - cron: '5 5 * * *'
   workflow_dispatch:
     inputs:
       keep_success_runs:
@@ -395,14 +395,19 @@ jobs:
           if not repo:
               raise SystemExit(0)
 
-          # Fail-closed guard: skip cache rollover if any other workflow run is active/queued!
+          # Fail-closed guard: skip cache rollover if any other build/sync run is active/queued (orchestrator never writes caches)!
           for st in ("in_progress", "queued", "waiting", "pending", "requested"):
               try:
                   active_out = subprocess.check_output(
-                      ["gh", "run", "list", "--repo", repo, "--status", st, "--limit", "50", "--json", "databaseId"],
+                      ["gh", "run", "list", "--repo", repo, "--status", st, "--limit", "50", "--json", "databaseId,workflowName"],
                       text=True,
                   )
-                  others = [int(r["databaseId"]) for r in json.loads(active_out) if int(r["databaseId"]) != current_run_id]
+                  others = [
+                      int(r["databaseId"])
+                      for r in json.loads(active_out)
+                      if int(r["databaseId"]) != current_run_id
+                      and "Lịch Build Tự Động Hằng Đêm" not in str(r.get("workflowName") or "")
+                  ]
                   if others:
                       print(f"Skipping cache rollover while {len(others)} build run(s) are {st}: {others[:5]}")
                       raise SystemExit(0)
@@ -566,6 +571,10 @@ jobs:
                   sup = bool(fm and max_rid_by_pref.get(fm.group(1) + "-", 0) > int(fm.group(2)))
                   if not sup and age_h < 24.0:
                       print(f"🛡️ [GIỮ FALLBACK ARTIFACT CHỜ PUBLISH] {aname} (id={art.get('id')}, run={wr_id})")
+                      continue
+              elif aname.startswith(("sync-trial-", "trial-", "build-failure-")):
+                  if age_h < 168.0:
+                      print(f"🛡️ [GIỮ LOG CHẨN ĐOÁN 7 NGÀY] {aname} ({age_h:.2f}h)")
                       continue
               elif age_h < 1.0:
                   print(f"🛡️ [GIỮ ARTIFACT MỚI <1H] {aname} ({age_h:.2f}h)")
