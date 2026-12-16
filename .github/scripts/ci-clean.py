@@ -49,13 +49,25 @@ ACTIVE_CACHE_PREFIXES = sorted(
 )
 
 
+def _gh_env_for_cmd(cmd_args) -> dict[str, str]:
+    env = os.environ.copy()
+    joined = " ".join(str(x) for x in cmd_args)
+    if (len(cmd_args) >= 2 and str(cmd_args[1]) == "run") or "/actions/" in joined:
+        art_tok = env.get("ART_TOKEN", "").strip()
+        if art_tok:
+            env["GH_TOKEN"] = art_tok
+    return env
+
+
 def gh_json(args, timeout=60):
-    out = subprocess.check_output(["gh", *args], text=True, timeout=timeout)
+    cmd = ["gh", *args]
+    out = subprocess.check_output(cmd, text=True, timeout=timeout, env=_gh_env_for_cmd(cmd))
     return json.loads(out) if out.strip() else []
 
 
 def gh_paginated(endpoint: str, key: str, timeout=60):
-    raw = subprocess.check_output(["gh", "api", endpoint, "--paginate"], text=True, timeout=timeout).strip()
+    cmd = ["gh", "api", endpoint, "--paginate"]
+    raw = subprocess.check_output(cmd, text=True, timeout=timeout, env=_gh_env_for_cmd(cmd)).strip()
     if not raw:
         return []
     decoder = json.JSONDecoder()
@@ -116,7 +128,8 @@ def safe_delete_run(repo: str, run_id: int) -> bool:
     except Exception as exc:
         print(f">> [PRE-CLEAN] Skip delete run {run_id} (fail-closed recheck error): {exc}", flush=True)
         return False
-    res = subprocess.run(["gh", "run", "delete", str(run_id), "--repo", repo], capture_output=True, text=True)
+    del_cmd = ["gh", "run", "delete", str(run_id), "--repo", repo]
+    res = subprocess.run(del_cmd, capture_output=True, text=True, env=_gh_env_for_cmd(del_cmd))
     return res.returncode == 0
 
 
@@ -209,7 +222,7 @@ def _get_published_max_rid_by_prefix(repo: str) -> dict[str, int]:
         rm = RUN_ATTEMPT_IN_TAG_RE.search(tag)
         if gm and rm:
             pref = gm.group(1)
-            rid = int(rm.group(2) or rm.group(1))
+            rid = int(rm.group(1))
             if rid > max_by_pref.get(pref, 0):
                 max_by_pref[pref] = rid
     return max_by_pref
@@ -271,7 +284,8 @@ def purge_completed_artifacts(
         if not is_run_completed(repo, wf_run_id, run_cache):
             protected_runs.add(wf_run_id)
             continue
-        res = subprocess.run(["gh", "api", "-X", "DELETE", f"repos/{repo}/actions/artifacts/{aid}"], capture_output=True, text=True)
+        del_art_cmd = ["gh", "api", "-X", "DELETE", f"repos/{repo}/actions/artifacts/{aid}"]
+        res = subprocess.run(del_art_cmd, capture_output=True, text=True, env=_gh_env_for_cmd(del_art_cmd))
         if res.returncode == 0:
             deleted += 1
         else:

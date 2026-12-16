@@ -43,7 +43,7 @@ on:
         type: boolean
 
 concurrency:
-  group: duydoan-wrt-rockchip-armv8-${{ inputs.passwall || 'both' }}-${{ inputs.release }}-${{ inputs.modem_revision || 'default' }}
+  group: duydoan-wrt-rockchip-armv8-${{ inputs.passwall || 'both' }}-${{ github.event_name == 'push' && 'true' || inputs.release }}-${{ inputs.modem_revision || 'default' }}
   cancel-in-progress: ${{ github.event_name == 'push' }}
 
 permissions:

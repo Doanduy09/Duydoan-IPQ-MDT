@@ -53,7 +53,7 @@ on:
         type: boolean
 
 concurrency:
-  group: duydoan-wrt612-qualcomm-nss-25.12-${{ inputs.target || 'all' }}-${{ inputs.passwall || 'both' }}-${{ inputs.release }}-${{ inputs.modem_revision || 'default' }}
+  group: duydoan-wrt612-qualcomm-nss-25.12-${{ inputs.target || 'all' }}-${{ inputs.passwall || 'both' }}-${{ github.event_name == 'push' && 'true' || inputs.release }}-${{ inputs.modem_revision || 'default' }}
   cancel-in-progress: ${{ github.event_name == 'push' }}
 
 permissions:
