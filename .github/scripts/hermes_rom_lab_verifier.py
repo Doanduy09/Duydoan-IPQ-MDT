@@ -208,6 +208,8 @@ def find_matching_releases(repo: str, run_started_iso: str, branch: str, passed_
         tag = r.get("tagName", "")
         t_low = tag.lower()
         if ("rockchip" in t_low and b_low == "rockchip") or (
+            ("wifi7" in t_low or "qualcommbe" in t_low) and ("wifi7" in b_low or "qualcommbe" in b_low)
+        ) or (
             "master-passwall" in t_low and "rockchip" not in t_low and b_low == "master-passwall"
         ) or (
             "duydoan-master-" in t_low and "passwall" not in t_low and "rockchip" not in t_low and b_low == "master"
@@ -1123,6 +1125,7 @@ def verify_single_release(
                             "usr/bin/read_pcie_sms.lua",
                             "usr/bin/daily_vip_renew.sh",
                             "etc/uci-defaults/99-luci-app-doanduy-modem",
+                            "etc/doanduy_ota",
                         ]
                         if pid == "jdcloud_re-cs-02":
                             req_files.extend(["usr/sbin/athena-led", "usr/share/luci/menu.d/luci-app-athena-led.json"])
@@ -1162,7 +1165,12 @@ def verify_single_release(
                                         qemu_prefix = [q, "-L", sqroot] if q else None
                                     elif e_machine == 62:
                                         q = shutil.which("qemu-x86_64-static")
-                                        qemu_prefix = [q, "-L", sqroot] if q else None
+                                        if q:
+                                            qemu_prefix = [q, "-L", sqroot]
+                                        elif os.uname().machine in ("x86_64", "amd64"):
+                                            ld_musl = os.path.join(sqroot, "lib/ld-musl-x86_64.so.1")
+                                            if os.path.exists(ld_musl):
+                                                qemu_prefix = [ld_musl, "--library-path", f"{sqroot}/lib:{sqroot}/usr/lib"]
                             if qemu_prefix is not None and os.path.exists(bb_bin):
                                 scripts_to_check = [
                                     os.path.join(sqroot, "lib/netifd/proto/duydoan5g.sh"),
