@@ -67,6 +67,7 @@ jobs:
                   ("dropbear", "package/network/services/dropbear/Makefile"),
                   ("busybox", "package/utils/busybox/Makefile"),
                   ("odhcp6c", "package/network/ipv6/odhcp6c/Makefile"),
+                  ("kernel-6.12", "target/linux/generic/kernel-6.12"),
               ]),
               ("qualcommbe-wifi7", "immortalwrt/immortalwrt", "master", [
                   ("openssl", "package/libs/openssl/Makefile"),
