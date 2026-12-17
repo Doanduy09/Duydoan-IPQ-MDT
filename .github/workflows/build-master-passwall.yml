@@ -1,7 +1,7 @@
 # [VERIFIED-GOLDEN: workflow-master-passwall2-lean-vi | 2026-12-05 | DO NOT MODIFY UNLESS TARGETED]
-name: "[master-passwall] Build Filogic + MT7621 + IPQ40xx (R619AC 128M) + x86-64 (K6.18) [Có PassWall]"
+name: "[1-Build] 05 - Master PassWall2 (Filogic + MT7621 + IPQ40xx + x86 | K6.18)"
 
-run-name: "[master-passwall] Build ${{ inputs.target || 'all (Filogic + MT7621 + IPQ40xx + x86-64)' }} (SNAPSHOT K6.18) [Có PassWall]"
+run-name: "[1-Build] Master PassWall2 · ${{ inputs.target || 'all' }} (K6.18)"
 
 on:
   # Driven nightly by Debian VM wave orchestrator (/usr/local/bin/daily_github_firmware_trigger.sh) with -r master -f release=true.
@@ -108,7 +108,7 @@ jobs:
                   "config": "mediatek_filogic_all.config",
                   "target_dir": "bin/targets/mediatek/filogic",
                   "tag_prefix": f"{prefix}-MediaTek-Filogic-All",
-                  "release_title": f"[master-passwall] Duydoan-SNAPSHOT-K6.18-Passwall MediaTek Filogic [mt76 + PPE HNAT/WED]{badge} Unified All-Devices Release",
+                  "release_title": "[K6.18 · Filogic] MediaTek All-Devices (mt76 PPE)",
                   "copy_itb_to_bin": True
               },
               {
@@ -119,7 +119,7 @@ jobs:
                   "config": "ramips_mt7621.config",
                   "target_dir": "bin/targets/ramips/mt7621",
                   "tag_prefix": f"{prefix}-Ramips-MT7621",
-                  "release_title": f"[master-passwall] Duydoan-SNAPSHOT-K6.18-Passwall Ramips MT7621 [Xiaomi 3G / 3 Pro]{badge} Release",
+                  "release_title": "[K6.18 · MT7621] Xiaomi 3G/3 Pro",
                   "copy_itb_to_bin": False
               },
               {
@@ -130,7 +130,7 @@ jobs:
                   "config": "ipq40xx_generic.config",
                   "target_dir": "bin/targets/ipq40xx/generic",
                   "tag_prefix": f"{prefix}-IPQ40xx",
-                  "release_title": f"[master-passwall] Duydoan-SNAPSHOT-K6.18-Passwall Qualcomm IPQ40xx [P&W R619AC 128M]{badge} Release",
+                  "release_title": "[K6.18 · IPQ40xx] P&W R619AC 128M",
                   "copy_itb_to_bin": False
               },
               {
@@ -141,7 +141,7 @@ jobs:
                   "config": "x86_64.config",
                   "target_dir": "bin/targets/x86/64",
                   "tag_prefix": f"{prefix}-x86-64",
-                  "release_title": f"[master-passwall] Duydoan-SNAPSHOT-K6.18-Passwall x86/64 [UEFI+BIOS]{badge} Release",
+                  "release_title": "[K6.18 · x86-64] Soft-Router & VM (UEFI+BIOS)",
                   "copy_itb_to_bin": False
               }
           ]
@@ -657,10 +657,8 @@ jobs:
           accel_line = " + ".join(accel_parts) if accel_parts else "Mainline NFTables Hardware/Software Flow Offload + BBR"
 
           clean_rel = re.sub(r"\s*\[(Có PassWall|Không PassWall|Passwall)\]", "", rel_title).strip()
-          if "Unified All-Devices Release" in clean_rel:
-              final_rel_title = clean_rel.replace("Unified All-Devices Release", f"{actual_badge} Unified All-Devices Release", 1)
-          else:
-              final_rel_title = f"{clean_rel} {actual_badge}"
+          short_pw = "PassWall2" if has_pw else "Thuần"
+          final_rel_title = f"{clean_rel} · {short_pw}"
 
           gh_env = os.environ.get("GITHUB_ENV")
           if gh_env:
@@ -671,7 +669,9 @@ jobs:
           modem_line = "✅ `luci-app-doanduy-modem` + `uqmi` + `umbim` + `atinout` + Auto-Mesh Đa Chip (tích hợp sẵn trong ROM)" if has_modem else "⚠️ Chưa phát hiện trong manifest"
           clean_title = re.sub(r"\s*\[(Có PassWall|Không PassWall|Passwall)\]", "", title).strip()
           lines = [
-              f"### 🚀 [master-passwall] {clean_title} {actual_badge} — Duydoan-SNAPSHOT-K6.18-Passwall ({build_date})",
+              "> 🔎 **Tìm nhanh đúng ROM cho thiết bị của bạn (gõ tên router ra TẤT CẢ phiên bản & link tải trực tiếp):** 👉 **[Mở Công Cụ Tìm Kiếm Thiết Bị](https://doanduy09.github.io/Duydoan-IPQ-MDT/)**",
+              "",
+              f"### 🚀 {final_rel_title} ({build_date})",
               "",
               f"* **Source Branch**: `master-passwall`",
               f"* **Source Commit**: `{os.environ['RELEASE_SOURCE_SHA']}`",
@@ -751,7 +751,7 @@ jobs:
           RELEASE_BRANCH: master-passwall
           RELEASE_TAG: ${{ matrix.tag_prefix }}-${{ env.BUILD_DATE }}-r${{ github.run_id }}-a${{ github.run_attempt }}
           RELEASE_PASSWALL: 'true'
-          RELEASE_TITLE: ${{ env.FINAL_RELEASE_TITLE }} ${{ env.BUILD_DATE }}
+          RELEASE_TITLE: "${{ env.FINAL_RELEASE_TITLE }} (${{ env.BUILD_DATE }})"
           RELEASE_NOTES_FILE: release_notes.md
           FIRMWARE_DIR: ${{ env.FIRMWARE }}
         run: python3 "$GITHUB_WORKSPACE/.github/scripts/publish-release.py" --stage-fallback
