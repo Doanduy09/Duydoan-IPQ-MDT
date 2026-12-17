@@ -1,4 +1,4 @@
-name: "[Hệ Thống] Security & Upstream Drift Watch (25.12 / LEDE)"
+name: "[2-System] 05 - Security & Upstream Drift Watch (25.12 / LEDE)"
 
 on:
   schedule:

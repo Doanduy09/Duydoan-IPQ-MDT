@@ -2,8 +2,8 @@
 # SPDX-License-Identifier: MIT
 # Smart Maintenance Workflow: Purge old releases & obsolete runs safely (NEVER TOUCH IN-PROGRESS RUNS)
 
-name: Auto-Clean & Release Purge
-run-name: "[Hệ Thống] Auto-Clean & Release Purge (Giữ 2 Release Mới Nhất Mỗi Nhóm & Cache Mới Nhất)"
+name: "[2-System] 03 - Auto-Clean & Release Purge"
+run-name: "[2-System] Auto-Clean & Release Purge (Giữ 2 bản/nhóm + Đồng bộ Portal)"
 
 on:
   schedule:
@@ -349,6 +349,21 @@ jobs:
               ordered = sorted(group, key=release_rank, reverse=True)
               stable = [release["tagName"] for release in ordered if not release["isPrerelease"]]
               keep = set(stable[:2])
+              # Idempotent tagging: ensure latest release has clean title and 2nd rollback release has '⏪ [Rollback] ' prefix
+              for idx_s, s_tag in enumerate(stable[:2]):
+                  try:
+                      info_raw = subprocess.check_output(["gh", "api", f"repos/{repo}/releases/tags/{s_tag}"], text=True, timeout=30)
+                      info_obj = json.loads(info_raw)
+                      cur_title = str(info_obj.get("name") or "")
+                      want_prefix = "⏪ [Rollback] "
+                      if idx_s == 0 and cur_title.startswith(want_prefix):
+                          new_title = cur_title[len(want_prefix):].strip()
+                          subprocess.run(["gh", "release", "edit", s_tag, "--repo", repo, "--title", new_title], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=30)
+                      elif idx_s == 1 and cur_title and not cur_title.startswith(want_prefix):
+                          new_title = f"{want_prefix}{cur_title}"
+                          subprocess.run(["gh", "release", "edit", s_tag, "--repo", repo, "--title", new_title], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=30)
+                  except Exception as exc:
+                      print(f"[WARN] Rollback title tag skipped for {s_tag}: {exc}", flush=True)
               for release in ordered:
                   tag = release["tagName"]
                   if tag in keep or release["isImmutable"] or release["isPrerelease"]:
@@ -591,4 +606,14 @@ jobs:
 
           print(f"Hoàn tất dọn Artifacts! Đã xóa: {deleted} artifact.")
           PYEOF
+
+      - name: Refresh Firmware Finder Portal & 22-Group Directory (Non-Blocking)
+        if: always()
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+        run: |
+          gh api -X POST "repos/${REPO}/actions/workflows/firmware-finder-pages.yml/dispatches" \
+            -H "Accept: application/vnd.github+json" \
+            -f ref=master >/dev/null 2>&1 || echo "::warning::Could not dispatch firmware-finder-pages.yml (non-fatal)"
 # [/VERIFIED-GOLDEN]
