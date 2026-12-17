@@ -1,0 +1,75 @@
+name: "[Utility] Bump Embedded Modem Suite Pin (6 Branches)"
+
+on:
+  workflow_dispatch:
+    inputs:
+      modem_version:
+        description: "Phiên bản muốn ghim (để trống = tự đọc từ app-manifest/latest.json)"
+        required: false
+        default: ""
+        type: string
+
+permissions:
+  contents: write
+
+concurrency:
+  group: duydoan-bump-modem-pin
+  cancel-in-progress: false
+
+jobs:
+  bump:
+    name: "Sync DEFAULT_MODEM_SHA & VERSION Across All 6 Branches"
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout master
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          token: ${{ secrets.RELEASE_TOKEN || secrets.GITHUB_TOKEN }}
+
+      - name: Fetch Verified Modem Release & Bump 6 Branches
+        env:
+          GH_TOKEN: ${{ secrets.RELEASE_TOKEN || secrets.GITHUB_TOKEN }}
+          WANT_VER: ${{ inputs.modem_version }}
+        run: |
+          set -euo pipefail
+          python3 - << 'PYBUMP'
+          import json, os, re, subprocess, urllib.request
+          from pathlib import Path
+
+          mf = json.loads(urllib.request.urlopen(
+              "https://github.com/Doanduy09/luci-app-doanduy-modem/releases/download/app-manifest/latest.json", timeout=20
+          ).read().decode("utf-8"))
+          ver = (os.environ.get("WANT_VER") or mf.get("version") or "").strip().lstrip("v")
+          if ver == (mf.get("version") or "").strip():
+              sha = (mf.get("source_sha") or "").strip().lower()
+          else:
+              req = urllib.request.Request(
+                  f"https://api.github.com/repos/Doanduy09/luci-app-doanduy-modem/commits/v{ver}",
+                  headers={"Accept": "application/vnd.github+json", "User-Agent": "duydoan-bump-pin"},
+              )
+              sha = (json.loads(urllib.request.urlopen(req, timeout=20).read().decode("utf-8")).get("sha") or "").strip().lower()
+          assert re.fullmatch(r"[0-9a-f]{40}", sha), f"Invalid source_sha: {sha}"
+          assert re.fullmatch(r"\d+\.\d+\.\d+-r\d+", ver), f"Invalid version: {ver}"
+
+          subprocess.run(["git", "config", "user.name", "github-actions[bot]"], check=True)
+          subprocess.run(["git", "config", "user.email", "41898282+github-actions[bot]@users.noreply.github.com"], check=True)
+
+          branches = ["master", "master-passwall", "filogic-wed-25.12", "qualcomm-nss-25.12", "qualcommbe-wifi7", "rockchip"]
+          for br in branches:
+              subprocess.run(["git", "fetch", "origin", br], check=True)
+              subprocess.run(["git", "checkout", "-B", br, f"origin/{br}"], check=True)
+              p = Path("scripts/ci-prepare.sh")
+              s = p.read_text(encoding="utf-8")
+              s2 = re.sub(r'DEFAULT_MODEM_SHA="[0-9a-f]{40}"', f'DEFAULT_MODEM_SHA="{sha}"', s, count=1)
+              s2 = re.sub(r'DEFAULT_MODEM_VERSION="[^"]+"', f'DEFAULT_MODEM_VERSION="{ver}"', s2, count=1)
+              if s2 != s:
+                  p.write_text(s2, encoding="utf-8", newline="\n")
+                  subprocess.run(["git", "add", "scripts/ci-prepare.sh"], check=True)
+                  subprocess.run(["git", "commit", "-m", f"chore(ota): bump embedded modem suite to v{ver} ({sha[:7]}) [skip ci]"], check=True)
+                  subprocess.run(["git", "push", "origin", br], check=True)
+                  print(f"[BUMPED] {br} -> v{ver} ({sha[:7]})")
+              else:
+                  print(f"[OK] {br} already pinned to v{ver} ({sha[:7]})")
+          PYBUMP

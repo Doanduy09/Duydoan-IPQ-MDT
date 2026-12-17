@@ -1335,13 +1335,32 @@ def publish_ota_manifest(
         with open(mpath, "w", encoding="utf-8", newline="\n") as mf:
             json.dump(manifest, mf, separators=(",", ":"), ensure_ascii=False)
             mf.write("\n")
+
+        upload_paths = [mpath]
+        seckey = os.environ.get("OTA_USIGN_SECKEY", "").strip()
+        if seckey:
+            try:
+                import base64 as _b64
+                from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey as _Ed25519
+                sec_lines = [ln.strip() for ln in seckey.splitlines() if ln.strip()]
+                raw_sk = _b64.b64decode(sec_lines[1])
+                if len(raw_sk) == 104 and raw_sk[:2] == b"Ed":
+                    sig_bytes = _Ed25519.from_private_bytes(raw_sk[40:72]).sign(open(mpath, "rb").read())
+                    sig_b64 = _b64.b64encode(b"Ed" + raw_sk[32:40] + sig_bytes).decode("ascii")
+                    sig_path = mpath + ".sig"
+                    with open(sig_path, "w", encoding="utf-8", newline="\n") as sf:
+                        sf.write(f"untrusted comment: signed by DOANDUY OTA CI\n{sig_b64}\n")
+                    upload_paths.append(sig_path)
+            except Exception as exc:
+                print(f"[WARN] Could not sign OTA manifest {ota_group}.json with usign ({exc})", flush=True)
+
         if chk.returncode != 0:
             crt = run_gh(
                 [
                     "release", "create", "ota-manifest",
                     "--repo", repo,
                     "--title", "DOANDUY ROM OTA Manifests",
-                    "--notes", "Rolling per-group OTA JSON manifests for Duydoan-IPQ-MDT routers.",
+                    "--notes", "Rolling per-group OTA JSON manifests + Ed25519 usign signatures for Duydoan-IPQ-MDT routers.",
                     "--target", source_sha,
                 ],
                 timeout=60,
@@ -1353,11 +1372,11 @@ def publish_ota_manifest(
 
         run_with_backoff(
             f"upload OTA manifest {ota_group}.json",
-            ["release", "upload", "ota-manifest", mpath, "--clobber", "--repo", repo],
+            ["release", "upload", "ota-manifest", *upload_paths, "--clobber", "--repo", repo],
             timeout=120,
         )
         print(
-            f">> Published OTA manifest ota-manifest/{ota_group}.json ({len(manifest['profiles'])} profiles, version={manifest['version']}).",
+            f">> Published OTA manifest ota-manifest/{ota_group}.json ({len(manifest['profiles'])} profiles, version={manifest['version']}, signed={len(upload_paths) == 2}).",
             flush=True,
         )
 
