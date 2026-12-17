@@ -1140,6 +1140,24 @@ jobs:
                       sys.exit(1)
           PYCACHE
 
+      - name: Sync Firmware Finder Portal (Standalone Build Only)
+        if: >-
+          needs.build.result == 'success' &&
+          (needs.release-fallback.result == 'success' || needs.release-fallback.result == 'skipped') &&
+          (github.event_name != 'workflow_dispatch' || (inputs.release != false && inputs.release != 'false'))
+        continue-on-error: true
+        timeout-minutes: 2
+        run: |
+          orch=$(gh run list --repo "$GH_REPO" --workflow nightly-orchestrator.yml --status in_progress --limit 1 --json databaseId --jq 'length' 2>/dev/null || echo 0)
+          if [ "${orch:-0}" -gt 0 ]; then
+            echo "Nightly Orchestrator active -> deferring single portal refresh to end of wave."
+            exit 0
+          fi
+          gh api -X POST "repos/${GH_REPO}/actions/workflows/firmware-finder-pages.yml/dispatches" \
+            -H "Accept: application/vnd.github+json" \
+            --input - <<< '{"ref":"master","inputs":{"sync_releases":"true"}}' >/dev/null && \
+            echo "Dispatched firmware-finder-pages.yml to sync portal with newly built firmware."
+
   hermes_audit:
     permissions:
       actions: read
