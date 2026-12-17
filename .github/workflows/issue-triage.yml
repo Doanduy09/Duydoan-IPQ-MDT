@@ -1,0 +1,38 @@
+name: "[Utility] Auto-Triage Issue & Flash Safety Hint"
+
+on:
+  issues:
+    types: [opened]
+
+permissions:
+  issues: write
+
+jobs:
+  triage:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Classify Chipset & Warn on Keep Settings
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          ISSUE_NUM: ${{ github.event.issue.number }}
+          ISSUE_TITLE: ${{ github.event.issue.title }}
+          ISSUE_BODY: ${{ github.event.issue.body }}
+          REPO: ${{ github.repository }}
+        run: |
+          python3 - << 'PYTRIAGE'
+          import os, re, subprocess
+          text = (os.environ.get("ISSUE_TITLE", "") + "\n" + os.environ.get("ISSUE_BODY", "")).lower()
+          repo = os.environ["REPO"]
+          num = os.environ["ISSUE_NUM"]
+          hints = []
+          if re.search(r"keep settings|giữ cấu hình|có tích", text):
+              hints.append("⚠️ **Cảnh báo Keep Settings:** Khi đổi giữa nhánh **Kernel 6.12 (`mt_wifi`/`NSS`)** và **Kernel 6.18 (`master`/`Wi-Fi 7`)**, tuyệt đối **BỎ tích Keep Settings** khi nạp ROM (dùng nút *Sao lưu / Khôi phục riêng DoanDuy* trong Tab Cập Nhật OTA để khôi phục nhanh trong 3 giây).")
+          if re.search(r"mt7981|mt7986|nr3053|32x6|ax6000|ax4200|7981", text):
+              hints.append("🔧 **Gợi ý MediaTek Filogic:** Kiểm tra `/proc/warp_ctrl/warp0` (trên `filogic-wed-25.12`) và đính kèm tệp chẩn đoán `diagBundle` (đã ẩn dữ liệu nhạy cảm) từ LuCI → **Gộp Băng Thông**.")
+          elif re.search(r"ipq60|ipq807|ax6600|ax3600|ax9000|be10000|be7000|flint 3|ipq95|ipq53", text):
+              hints.append("🔧 **Gợi ý Qualcomm IPQ/Wi-Fi 7:** Đính kèm tên tệp ROM đã nạp, kết quả `uname -r`, và JSON `diagBundle` từ LuCI để đội xử lý nhanh.")
+          if hints:
+              body = "Chào bạn, cảm ơn đã báo lỗi cho **Duydoan-IPQ-MDT**!\n\n" + "\n\n".join(hints)
+              subprocess.run(["gh", "issue", "comment", num, "--repo", repo, "--body", body], check=False)
+          PYTRIAGE

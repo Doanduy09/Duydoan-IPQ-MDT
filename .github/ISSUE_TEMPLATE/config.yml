@@ -1,9 +1,12 @@
 ---
-blank_issues_enabled: true
+blank_issues_enabled: false
 contact_links:
-  - name: ImmortalWrt community
-    url: https://t.me/ctcgfw_openwrt_discuss
-    about: Consider reaching out to our community to get help. ImmortalWrt is a complex software project with many pitfalls; there is a good chance someone can help you solve your issue in no time.
-  - name: OpenWrt documentation
-    url: https://openwrt.org/docs/start
-    about: The OpenWrt documentation contains a lot of valuable information.
+  - name: 📦 Tải Firmware ROM mới nhất (22 nhóm Release)
+    url: https://github.com/Doanduy09/Duydoan-IPQ-MDT/releases
+    about: Chọn đúng dòng chip & lưu ý bỏ tích Keep Settings khi đổi nhánh Kernel 6.12 ↔ 6.18.
+  - name: 📘 Hướng dẫn nạp Viettel NR3053 / 32X6 / Xiaomi / Wi-Fi 7
+    url: https://github.com/Doanduy09/Duydoan-IPQ-MDT/blob/master/docs/VIETTEL_AND_XIAOMI_DEVICES.md
+    about: Đọc kỹ bảng phân vùng U-Boot gốc vs U-BootMod trước khi nạp ROM.
+  - name: 📶 Ứng dụng Quản trị Modem 5G & Auto-Mesh (luci-app-doanduy-modem)
+    url: https://github.com/Doanduy09/luci-app-doanduy-modem/releases
+    about: Cập nhật nóng gói .apk / .ipk (~5 giây không cần reboot).
