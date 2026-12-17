@@ -609,11 +609,14 @@ jobs:
 
       - name: Refresh Firmware Finder Portal & 22-Group Directory (Non-Blocking)
         if: always()
+        continue-on-error: true
+        timeout-minutes: 2
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           REPO: ${{ github.repository }}
         run: |
           gh api -X POST "repos/${REPO}/actions/workflows/firmware-finder-pages.yml/dispatches" \
             -H "Accept: application/vnd.github+json" \
-            -f ref=master >/dev/null 2>&1 || echo "::warning::Could not dispatch firmware-finder-pages.yml (non-fatal)"
+            --input - <<< '{"ref":"master","inputs":{"sync_releases":"true"}}' >/dev/null 2>&1 || \
+            echo "::warning::Could not dispatch firmware-finder-pages.yml (non-fatal)"
 # [/VERIFIED-GOLDEN]
