@@ -1005,6 +1005,7 @@ jobs:
         env:
           ART_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GH_TOKEN: ${{ secrets.RELEASE_TOKEN || secrets.GITHUB_TOKEN }}
+          OTA_USIGN_SECKEY: ${{ secrets.OTA_USIGN_SECKEY }}
           HAS_RELEASE_TOKEN: ${{ secrets.RELEASE_TOKEN != '' }}
           DEFAULT_BRANCH: ${{ github.event.repository.default_branch || 'master' }}
           EXPECTED_RELEASE_SOURCE_SHA: ${{ needs.plan.outputs.source_sha }}

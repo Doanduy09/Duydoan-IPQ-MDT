@@ -697,8 +697,8 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
-          # Delegate to nightly-orchestrator.yml (skip_sync=true) instead of bursting 28 jobs past GitHub's 20-runner cap
+          # Delegate to nightly-orchestrator.yml (run_sync=false) instead of bursting 28 jobs past GitHub's 20-runner cap
           gh api -X POST "repos/${{ github.repository }}/actions/workflows/nightly-orchestrator.yml/dispatches" -H "Accept: application/vnd.github+json" --input - << 'J' >/dev/null
-          {"ref":"master","return_run_details":true,"inputs":{"skip_sync":"true"}}
+          {"ref":"master","return_run_details":true,"inputs":{"run_sync":"false"}}
           J
 # [/VERIFIED-GOLDEN]
