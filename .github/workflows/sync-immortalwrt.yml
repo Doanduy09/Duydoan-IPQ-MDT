@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: MIT
 # [VERIFIED-GOLDEN: upstream-sync-trial-gate-v3 | 2026-12-13 | DO NOT MODIFY UNLESS TARGETED]
-name: Sync Upstream ImmortalWrt (master->SNAPSHOT)
-run-name: "[Hệ Thống] Trial & Sync Upstream ImmortalWrt (master=SNAPSHOT 6.18)"
+name: "[2-System] 02 - Sync Upstream ImmortalWrt (SNAPSHOT K6.18)"
+run-name: "[2-System] Sync Upstream ImmortalWrt (master -> SNAPSHOT K6.18)"
 
 on:
   workflow_dispatch:

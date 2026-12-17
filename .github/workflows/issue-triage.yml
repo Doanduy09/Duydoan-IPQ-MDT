@@ -1,4 +1,4 @@
-name: "[Utility] Auto-Triage Issue & Flash Safety Hint"
+name: "[3-Utility] 03 - Auto-Triage Issue & Flash Safety Hint"
 
 on:
   issues:
