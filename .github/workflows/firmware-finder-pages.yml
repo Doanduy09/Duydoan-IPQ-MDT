@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MIT
-# [VERIFIED-GOLDEN: firmware-finder-pages-portal-v1 | 2026-12-17 | DO NOT MODIFY UNLESS TARGETED]
+# [VERIFIED-GOLDEN: firmware-finder-pages-portal-v2 | 2026-12-17 | DO NOT MODIFY UNLESS TARGETED]
 name: "[2-System] 04 - Firmware Finder & Device Portal (GitHub Pages)"
 run-name: "[2-System] Update Firmware Finder Portal & 22-Group Directory"
 
@@ -56,22 +56,14 @@ jobs:
             --out-dir portal-dist \
             --sync-releases
 
-  deploy_pages:
+  build_portal:
     if: github.ref == 'refs/heads/master' && (needs.sync_directory.result == 'success' || needs.sync_directory.result == 'skipped')
     needs: [sync_directory]
-    name: Build Firmware Portal & Deploy GitHub Pages
+    name: Build Unified Firmware Portal Artifact
     runs-on: ubuntu-latest
-    timeout-minutes: 15
-    concurrency:
-      group: pages-deploy
-      cancel-in-progress: true
+    timeout-minutes: 10
     permissions:
       contents: read
-      pages: write
-      id-token: write
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - name: Checkout Portal Assets & Builder
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
@@ -99,6 +91,22 @@ jobs:
         with:
           path: portal-dist
 
+  deploy_pages:
+    if: github.ref == 'refs/heads/master' && needs.build_portal.result == 'success'
+    needs: [build_portal]
+    name: Deploy to GitHub Pages
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    concurrency:
+      group: pages-deploy
+      cancel-in-progress: true
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
       - name: Deploy to GitHub Pages
         id: deployment
         uses: actions/deploy-pages@v4
