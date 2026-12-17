@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
-# [VERIFIED-GOLDEN: firmware-finder-portal-builder-v1 | 2026-12-17 | DO NOT MODIFY UNLESS TARGETED]
+# [VERIFIED-GOLDEN: firmware-finder-portal-builder-v2 | 2026-12-17 | DO NOT MODIFY UNLESS TARGETED]
 """
 Build the Duydoan Firmware Finder static portal dataset (devices.json) from live
 GitHub Releases across all 22 firmware groups, and optionally synchronize clean
@@ -298,12 +298,13 @@ DEVICE_ALIASES: dict[str, list[str]] = {
     "xiaomi_ax3600": ["Xiaomi AX3600", "Mi AIoT AX3600"],
     "xiaomi_ax9000": ["Xiaomi AX9000", "Mi AX9000"],
     "redmi_ax6": ["Redmi AX6", "Xiaomi AX6"],
-    "xiaomi_mi-router-ax3000t": ["Xiaomi AX3000T", "RD03", "RD23"],
-    "xiaomi_mi-router-ax3000t-ubootmod": ["Xiaomi AX3000T U-BootMod", "RD03", "RD23"],
-    "xiaomi_mi-router-ax3000t-an8855": ["Xiaomi AX3000T AN8855", "RD03 V2"],
-    "xiaomi_mi-router-ax3000t-an8855-ubootmod": ["Xiaomi AX3000T AN8855 U-BootMod", "RD03 V2"],
-    "xiaomi_redmi-router-ax6000-stock": ["Redmi AX6000 Stock", "RB06"],
-    "xiaomi_redmi-router-ax6000-ubootmod": ["Redmi AX6000 U-BootMod", "RB06"],
+    "xiaomi_mi-router-ax3000t": ["Xiaomi AX3000T", "AX3000", "RD03", "RD23"],
+    "xiaomi_mi-router-ax3000t-ubootmod": ["Xiaomi AX3000T U-BootMod", "AX3000", "RD03", "RD23"],
+    "xiaomi_mi-router-ax3000t-mtkuboot": ["Xiaomi AX3000T MTK U-Boot", "AX3000", "RD03", "RD23"],
+    "xiaomi_mi-router-ax3000t-an8855": ["Xiaomi AX3000T AN8855", "AX3000", "RD03 V2"],
+    "xiaomi_mi-router-ax3000t-an8855-ubootmod": ["Xiaomi AX3000T AN8855 U-BootMod", "AX3000", "RD03 V2"],
+    "xiaomi_redmi-router-ax6000-stock": ["Redmi AX6000 Stock", "AX6000", "RB06"],
+    "xiaomi_redmi-router-ax6000-ubootmod": ["Redmi AX6000 U-BootMod", "AX6000", "RB06"],
     "xiaomi_mi-router-wr30u-stock": ["Xiaomi WR30U Stock", "WR30U"],
     "xiaomi_mi-router-wr30u-ubootmod": ["Xiaomi WR30U U-BootMod", "WR30U"],
     "xiaomi_mi-router-3g": ["Xiaomi Mi 3G", "Mi Router 3G", "R3G"],
@@ -312,6 +313,23 @@ DEVICE_ALIASES: dict[str, list[str]] = {
     "asus_tuf-ax4200q": ["ASUS TUF-AX4200Q", "TUF AX4200Q"],
     "asus_tuf-ax6000": ["ASUS TUF-AX6000", "TUF AX6000"],
     "generic": ["x86-64", "x86_64", "PC", "Mini PC", "N100", "Proxmox", "ESXi", "VMware", "Soft-Router", "UEFI", "BIOS"],
+}
+
+MAX_RELEASE_BODY_CHARS = 115000
+EDIT_BACKOFF_SECONDS = (15, 45, 90)
+SHORT_DL_LABELS = {
+    "sysupgrade": "Sysupgrade",
+    "combined-efi": "UEFI",
+    "combined": "BIOS",
+    "factory": "Factory",
+    "recovery": "Recovery",
+    "initramfs": "Initramfs",
+    "kernel": "Kernel",
+    "fip": "FIP",
+    "preloader": "Preloader",
+    "uboot": "U-Boot",
+    "rootfs": "RootFS",
+    "other": "File",
 }
 
 FILE_TYPE_PRIORITY = {
@@ -542,7 +560,7 @@ def parse_releases_by_group(releases: list[dict]) -> dict[str, list[dict]]:
     return grouped
 
 
-def build_portal_dataset(repo: str, grouped: dict[str, list[dict]]) -> dict:
+def build_portal_dataset(repo: str, grouped: dict[str, list[dict]]) -> tuple[dict, dict[str, dict]]:
     ordered_keys = sorted(grouped.keys(), key=lambda k: (canonical_group_spec(k)["order"], k))
     fetched: dict[str, dict] = {}
     with ThreadPoolExecutor(max_workers=6) as pool:
@@ -708,7 +726,7 @@ def build_portal_dataset(repo: str, grouped: dict[str, list[dict]]) -> dict:
         },
         "groups": groups_out,
         "devices": devices_out,
-    }
+    }, fetched
 
 
 def render_ota_directory_markdown(repo: str, dataset: dict) -> str:
@@ -717,13 +735,13 @@ def render_ota_directory_markdown(repo: str, dataset: dict) -> str:
     gen = dataset["generated_at"]
 
     lines = [
-        f"## 🔎 Tìm Kiếm Thiết Bị Nhanh ({stats['devices']} Router · {stats['groups']} Nhóm ROM · {stats['files']} Tệp Firmware)",
+        f"## 🔎 Mục Lục Tổng Hợp ({stats['devices']} Thiết Bị · {stats['groups']} Nhóm Firmware · {stats['files']} Tệp)",
         "",
-        f"> 👉 **[MỞ CÔNG CỤ TÌM KIẾM THIẾT BỊ (CHỈ CẦN GÕ TÊN MÁY RA TẤT CẢ PHIÊN BẢN & LINK TẢI TRỰC TIẾP)]({PORTAL_URL})**",
+        f"> 👉 **[MỞ CÔNG CỤ TÌM KIẾM THIẾT BỊ TRỰC TUYẾN (TẤT CẢ PHIÊN BẢN & MÃ SHA-256)]({PORTAL_URL})**",
         ">",
-        "> Nhập tên máy (VD: `AX3000T`, `NR3053`, `32X6`, `TUF-AX6000`, `BE7000`, `Flint 3`, `AX6600`, `R4S`, `R619AC`, `x86`) để hiện **toàn bộ phiên bản Thuần / PassWall 2, Kernel 6.12 / 6.18, tất cả tệp `sysupgrade` / `factory` / `initramfs` và mã `SHA-256`**.",
+        "> Hoặc gõ trực tiếp tên router vào ô **`Find a release`** ở góc trên trang Releases để lọc đúng bản phát hành chứa máy đó kèm link tải trực tiếp 1-click.",
         "",
-        f"### 📦 Mục Lục {len(groups)} Nhóm ROM Mới Nhất (Cập nhật `{gen}`)",
+        f"### 📦 Bảng {len(groups)} Nhóm Mới Nhất (Cập nhật `{gen}`)",
         "",
     ]
 
@@ -756,31 +774,273 @@ def render_ota_directory_markdown(repo: str, dataset: dict) -> str:
     return "\n".join(lines) + "\n"
 
 
-def sync_releases_clean(repo: str, grouped: dict[str, list[dict]], dataset: dict) -> None:
-    updated_titles = 0
+def _extra_aliases_for_pid(pid: str, title_text: str) -> list[str]:
+    out = list(DEVICE_ALIASES.get(pid, []))
+    low_pid = pid.lower()
+    low_t = title_text.lower()
+    if "orangepi" in low_pid and "orange pi" not in low_t:
+        out.append("Orange Pi")
+    if "nanopi" in low_pid and "nanopi" not in low_t:
+        out.append("NanoPi")
+    if "bananapi" in low_pid and "banana pi" not in low_t:
+        out.append("Banana Pi")
+    if low_pid.startswith("radxa_") and "radxa" not in low_t:
+        out.append("Radxa")
+    # Remove aliases already completely contained in title_text (case-insensitive)
+    seen = set()
+    uniq = []
+    for a in out:
+        al = a.lower().strip()
+        if not al or al in seen or al in low_t:
+            continue
+        seen.add(al)
+        uniq.append(a.strip())
+    return uniq
+
+
+def _md_escape_cell(text: str) -> str:
+    return str(text or "").replace("|", "/").replace("\r", " ").replace("\n", " ").strip()
+
+
+def render_release_body_for_search(
+    repo: str,
+    gkey: str,
+    rel: dict,
+    profiles_data: dict,
+    modem_ver: str,
+    is_rollback: bool,
+) -> str:
+    """Build a search-optimized GitHub Release body for native 'Find a release' (?q=...).
+    - Contains ONLY devices physically present in this release's assets (zero cross-group false hits).
+    - Never mentions 'PassWall' on clean (Thuần) builds so searching '<device> PassWall' stays exact.
+    - Embeds 1-click direct download links verified against actual release assets (zero 404).
+    """
+    spec = canonical_group_spec(gkey)
+    tag = str(rel.get("tag_name") or "")
+    tm = TAG_RE.fullmatch(tag)
+    bdate = tm.group(2) if tm else ""
+    assets_by_name = {a["name"]: a for a in (rel.get("assets") or [])}
+    profiles = profiles_data.get("profiles") or {}
+
+    status_banner = (
+        f"> ⏪ **BẢN DỰ PHÒNG (ROLLBACK)** · 🔎 **[Mở Công Cụ Tìm Kiếm Tổng Hợp (Web)]({PORTAL_URL})**"
+        if is_rollback
+        else f"> ✅ **BẢN MỚI NHẤT** · 🔎 **[Mở Công Cụ Tìm Kiếm Tổng Hợp (Web)]({PORTAL_URL})**"
+    )
+    variant_text = (
+        "🛡️ **Có PassWall 2** (`sing-box`, `nftables`, `chinadns-ng`, `geoview`, Tiếng Việt)"
+        if spec["passwall"]
+        else "⚡ **Bản Thuần (Tối Giản)**"
+    )
+
+    sha_asset = assets_by_name.get("sha256sums")
+    sha_part = f" · **[sha256sums]({sha_asset['browser_download_url']})**" if sha_asset else ""
+    modem_part = f" (`v{modem_ver}`)" if modem_ver else ""
+
+    rows: list[tuple[str, str, list[tuple[str, str, str]]]] = []
+    present_pids: set[str] = set()
+    for pid, pinfo in sorted(profiles.items()):
+        if not isinstance(pinfo, dict):
+            continue
+        titles_raw = pinfo.get("titles") or []
+        title_strs = [t for t in (format_title(x) for x in titles_raw) if t]
+        if not title_strs:
+            title_strs = ["Generic x86/64 (PC / Mini PC / VM)" if (pid == "generic" and "x86-64" in gkey) else pid.replace("_", " ")]
+        primary_title = " / ".join(dict.fromkeys(title_strs))
+        aliases = _extra_aliases_for_pid(pid, primary_title)
+        display_col = f"**{_md_escape_cell(primary_title)}**"
+        if aliases:
+            display_col += f" ({_md_escape_cell(', '.join(aliases))})"
+
+        seen_f: set[str] = set()
+        dl_items: list[tuple[str, str, str]] = []
+        for im in (pinfo.get("images") or []):
+            if not isinstance(im, dict):
+                continue
+            fname = str(im.get("name") or "").strip()
+            if not fname or fname not in assets_by_name or fname in seen_f:
+                continue
+            seen_f.add(fname)
+            ftype = classify_file(fname, str(im.get("type") or ""))
+            url = str(assets_by_name[fname].get("browser_download_url") or "")
+            if url:
+                dl_items.append((ftype, fname, url))
+
+        img_prefix = str(pinfo.get("image_prefix") or "").strip()
+        if img_prefix:
+            mp = img_prefix + "-"
+            for aname, aobj in sorted(assets_by_name.items()):
+                if aname in seen_f or not aname.startswith(mp):
+                    continue
+                seen_f.add(aname)
+                ftype = classify_file(aname)
+                url = str(aobj.get("browser_download_url") or "")
+                if url:
+                    dl_items.append((ftype, aname, url))
+
+        if not dl_items:
+            continue
+        present_pids.add(pid)
+        dl_items.sort(key=lambda x: (FILE_TYPE_PRIORITY.get(x[0], 99), x[1]))
+        rows.append((display_col, pid, dl_items))
+
+    # Build device-specific safety notes ONLY for devices actually inside this release
+    notes: list[str] = []
+    if {"sdmc_mt3053", "viettel_nr3053", "viettel_32x6"} & present_pids:
+        notes.append("U-Boot gốc NR3053 dùng `sdmc_mt3053`, U-BootMod NR3053 dùng `viettel_nr3053`, Viettel 32X6 dùng `viettel_32x6` — **KHÔNG flash chéo ảnh/FIP giữa NR3053 và 32X6**.")
+    if "p2w_r619ac-128m" in present_pids:
+        notes.append("`p2w_r619ac-128m` yêu cầu máy đã mod phân vùng MIBIB 128MiB.")
+    if spec["family"] in ("filogic-wed", "filogic-k618"):
+        notes.append("**Không tích `Keep settings`** khi chuyển giữa `mt_wifi` (25.12 K6.12) và `mt76` (SNAPSHOT K6.18).")
+    elif spec["family"] == "qualcomm-nss":
+        notes.append("**Không tích `Keep settings`** khi chuyển từ bản thường sang **Full-NSS 12.5**.")
+    elif spec["family"] == "wifi7":
+        notes.append("**Không tích `Keep settings`** khi chuyển từ firmware gốc sang bản Wi-Fi 7.")
+    elif spec["family"] == "rockchip":
+        notes.append("Giải nén `.img.gz` ra `.img` để ghi thẻ TF/eMMC hoặc nạp trực tiếp `.img.gz` trong LuCI khi nâng cấp.")
+    notes.append("Đối chiếu mã kiểm tra trong tệp `sha256sums` trước khi nạp firmware.")
+
+    def _assemble(include_secondary_links: bool) -> str:
+        header = [
+            status_banner,
+            "",
+            f"### {spec['title_base']} ({bdate})" if bdate else f"### {spec['title_base']}",
+            "",
+            f"- **Nhánh:** `{spec['branch']}` · **Kernel:** `{spec['kernel']}` · **Tăng tốc:** {spec['accel']}",
+            f"- **Biến thể:** {variant_text}",
+            f"- **Modem 5G & SmartHome:** `luci-app-doanduy-modem`{modem_part} + `uqmi` + `umbim` + `atinout`{sha_part}",
+            f"- **Thiết bị có sẵn ({len(rows)} máy):** Tìm trực tiếp bằng ô `Find a release` hoặc `Ctrl+F` bên dưới.",
+            "",
+            "| Thiết Bị (Model & Từ Khóa) | Profile ID | Tải Trực Tiếp (1-Click) |",
+            "| :--- | :--- | :--- |",
+        ]
+        body_rows: list[str] = []
+        primary_types = {"sysupgrade", "factory", "combined-efi", "combined"}
+        for disp, pid, dl_items in rows:
+            picked = dl_items if include_secondary_links else [x for x in dl_items if x[0] in primary_types] or dl_items[:2]
+            # Label duplicates cleanly (e.g. .bin vs .itb / ext4 vs squashfs)
+            type_counts: dict[str, int] = {}
+            for ft, _, _ in picked:
+                type_counts[ft] = type_counts.get(ft, 0) + 1
+            links: list[str] = []
+            for ft, fn, url in picked:
+                lbl = SHORT_DL_LABELS.get(ft, ft)
+                if type_counts.get(ft, 0) > 1:
+                    ext = ".img.gz" if fn.endswith(".img.gz") else Path(fn).suffix
+                    fs_tag = "ext4" if "ext4" in fn.lower() else ("squashfs" if "squashfs" in fn.lower() else "")
+                    suffix = " ".join(p for p in (fs_tag, ext.lstrip(".")) if p)
+                    if suffix:
+                        lbl = f"{lbl} ({suffix})"
+                links.append(f"[{lbl}]({url})")
+            body_rows.append(f"| {disp} | `{pid}` | {' · '.join(links)} |")
+
+        footer = ["", "#### ⚠️ Lưu Ý Nạp An Toàn", *(f"- {n}" for n in notes), ""]
+        return "\n".join(header + body_rows + footer)
+
+    text = _assemble(include_secondary_links=True)
+    if len(text) > MAX_RELEASE_BODY_CHARS:
+        text = _assemble(include_secondary_links=False)
+    if len(text) > MAX_RELEASE_BODY_CHARS:
+        text = text[: MAX_RELEASE_BODY_CHARS - 80] + "\n\n*(Danh sách rút gọn — xem đầy đủ trên Web Finder)*\n"
+    return text
+
+
+def _gh_edit_release_paced(repo: str, tag: str, title: str, body: str | None = None) -> bool:
+    cmd = ["gh", "release", "edit", tag, "--repo", repo, "--title", title]
+    if body is not None:
+        cmd.extend(["--notes-file", "-"])
+    for attempt in range(len(EDIT_BACKOFF_SECONDS) + 1):
+        res = subprocess.run(cmd, input=body, capture_output=True, text=True, timeout=60)
+        if res.returncode == 0:
+            time.sleep(1.2)
+            return True
+        err = (res.stderr or "").strip()
+        retryable = any(k in err.lower() for k in ("403", "429", "500", "502", "503", "rate limit", "timeout"))
+        if retryable and attempt < len(EDIT_BACKOFF_SECONDS):
+            wait_s = EDIT_BACKOFF_SECONDS[attempt]
+            print(f"  [RETRY] gh release edit {tag} hit transient error ({err[:120]}); sleeping {wait_s}s...", flush=True)
+            time.sleep(wait_s)
+            continue
+        print(f"  [WARN] Could not edit release {tag}: {err}", flush=True)
+        return False
+    return False
+
+
+def _load_single_release_profiles(rel: dict) -> tuple[dict, str]:
+    assets_by_name = {a["name"]: a for a in (rel.get("assets") or [])}
+    pdata: dict = {}
+    pa = assets_by_name.get("profiles.json")
+    if pa and pa.get("browser_download_url"):
+        pdata = json.loads(fetch_url_text(pa["browser_download_url"]))
+    mver = ""
+    ma = assets_by_name.get("modem-source.json")
+    if ma and ma.get("browser_download_url"):
+        try:
+            mver = str(json.loads(fetch_url_text(ma["browser_download_url"])).get("modem_version") or "").strip()
+        except Exception:
+            mver = ""
+    return pdata, mver
+
+
+def sync_releases_clean(
+    repo: str,
+    grouped: dict[str, list[dict]],
+    dataset: dict,
+    latest_meta: dict[str, dict] | None = None,
+) -> None:
+    # Pre-fetch rollback profiles.json in parallel (0 REST API quota)
+    rb_tasks: dict[str, dict] = {}
+    for gkey, rels in grouped.items():
+        if len(rels) > 1:
+            rb_tasks[str(rels[1].get("tag_name") or "")] = rels[1]
+    rb_loaded: dict[str, tuple[dict, str]] = {}
+    if rb_tasks:
+        with ThreadPoolExecutor(max_workers=6) as pool:
+            futs = {pool.submit(_load_single_release_profiles, r): tag for tag, r in rb_tasks.items()}
+            for fut in as_completed(futs):
+                tag = futs[fut]
+                try:
+                    rb_loaded[tag] = fut.result()
+                except Exception as exc:
+                    print(f"  [WARN] Could not fetch rollback metadata for {tag}: {exc}", flush=True)
+
+    updated = 0
     for gkey, rels in sorted(grouped.items()):
         spec = canonical_group_spec(gkey)
         for idx, rel in enumerate(rels[:2]):
             tag = str(rel.get("tag_name") or "")
             cur_title = str(rel.get("name") or "")
+            cur_body = str(rel.get("body") or "")
             tm = TAG_RE.fullmatch(tag)
             bdate = tm.group(2) if tm else ""
             base_title = f"{spec['title_base']} ({bdate})" if bdate else spec["title_base"]
             target_title = f"{ROLLBACK_PREFIX}{base_title}" if idx == 1 else base_title
-            if cur_title != target_title:
-                res = subprocess.run(
-                    ["gh", "release", "edit", tag, "--repo", repo, "--title", target_title],
-                    capture_output=True,
-                    text=True,
-                    timeout=30,
-                )
-                if res.returncode == 0:
-                    updated_titles += 1
-                    print(f"  [TITLE SYNC] {tag} -> {target_title}", flush=True)
-                else:
-                    print(f"  [WARN] Could not edit title for {tag}: {res.stderr.strip()}", flush=True)
 
-    # Update ota-manifest release title + directory body (NEVER touches its 24 JSON/sig assets)
+            target_body: str | None = None
+            if idx == 0 and latest_meta and gkey in latest_meta:
+                lm = latest_meta[gkey]
+                if lm.get("profiles_data"):
+                    target_body = render_release_body_for_search(
+                        repo, gkey, rel, lm["profiles_data"], lm.get("modem_ver", ""), is_rollback=False
+                    )
+            elif idx == 1 and tag in rb_loaded:
+                rb_pdata, rb_mver = rb_loaded[tag]
+                if rb_pdata:
+                    target_body = render_release_body_for_search(
+                        repo, gkey, rel, rb_pdata, rb_mver, is_rollback=True
+                    )
+
+            title_same = (cur_title == target_title)
+            body_same = (target_body is None) or (cur_body.strip() == target_body.strip())
+            if title_same and body_same:
+                continue
+
+            if _gh_edit_release_paced(repo, tag, target_title, target_body):
+                updated += 1
+                kind = "title+body" if (not title_same and not body_same) else ("body" if not body_same else "title")
+                print(f"  [SYNC {kind}] {tag} -> {target_title}", flush=True)
+
+    # Update ota-manifest release title + clean directory body (NEVER touches its 24 JSON/sig assets)
     chk_ota = subprocess.run(
         ["gh", "release", "view", "ota-manifest", "--repo", repo],
         stdout=subprocess.DEVNULL,
@@ -788,21 +1048,12 @@ def sync_releases_clean(repo: str, grouped: dict[str, list[dict]], dataset: dict
         timeout=30,
     )
     if chk_ota.returncode != 0:
-        print(f">> Synced {updated_titles} release title(s); ota-manifest does not exist yet (skipped directory update).", flush=True)
+        print(f">> Synced {updated} release(s); ota-manifest does not exist yet (skipped directory update).", flush=True)
         return
     ota_title = "📌 [Mục Lục 22 Nhóm ROM & OTA] Tìm Kiếm Thiết Bị + Bảng Tải Nhanh"
     ota_body = render_ota_directory_markdown(repo, dataset)
-    res = subprocess.run(
-        ["gh", "release", "edit", "ota-manifest", "--repo", repo, "--title", ota_title, "--notes-file", "-"],
-        input=ota_body,
-        capture_output=True,
-        text=True,
-        timeout=45,
-    )
-    if res.returncode == 0:
-        print(f">> Synced {updated_titles} release title(s) and updated ota-manifest directory.", flush=True)
-    else:
-        print(f"[WARN] Could not update ota-manifest directory: {res.stderr.strip()}", flush=True)
+    if _gh_edit_release_paced(repo, "ota-manifest", ota_title, ota_body):
+        print(f">> Synced {updated} release(s) and updated ota-manifest directory.", flush=True)
 
 
 def main() -> int:
@@ -836,7 +1087,7 @@ def main() -> int:
         return 1
 
     print(f">> Found {len(grouped)} release group(s); downloading profiles.json & sha256sums...", flush=True)
-    dataset = build_portal_dataset(args.repo, grouped)
+    dataset, fetched_meta = build_portal_dataset(args.repo, grouped)
 
     out_dir = Path(args.out_dir)
     if out_dir.exists():
@@ -867,7 +1118,7 @@ def main() -> int:
     )
 
     if args.sync_releases:
-        sync_releases_clean(args.repo, grouped, dataset)
+        sync_releases_clean(args.repo, grouped, dataset, latest_meta=fetched_meta)
     return 0
 
 
