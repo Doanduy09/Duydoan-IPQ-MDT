@@ -111,13 +111,16 @@ start_service() {
             for ifpath in /sys/class/net/*; do
                 ifn="${ifpath##*/}"
                 case "$ifn" in
-                    lo|wwan*|usb*|rmnet*|mhi*|eth2|tailscale*) continue ;;
+                    lo|wwan*|usb*|rmnet*|mhi*|tailscale*) continue ;;
                     br-*|phy*|wlan*|ra*|dummy*|gre*|ip6gre*|ip6tnl*|sit*|tunl*|erspan*)
                         for q in "${ifpath}"/queues/rx-*/rps_cpus; do
                             [ -f "$q" ] && echo 0 > "$q" 2>/dev/null
                         done
                         ;;
                     eth*|wan*)
+                        case "$(cd -P "${ifpath}/device" 2>/dev/null && pwd -P)" in
+                            */usb[0-9]*/*) continue ;;
+                        esac
                         if [ "$arch" = "x86_64" ] && [ -d "${ifpath}/queues/rx-1" ]; then
                             for q in "${ifpath}"/queues/rx-*/rps_cpus; do
                                 [ -f "$q" ] && echo 0 > "$q" 2>/dev/null

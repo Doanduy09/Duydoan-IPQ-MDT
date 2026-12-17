@@ -3,7 +3,7 @@
 # Multi-Core RPS Steering strictly for 5G WWAN & USB-Ethernet hotplug add events (prevents hotplug storm)
 [ "$ACTION" = "add" ] || exit 0
 [ "$(uci -q get system.@system[0].doanduy_opt_disabled 2>/dev/null)" = "1" ] && exit 0
-[ -d /sys/module/qca_nss_drv ] || [ -x /etc/init.d/qca-nss-ecm ] && exit 0
+# Note: Do NOT skip USB/PCIe 5G WWAN on IPQ60xx/807x NSS (NSS only offloads Ethernet, never USB/PCIe cellular WWAN; non-USB eth* is excluded below).
 
 case "$INTERFACE" in
     wwan*|usb*|rmnet*|mhi*) ;;
