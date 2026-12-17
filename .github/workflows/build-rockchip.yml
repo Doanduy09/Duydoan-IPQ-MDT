@@ -1,6 +1,6 @@
-name: "[rockchip] Build Rockchip ARMv8 (70 Boards: R2S..R6S, R66S/R68S, T68M, OPi5+, Radxa) (K6.18)"
+name: "[1-Build] 06 - Rockchip ARMv8 (70 Boards | K6.18)"
 
-run-name: "[rockchip] Build rockchip/armv8 (SNAPSHOT K6.18 | PassWall=${{ inputs.passwall || 'both' }})"
+run-name: "[1-Build] Rockchip ARMv8 · 70 Boards (K6.18 | PassWall=${{ inputs.passwall || 'both' }})"
 
 on:
   push:
@@ -23,7 +23,9 @@ on:
       - '.github/workflows/security-drift-watch.yml'
       - '.github/workflows/bump-modem-pin.yml'
       - '.github/workflows/issue-triage.yml'
+      - '.github/workflows/firmware-finder-pages.yml'
       - '.github/scripts/build-board-catalog.py'
+      - '.github/scripts/build-firmware-portal.py'
       - '.github/workflows/build-*.yml'
       - '!.github/workflows/build-rockchip.yml'
   # Driven nightly by Debian VM wave orchestrator (/usr/local/bin/daily_github_firmware_trigger.sh) with -r master -f release=true.
@@ -121,6 +123,7 @@ jobs:
           include = []
           for pw in pw_modes:
               badge = "[Có PassWall]" if pw else "[Không PassWall]"
+              short_pw = "PassWall2" if pw else "Thuần"
               tag_prefix = "Duydoan-Master-Passwall-Rockchip-ARMv8-All" if pw else "Duydoan-Master-Rockchip-ARMv8-All"
               include.append({
                   "id": "rockchip-armv8",
@@ -131,7 +134,7 @@ jobs:
                   "title": f"Rockchip ARMv8 (K6.18 | mac80211 | 70 Boards: R2S..R6S, R66S/R68S, T68M, OPi5+, Radxa) {badge}",
                   "job_title": f"[rockchip] Rockchip ARMv8 (K6.18) {badge}",
                   "tag_prefix": tag_prefix,
-                  "release_title": f"[rockchip] Duydoan-SNAPSHOT-K6.18 Rockchip ARMv8 [mac80211] {badge} Unified All-Devices Release",
+                  "release_title": f"[K6.18 · Rockchip] ARMv8 70 Boards (R2S..R6S, OPi5+, Radxa) · {short_pw}",
               })
           print(json.dumps({"include": include}))
           PYEOF
@@ -565,6 +568,8 @@ jobs:
           modem_line = "✅ `luci-app-doanduy-modem` + `uqmi` + `umbim` + `atinout` + USB/M.2 PCIe 5G + LuCI NAS/Tools (tích hợp sẵn trong ROM)" if has_modem else "⚠️ Chưa phát hiện trong manifest"
 
           lines = [
+              "> 🔎 **Tìm nhanh đúng ROM cho thiết bị của bạn (gõ tên router ra TẤT CẢ phiên bản & link tải trực tiếp):** 👉 **[Mở Công Cụ Tìm Kiếm Thiết Bị](https://doanduy09.github.io/Duydoan-IPQ-MDT/)**",
+              "",
               f"### 🚀 {rel_title} ({build_date})",
               "",
               f"* **Source Branch**: `rockchip`",

@@ -1,7 +1,7 @@
 # [VERIFIED-GOLDEN: workflow-qualcommbe-wifi7-k618-ppe-ath12k | 2026-12-05 | DO NOT MODIFY UNLESS TARGETED]
-name: "[qualcommbe-wifi7] Build Qualcomm Wi-Fi 7 IPQ95xx + IPQ53xx (Kernel 6.18 | PPE + ath12k)"
+name: "[1-Build] 03 - Qualcomm Wi-Fi 7 (IPQ95xx + IPQ53xx | K6.18 PPE)"
 
-run-name: "[qualcommbe-wifi7] Build ${{ inputs.target || 'all (IPQ95xx + IPQ53xx)' }} (Wi-Fi 7 K6.18 | PPE + ath12k | PassWall=${{ inputs.passwall || 'auto' }})"
+run-name: "[1-Build] Qualcomm Wi-Fi 7 · ${{ inputs.target || 'IPQ95xx+IPQ53xx' }} (PassWall=${{ inputs.passwall || 'auto' }})"
 
 on:
   push:
@@ -24,7 +24,9 @@ on:
       - '.github/workflows/security-drift-watch.yml'
       - '.github/workflows/bump-modem-pin.yml'
       - '.github/workflows/issue-triage.yml'
+      - '.github/workflows/firmware-finder-pages.yml'
       - '.github/scripts/build-board-catalog.py'
+      - '.github/scripts/build-firmware-portal.py'
       - '.github/workflows/build-*.yml'
       - '!.github/workflows/build-qualcommbe-wifi7.yml'
   # Driven nightly by Debian VM wave orchestrator (/usr/local/bin/daily_github_firmware_trigger.sh) with -r master -f release=true.
@@ -140,6 +142,8 @@ jobs:
                   "config": "qualcommbe_ipq95xx_all.config",
                   "target_dir": "bin/targets/qualcommbe/ipq95xx",
                   "base_title": "Qualcomm Wi-Fi 7 IPQ95xx (BE7000/BE10000/SBE1V1K/LN6001/Kiwi | K6.18 PPE)",
+                  "short_release": "[Wi-Fi 7 · IPQ95xx] BE7000/BE10000/SBE1V1K/LN6001 · K6.18 PPE",
+                  "short_release_pw": "[Wi-Fi 7 · IPQ95xx] BE10000/SBE1V1K/LN6001/Kiwi · K6.18 PPE",
                   "tag_base": "Duydoan-WiFi7-QualcommBE-IPQ95xx",
                   "copy_itb_to_bin": False,
               },
@@ -148,6 +152,8 @@ jobs:
                   "config": "qualcommbe_ipq53xx_all.config",
                   "target_dir": "bin/targets/qualcommbe/ipq53xx",
                   "base_title": "Qualcomm Wi-Fi 7 IPQ53xx (Flint 3 GL-BE9300 / JDCloud BE6500 & ER2 | K6.18 PPE)",
+                  "short_release": "[Wi-Fi 7 · IPQ53xx] Flint 3 / JDCloud BE6500 & ER2 · K6.18 PPE",
+                  "short_release_pw": "[Wi-Fi 7 · IPQ53xx] Flint 3 / JDCloud BE6500 & ER2 · K6.18 PPE",
                   "tag_base": "Duydoan-WiFi7-QualcommBE-IPQ53xx",
                   "copy_itb_to_bin": False,
               },
@@ -158,6 +164,8 @@ jobs:
           for d in selected_defs:
               for pw in pw_modes:
                   badge = "[Có PassWall]" if pw else "[Không PassWall]"
+                  short_pw = "PassWall2" if pw else "Thuần"
+                  short_rel = d["short_release_pw"] if pw else d["short_release"]
                   tag_prefix = f"{d['tag_base']}-Passwall" if pw else d["tag_base"]
                   include.append({
                       "id": d["id"],
@@ -168,7 +176,7 @@ jobs:
                       "title": f"{d['base_title']} {badge}",
                       "job_title": f"[qualcommbe-wifi7] {d['base_title']} {badge}",
                       "tag_prefix": tag_prefix,
-                      "release_title": f"{d['base_title']} {badge} All-Devices Release",
+                      "release_title": f"{short_rel} · {short_pw}",
                       "copy_itb_to_bin": d["copy_itb_to_bin"],
                   })
           print(json.dumps({"include": include}))
@@ -619,7 +627,9 @@ jobs:
           accel_line = " + ".join(accel_parts) if accel_parts else "Hardware Offload"
 
           lines = [
-              f"### 🚀 [qualcommbe-wifi7] {rel_title} ({build_date})",
+              "> 🔎 **Tìm nhanh đúng ROM cho thiết bị của bạn (gõ tên router ra TẤT CẢ phiên bản & link tải trực tiếp):** 👉 **[Mở Công Cụ Tìm Kiếm Thiết Bị](https://doanduy09.github.io/Duydoan-IPQ-MDT/)**",
+              "",
+              f"### 🚀 {rel_title} ({build_date})",
               "",
               "* **Source Branch**: `qualcommbe-wifi7`",
               f"* **Source Commit**: `{os.environ['RELEASE_SOURCE_SHA']}`",
@@ -677,7 +687,7 @@ jobs:
           RELEASE_BRANCH: qualcommbe-wifi7
           RELEASE_TAG: ${{ matrix.tag_prefix }}-${{ env.BUILD_DATE }}-r${{ github.run_id }}-a${{ github.run_attempt }}
           RELEASE_PASSWALL: ${{ matrix.passwall }}
-          RELEASE_TITLE: "[qualcommbe-wifi7] ${{ matrix.release_title }} (${{ env.BUILD_DATE }})"
+          RELEASE_TITLE: "${{ matrix.release_title }} (${{ env.BUILD_DATE }})"
           RELEASE_NOTES_FILE: release_notes.md
           FIRMWARE_DIR: ${{ env.FIRMWARE }}
         run: python3 "$GITHUB_WORKSPACE/.github/scripts/publish-release.py" --stage-fallback

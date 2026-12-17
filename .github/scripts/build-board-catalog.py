@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# [VERIFIED-GOLDEN: board-catalog-branch-passwall-fix | 2026-12-17 | DO NOT MODIFY UNLESS TARGETED]
 """Build unified searchable 300+ Board Catalog (ota-manifest/catalog.json + .sig) from the 22 published ota-manifest/*.json files."""
 import base64
 import datetime
@@ -11,6 +12,26 @@ from pathlib import Path
 
 def gh(args, check=True):
     return subprocess.run(["gh", *args], text=True, capture_output=True, check=check)
+
+
+def infer_group_meta(grp: str, data: dict) -> tuple[str, bool]:
+    low = grp.lower()
+    passwall = bool(data.get("passwall")) or ("-passwall" in low)
+    branch = str(data.get("branch") or "").strip()
+    if not branch:
+        if low.startswith("duydoan-6.12-filogic-"):
+            branch = "filogic-wed-25.12"
+        elif low.startswith("duydoan-6.12-fullnss-"):
+            branch = "qualcomm-nss-25.12"
+        elif low.startswith("duydoan-wifi7-qualcommbe-"):
+            branch = "qualcommbe-wifi7"
+        elif "rockchip" in low:
+            branch = "rockchip"
+        elif low.startswith("duydoan-master-passwall-"):
+            branch = "master-passwall"
+        elif low.startswith("duydoan-master-"):
+            branch = "master"
+    return branch, passwall
 
 
 def main() -> int:
@@ -30,9 +51,11 @@ def main() -> int:
             except Exception:
                 continue
             grp = data.get("group") or jf.stem
+            branch, passwall = infer_group_meta(grp, data)
             groups.append({
                 "group": grp,
-                "branch": data.get("branch", ""),
+                "branch": branch,
+                "passwall": passwall,
                 "version": data.get("version", ""),
                 "published_at": data.get("published_at", ""),
                 "profile_count": len(data.get("profiles") or {}),
@@ -42,8 +65,8 @@ def main() -> int:
                     "id": pid,
                     "supported": p.get("supported") or [pid],
                     "group": grp,
-                    "branch": data.get("branch", ""),
-                    "passwall": bool(data.get("passwall")),
+                    "branch": branch,
+                    "passwall": passwall,
                     "version": data.get("version", ""),
                     "image": p.get("image", ""),
                     "size": int(p.get("size") or 0),
@@ -82,3 +105,4 @@ def main() -> int:
 
 if __name__ == "__main__":
     raise SystemExit(main())
+# [/VERIFIED-GOLDEN]

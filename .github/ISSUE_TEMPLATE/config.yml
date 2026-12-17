@@ -1,6 +1,9 @@
 ---
 blank_issues_enabled: false
 contact_links:
+  - name: 🔎 Tìm Kiếm Thiết Bị & Tải ROM Trực Tiếp (319+ Router)
+    url: https://doanduy09.github.io/Duydoan-IPQ-MDT/
+    about: Nhập tên router để xem TẤT CẢ phiên bản Thuần/PassWall 2, Kernel 6.12/6.18 và tải trực tiếp.
   - name: 📦 Tải Firmware ROM mới nhất (22 nhóm Release)
     url: https://github.com/Doanduy09/Duydoan-IPQ-MDT/releases
     about: Chọn đúng dòng chip & lưu ý bỏ tích Keep Settings khi đổi nhánh Kernel 6.12 ↔ 6.18.
