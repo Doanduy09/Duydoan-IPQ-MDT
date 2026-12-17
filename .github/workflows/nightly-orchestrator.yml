@@ -27,12 +27,64 @@ permissions:
   contents: read
 
 jobs:
+  dedup_gate:
+    permissions:
+      actions: read
+      contents: read
+    name: "Phase 0: Same-Day ICT Deduplication Guard"
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      should_run: ${{ steps.chk.outputs.should_run }}
+    steps:
+      - name: Prevent Delayed Schedule Double-Nightly Runs
+        id: chk
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          SELF_RUN_ID: ${{ github.run_id }}
+          EV_NAME: ${{ github.event_name }}
+        run: |
+          python3 - << 'PYDEDUP'
+          import datetime, json, os, subprocess
+          ev = os.environ.get("EV_NAME", "")
+          self_id = int(os.environ.get("SELF_RUN_ID", "0") or 0)
+          out_p = os.environ["GITHUB_OUTPUT"]
+          if ev != "schedule":
+              open(out_p, "a").write("should_run=true\n")
+              raise SystemExit(0)
+          ict = datetime.timezone(datetime.timedelta(hours=7))
+          now_ict = datetime.datetime.now(ict)
+          today_ict = now_ict.strftime("%Y-%m-%d")
+          raw = subprocess.check_output(
+              ["gh", "run", "list", "-R", os.environ["REPO"], "--workflow", "nightly-orchestrator.yml",
+               "--limit", "10", "--json", "databaseId,createdAt,status,conclusion,displayTitle"],
+              text=True,
+          )
+          for r in json.loads(raw or "[]"):
+              rid = int(r.get("databaseId") or 0)
+              if rid == self_id:
+                  continue
+              if "DRY-RUN" in str(r.get("displayTitle") or ""):
+                  continue
+              dt = datetime.datetime.fromisoformat(r["createdAt"].replace("Z", "+00:00")).astimezone(ict)
+              age_h = (now_ict - dt).total_seconds() / 3600.0
+              if (dt.strftime("%Y-%m-%d") == today_ict or age_h <= 14.0) and (
+                  r.get("status") != "completed" or r.get("conclusion") == "success"
+              ):
+                  print(f"[DEDUP] Skipping delayed schedule run {self_id}: run {rid} already covered {today_ict} ({r.get('status')}/{r.get('conclusion')}).")
+                  open(out_p, "a").write("should_run=false\n")
+                  raise SystemExit(0)
+          open(out_p, "a").write("should_run=true\n")
+          PYDEDUP
+
   trial_sync:
+    needs: [dedup_gate]
     permissions:
       actions: write
       contents: read
     name: "Phase 1: Upstream Trial-Compile Sync Gate"
-    if: ${{ github.event_name != 'workflow_dispatch' || (inputs.dry_run != true && inputs.run_sync != false) }}
+    if: ${{ needs.dedup_gate.outputs.should_run == 'true' && (github.event_name != 'workflow_dispatch' || (inputs.dry_run != true && inputs.run_sync != false)) }}
     runs-on: ubuntu-latest
     timeout-minutes: 170
     outputs:
@@ -123,14 +175,22 @@ jobs:
       actions: write
       contents: write
     name: "Phase 2: Dynamic 18/20 Slot-Packed Build, Verify 22 Groups & Auto-Clean"
-    needs: [trial_sync]
-    if: ${{ !cancelled() }}
+    needs: [dedup_gate, trial_sync]
+    if: ${{ !cancelled() && needs.dedup_gate.outputs.should_run == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 340
     steps:
+      - name: Checkout Scripts (for Board Catalog Builder)
+        uses: actions/checkout@v4
+        with:
+          sparse-checkout: |
+            .github/scripts/build-board-catalog.py
+          sparse-checkout-cone-mode: false
+
       - name: Run Single-Deadline Controller (18/20 Slots, Exact Dispatch ID, 22-Group Gate)
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          OTA_USIGN_SECKEY: ${{ secrets.OTA_USIGN_SECKEY }}
           TG_BOT_TOKEN: ${{ secrets.TG_BOT_TOKEN }}
           TG_CHAT_ID: ${{ secrets.TG_CHAT_ID }}
           REPO: ${{ github.repository }}
@@ -440,6 +500,9 @@ jobs:
               lines.append(f"✅ Đã phát hành đủ <b>22/22</b> nhóm firmware có asset hợp lệ.")
 
           if failed == 0 and len(tracked) == len(QUEUE) and not missing_g and fb_conc in ("not_needed", "success"):
+              if os.path.isfile(".github/scripts/build-board-catalog.py"):
+                  log(">>> [STEP 3.5/4] Updating unified 300+ board catalog (ota-manifest/catalog.json)...")
+                  subprocess.run(["python3", ".github/scripts/build-board-catalog.py"], check=False)
               log(">>> [STEP 4/4] All 6/6 builds & 22/22 release groups verified -> Dispatching Auto-Clean.yml...")
               ac_id = dispatch_exact("Auto-Clean.yml", {})
               clean_note = f"Triggered (22/22 verified, run={ac_id})"

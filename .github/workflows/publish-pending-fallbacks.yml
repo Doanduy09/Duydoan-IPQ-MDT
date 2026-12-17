@@ -57,6 +57,7 @@ jobs:
         env:
           ART_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GH_TOKEN: ${{ secrets.RELEASE_TOKEN || secrets.GITHUB_TOKEN }}
+          OTA_USIGN_SECKEY: ${{ secrets.OTA_USIGN_SECKEY }}
           TARGET_ART_ID: ${{ inputs.artifact_id }}
         run: |
           set -euo pipefail
