@@ -304,3 +304,21 @@ jobs:
             rm -rf "$dir" "$receipt_file"
           done < /tmp/pending_fb.tsv
           exit "$FAIL"
+
+      - name: Sync Firmware Finder Portal (Standalone Fallback)
+        if: success()
+        continue-on-error: true
+        timeout-minutes: 2
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          orch=$(gh run list --repo "$GH_REPO" --workflow nightly-orchestrator.yml --status in_progress --limit 1 --json databaseId --jq 'length' 2>/dev/null || echo 0)
+          if [ "${orch:-0}" -gt 0 ]; then
+            echo "Nightly Orchestrator active -> deferring single portal refresh to end of wave."
+            exit 0
+          fi
+          gh api -X POST "repos/${GH_REPO}/actions/workflows/firmware-finder-pages.yml/dispatches" \
+            -H "Accept: application/vnd.github+json" \
+            --input - <<< '{"ref":"master","inputs":{"sync_releases":"true"}}' >/dev/null && \
+            echo "Dispatched firmware-finder-pages.yml after fallback publish."
