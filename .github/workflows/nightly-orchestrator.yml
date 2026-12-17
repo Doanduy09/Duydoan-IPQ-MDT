@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: MIT
 # [VERIFIED-GOLDEN: github-native-nightly-orchestrator-v2 | 2026-12-13 | DO NOT MODIFY UNLESS TARGETED]
-name: "[Hệ Thống] Lịch Build Tự Động Hằng Đêm (GitHub Native)"
-run-name: "[Hệ Thống] Nightly Orchestrator (${{ inputs.dry_run && 'DRY-RUN' || 'MAX 18/20 SLOTS' }})"
+name: "[2-System] 01 - Lịch Build Tự Động Hằng Đêm (Nightly Orchestrator)"
+run-name: "[2-System] Nightly Orchestrator (${{ inputs.dry_run && 'DRY-RUN' || 'MAX 18/20 SLOTS' }})"
 
 on:
   schedule:

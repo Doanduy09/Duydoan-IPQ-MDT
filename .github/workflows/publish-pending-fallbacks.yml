@@ -1,4 +1,4 @@
-name: "[Utility] Publish Pending Fallback Releases"
+name: "[3-Utility] 01 - Publish Pending Fallback Releases"
 
 on:
   workflow_dispatch:
