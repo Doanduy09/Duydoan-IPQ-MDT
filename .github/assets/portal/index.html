@@ -1,0 +1,121 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Duydoan Firmware Finder · Tìm Kiếm ROM OpenWrt / ImmortalWrt (319+ Thiết Bị)</title>
+  <meta name="description" content="Công cụ tìm kiếm firmware Duydoan-IPQ-MDT: nhập tên thiết bị để xem tất cả phiên bản Kernel 6.12/6.18, Full-NSS, HNAT/WED, Wi-Fi 7, Thuần & PassWall 2 kèm link tải trực tiếp.">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; connect-src 'self'; base-uri 'self'; form-action 'none';">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="container topbar-inner">
+      <div class="brand">
+        <span class="brand-badge" aria-hidden="true">DD</span>
+        <div>
+          <h1 class="brand-title">Duydoan Firmware Finder</h1>
+          <p class="brand-sub" id="hero-meta">Đang tải danh mục thiết bị...</p>
+        </div>
+      </div>
+
+      <div class="topbar-actions">
+        <a class="nav-link" href="https://github.com/Doanduy09/Duydoan-IPQ-MDT" target="_blank" rel="noopener noreferrer">Repo</a>
+        <a class="nav-link" href="https://github.com/Doanduy09/Duydoan-IPQ-MDT/releases" target="_blank" rel="noopener noreferrer">Releases</a>
+        <a class="nav-link" href="https://github.com/Doanduy09/Duydoan-IPQ-MDT/actions" target="_blank" rel="noopener noreferrer">Actions</a>
+        <div class="theme-toggle" role="radiogroup" aria-label="Chế độ giao diện">
+          <button type="button" class="theme-btn" data-theme="light" role="radio" aria-checked="false" title="Sáng">☀️</button>
+          <button type="button" class="theme-btn" data-theme="dark" role="radio" aria-checked="false" title="Tối">🌙</button>
+          <button type="button" class="theme-btn active" data-theme="system" role="radio" aria-checked="true" title="Theo hệ thống">💻</button>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <main class="container main-content">
+    <section class="search-hero" aria-label="Tìm kiếm thiết bị">
+      <div class="search-box-wrap">
+        <span class="search-icon" aria-hidden="true">🔎</span>
+        <input
+          id="search-input"
+          type="search"
+          class="search-input"
+          placeholder="Nhập tên thiết bị... (VD: AX3000T, NR3053, 32X6, TUF-AX6000, BE7000, Flint 3, AX6600, R4S, R619AC, x86)"
+          autocomplete="off"
+          spellcheck="false"
+          aria-label="Nhập tên thiết bị router cần tìm firmware"
+          autofocus
+        >
+        <button type="button" id="clear-btn" class="clear-btn hidden" aria-label="Xóa từ khóa">✕</button>
+        <kbd class="kbd-hint" aria-hidden="true">/</kbd>
+      </div>
+
+      <div class="quick-chips" id="quick-chips" aria-label="Thiết bị phổ biến"></div>
+
+      <div class="filter-bar">
+        <div class="filter-group" id="family-filters" role="group" aria-label="Lọc theo nền tảng chip"></div>
+        <div class="filter-controls">
+          <select id="pw-filter" class="select-input" aria-label="Lọc theo PassWall">
+            <option value="all">PassWall: Tất cả</option>
+            <option value="clean">⚡ Chỉ Bản Thuần (No-PassWall)</option>
+            <option value="passwall">🛡️ Chỉ Có PassWall 2</option>
+          </select>
+          <select id="vendor-filter" class="select-input" aria-label="Lọc theo hãng sản xuất">
+            <option value="all">Hãng: Tất cả</option>
+          </select>
+        </div>
+      </div>
+    </section>
+
+    <nav class="tabs" role="tablist" aria-label="Mục hiển thị">
+      <button type="button" class="tab-btn active" data-tab="devices" role="tab" aria-selected="true" id="tab-devices">
+        🔎 Tìm Thiết Bị <span class="tab-count" id="count-devices">0</span>
+      </button>
+      <button type="button" class="tab-btn" data-tab="releases" role="tab" aria-selected="false" id="tab-releases">
+        📦 22 Nhóm Releases <span class="tab-count" id="count-releases">0</span>
+      </button>
+      <button type="button" class="tab-btn" data-tab="actions" role="tab" aria-selected="false" id="tab-actions">
+        ⚙️ 14 Workflows Actions
+      </button>
+    </nav>
+
+    <section id="panel-devices" class="tab-panel" role="tabpanel" aria-labelledby="tab-devices">
+      <div class="result-toolbar">
+        <p id="result-summary" class="result-summary">Đang tải dữ liệu...</p>
+        <div class="toolbar-btns">
+          <button type="button" id="btn-expand-all" class="btn-ghost hidden">Mở tất cả</button>
+          <button type="button" id="btn-reset" class="btn-ghost hidden">Đặt lại bộ lọc</button>
+        </div>
+      </div>
+      <div id="device-list" class="device-list"></div>
+      <div class="load-more-wrap">
+        <button type="button" id="btn-load-more" class="btn-secondary hidden">Hiển thị thêm thiết bị</button>
+      </div>
+    </section>
+
+    <section id="panel-releases" class="tab-panel hidden" role="tabpanel" aria-labelledby="tab-releases">
+      <div class="info-banner">
+        <strong>Mục lục 22 nhóm firmware chính thức:</strong> Thay vì phải lướt qua 45 bản phát hành rời rạc trên GitHub, toàn bộ 22 nhóm được gom theo 6 dòng chip, tách rõ <strong>Bản Mới Nhất</strong> và <strong>⏪ Bản Rollback</strong>.
+      </div>
+      <div id="releases-directory" class="releases-directory"></div>
+    </section>
+
+    <section id="panel-actions" class="tab-panel hidden" role="tabpanel" aria-labelledby="tab-actions">
+      <div class="info-banner">
+        <strong>Cấu trúc GitHub Actions 3 tầng gọn gàng:</strong> Tất cả 14 workflows được chuẩn hóa tiền tố ASCII <code>[1-Build]</code> · <code>[2-System]</code> · <code>[3-Utility]</code> để luôn xếp đúng thứ tự trên sidebar GitHub Actions.
+      </div>
+      <div id="actions-directory" class="actions-directory"></div>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <div class="container footer-inner">
+      <p>⚠️ <strong>Quy tắc Flash an toàn:</strong> Không tích <em>Keep settings</em> khi chuyển giữa <code>mt76</code> ↔ <code>mt_wifi</code>, <code>Full-NSS</code> ↔ <code>Non-NSS</code>, hoặc <code>Kernel 6.12</code> ↔ <code>6.18</code>. Luôn kiểm tra mã <code>SHA-256</code> trước khi nạp.</p>
+      <p class="footer-meta" id="footer-updated"></p>
+    </div>
+  </footer>
+
+  <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
+  <script src="app.js" defer></script>
+</body>
+</html>

@@ -1,4 +1,4 @@
-name: "[Utility] Bump Embedded Modem Suite Pin (6 Branches)"
+name: "[3-Utility] 02 - Bump Embedded Modem Suite Pin (6 Branches)"
 
 on:
   workflow_dispatch:
