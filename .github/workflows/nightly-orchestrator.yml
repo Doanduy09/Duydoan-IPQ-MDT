@@ -509,6 +509,27 @@ jobs:
           else:
               log(f">>> [STEP 4/4] Skipping Auto-Clean.yml (failed={failed}, tracked={len(tracked)}/{len(QUEUE)}, missing_groups={len(missing_g)}, fallback={fb_conc})")
               clean_note = "Skipped to preserve rollback"
+              if present_g:
+                  if os.path.isfile(".github/scripts/build-board-catalog.py"):
+                      log(">>> [STEP 4.5/4] Partial wave succeeded -> Updating catalog.json for published groups...")
+                      subprocess.run(["python3", ".github/scripts/build-board-catalog.py"], check=False)
+                  try:
+                      log(">>> [STEP 4.6/4] Partial wave succeeded -> Dispatching firmware-finder-pages.yml...")
+                      subprocess.run(
+                          [
+                              "gh", "api", "-X", "POST",
+                              f"repos/{REPO}/actions/workflows/firmware-finder-pages.yml/dispatches",
+                              "-H", "Accept: application/vnd.github+json",
+                              "--input", "-",
+                          ],
+                          input='{"ref":"master","inputs":{"sync_releases":"true"}}',
+                          text=True,
+                          capture_output=True,
+                          timeout=30,
+                          check=False,
+                      )
+                  except Exception as exc:
+                      log(f"[WARN] Could not dispatch firmware-finder-pages.yml after partial wave: {exc}")
 
           body = "\n".join(lines) if lines else "(no tracked builds)"
           summary(f"### GitHub Nightly Orchestrator Report\n- Sync: `{SYNC_CONC}`\n- Fallback: `{fb_conc}`\n- Release Groups: `{len(present_g)}/22`\n- Auto-Clean: `{clean_note}`\n\n" + "\n".join(f"- {l}" for l in lines))
