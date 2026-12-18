@@ -763,7 +763,6 @@ jobs:
               return out
 
           def fetch_producer_receipt(job_id: int, pref: str, att: int) -> dict:
-              tag_pat = re.compile(rf"^{re.escape(pref)}-\d{{4}}\.\d{{2}}\.\d{{2}}-\d{{4}}-r{re.escape(run_id)}-a{att}$")
               last_err = ""
               for wait_s in (0, 3, 6, 10, 15):
                   if wait_s:
@@ -785,12 +784,15 @@ jobs:
                       last_err = f"expected exactly 1 TRUSTED_FALLBACK_RECEIPT line in job {job_id}, found {len(receipts)}"
                       continue
                   rec = json.loads(receipts[0])
+                  rec_att_s = str(rec.get("run_attempt", ""))
+                  rec_att_ok = rec_att_s.isdigit() and (1 <= int(rec_att_s) <= att)
+                  tag_pat = re.compile(rf"^{re.escape(pref)}-\d{{4}}\.\d{{2}}\.\d{{2}}-\d{{4}}-r{re.escape(run_id)}-a{rec_att_s}$") if rec_att_ok else None
                   if (
                       rec.get("v") != 2
                       or str(rec.get("repo", "")).lower() != repo.lower()
                       or str(rec.get("source_sha", "")).lower() != source_sha
                       or str(rec.get("run_id", "")) != run_id
-                      or str(rec.get("run_attempt", "")) != str(att)
+                      or not rec_att_ok
                       or str(rec.get("tag_prefix", "")) != pref
                       or not tag_pat.fullmatch(str(rec.get("tag", "")))
                       or not str(rec.get("expected_stack", "")).strip()
@@ -906,10 +908,11 @@ jobs:
           receipt_dir = os.path.join(os.environ["RUNNER_TEMP"], "producer_receipts")
           os.makedirs(receipt_dir, exist_ok=True)
           for pref, (att, jid) in sorted(succeeded.items()):
-              aname = f"release-fallback-{pref}-r{run_id}-a{att}"
               receipt = fetch_producer_receipt(jid, pref, att)
-              if (pref, att) in published:
-                  rel_id, tname = published[(pref, att)]
+              prod_att = int(receipt["run_attempt"])
+              aname = f"release-fallback-{pref}-r{run_id}-a{prod_att}"
+              if (pref, prod_att) in published:
+                  rel_id, tname = published[(pref, prod_att)]
                   verify_existing_published(rel_id, tname, receipt)
                   print(f">> Verified already-published {tname} (id={rel_id}, producer receipt/tag/assets/digests 100% matched); skipping.", flush=True)
                   if aname in art_map:
