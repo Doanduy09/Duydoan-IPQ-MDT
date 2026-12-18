@@ -538,7 +538,7 @@ def infer_vendor(pid: str, titles: list[dict], group_key: str) -> str:
     return head.upper() if len(head) <= 4 else head.capitalize()
 
 
-def build_warnings(pid: str, families: set[str]) -> list[str]:
+def build_warnings(pid: str, families: set[str], dev_id: str = "") -> list[str]:
     w: list[str] = []
     if pid in ("sdmc_mt3053", "viettel_nr3053", "viettel_32x6"):
         w.append(
@@ -562,6 +562,15 @@ def build_warnings(pid: str, families: set[str]) -> list[str]:
         w.append("KHÔNG tích 'Keep settings' khi chuyển từ firmware gốc sang bản QualcommBE Wi-Fi 7.")
     if "rockchip" in families:
         w.append("Rockchip: giải nén .img.gz ra .img để ghi thẻ TF/eMMC, hoặc nạp trực tiếp .img.gz trong LuCI khi nâng cấp.")
+    pcie_families = {"wifi7", "filogic-wed", "qualcomm-nss", "filogic-k618", "rockchip"}
+    if (families & pcie_families) or dev_id == "x86_64_generic":
+        w.append(
+            "Hỗ trợ Bus Modem: USB 4G/5G (QMI/MBIM/NCM/RNDIS/ECM, USB XMM L850/L860) + M.2 PCIe (Qualcomm MHI, MediaTek T7xx FM350 & Intel IOSM L860-GL)."
+        )
+    elif "legacy-x86" in families:
+        w.append(
+            "Hỗ trợ Bus Modem: USB 4G/5G + USB XMM L850/L860 (ramips/mt7621 & ipq40xx không tích hợp driver M.2 PCIe WWAN để bảo toàn Flash/RAM)."
+        )
     return w
 
 
@@ -700,6 +709,12 @@ def build_portal_dataset(repo: str, grouped: dict[str, list[dict]]) -> tuple[dic
             "rollback_date": (TAG_RE.fullmatch(str(rb.get("tag_name") or "")).group(2) if (rb and TAG_RE.fullmatch(str(rb.get("tag_name") or ""))) else ""),
         })
 
+        all_prefixes = {
+            str(p.get("image_prefix") or "").strip()
+            for p in profiles.values()
+            if isinstance(p, dict) and str(p.get("image_prefix") or "").strip()
+        }
+
         for pid, pinfo in sorted(profiles.items()):
             if not isinstance(pinfo, dict):
                 continue
@@ -719,7 +734,12 @@ def build_portal_dataset(repo: str, grouped: dict[str, list[dict]]) -> tuple[dic
                 if not isinstance(im, dict):
                     continue
                 fname = str(im.get("name") or "").strip()
-                if not fname or fname not in assets_by_name or fname in seen_names:
+                if (
+                    not fname
+                    or fname.lower().endswith((".manifest", ".buildinfo", ".json"))
+                    or fname not in assets_by_name
+                    or fname in seen_names
+                ):
                     continue
                 seen_names.add(fname)
                 ftype = classify_file(fname, str(im.get("type") or ""))
@@ -731,7 +751,15 @@ def build_portal_dataset(repo: str, grouped: dict[str, list[dict]]) -> tuple[dic
             if img_prefix:
                 match_prefix = img_prefix + "-"
                 for aname, aobj in sorted(assets_by_name.items()):
-                    if aname in seen_names or not aname.startswith(match_prefix):
+                    if (
+                        aname in seen_names
+                        or aname.lower().endswith((".manifest", ".buildinfo", ".json"))
+                        or not aname.startswith(match_prefix)
+                        or any(
+                            len(op) > len(img_prefix) and (aname.startswith(op + "-") or aname.startswith(op + "."))
+                            for op in all_prefixes
+                        )
+                    ):
                         continue
                     seen_names.add(aname)
                     ftype = classify_file(aname)
@@ -803,7 +831,7 @@ def build_portal_dataset(repo: str, grouped: dict[str, list[dict]]) -> tuple[dic
             "supported": d["supported"],
             "aliases": d["aliases"],
             "families": fams,
-            "warnings": build_warnings(d["pid"], d["families"]),
+            "warnings": build_warnings(d["pid"], d["families"], d["id"]),
             "builds": d["builds"],
         })
 
@@ -933,6 +961,11 @@ def render_release_body_for_search(
     sha_part = f" · **[sha256sums]({sha_asset['browser_download_url']})**" if sha_asset else ""
     modem_part = f" (`v{modem_ver}`)" if modem_ver else ""
 
+    all_prefixes = {
+        str(p.get("image_prefix") or "").strip()
+        for p in profiles.values()
+        if isinstance(p, dict) and str(p.get("image_prefix") or "").strip()
+    }
     rows: list[tuple[str, str, list[tuple[str, str, str]]]] = []
     present_pids: set[str] = set()
     for pid, pinfo in sorted(profiles.items()):
@@ -954,7 +987,12 @@ def render_release_body_for_search(
             if not isinstance(im, dict):
                 continue
             fname = str(im.get("name") or "").strip()
-            if not fname or fname not in assets_by_name or fname in seen_f:
+            if (
+                not fname
+                or fname.lower().endswith((".manifest", ".buildinfo", ".json"))
+                or fname not in assets_by_name
+                or fname in seen_f
+            ):
                 continue
             seen_f.add(fname)
             ftype = classify_file(fname, str(im.get("type") or ""))
@@ -966,7 +1004,15 @@ def render_release_body_for_search(
         if img_prefix:
             mp = img_prefix + "-"
             for aname, aobj in sorted(assets_by_name.items()):
-                if aname in seen_f or not aname.startswith(mp):
+                if (
+                    aname in seen_f
+                    or aname.lower().endswith((".manifest", ".buildinfo", ".json"))
+                    or not aname.startswith(mp)
+                    or any(
+                        len(op) > len(img_prefix) and (aname.startswith(op + "-") or aname.startswith(op + "."))
+                        for op in all_prefixes
+                    )
+                ):
                     continue
                 seen_f.add(aname)
                 ftype = classify_file(aname)

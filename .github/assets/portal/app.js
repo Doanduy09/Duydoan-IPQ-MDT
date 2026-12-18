@@ -62,6 +62,7 @@
       ],
     },
   ];
+  const WORKFLOWS = WORKFLOWS_CATALOG.flatMap((g) => g.items);
 
   const state = {
     data: null,
@@ -249,7 +250,7 @@
       }
     }
     let score = 10;
-    if (dev._pidNorm === qCompact || compactText(dev.name) === qCompact) score += 100;
+    if (compactText(dev.pid) === qCompact || compactText(dev.name) === qCompact) score += 100;
     else if (dev._aliasCompact.some((a) => a === qCompact)) score += 90;
     else if (dev._nameNorm.includes(tokens.join(" ")) || dev._pidNorm.includes(tokens.join(""))) score += 50;
     else if (qCompact && dev._compact.includes(qCompact)) score += 30;
@@ -342,7 +343,7 @@
       const [fname, ftype, fsize, fsha] = f;
       const dlUrl = safeUrl(group.dl_base + fname);
       const btns = [
-        el("a", { class: "btn-download", href: dlUrl, rel: "noopener noreferrer", text: "⬇ Tải về" }),
+        el("a", { class: "btn-download", href: dlUrl, target: "_blank", rel: "noopener noreferrer", text: "⬇ Tải về" }),
       ];
       if (fsha) {
         btns.push(
@@ -633,6 +634,10 @@
   }
 
   function renderActionsDirectory() {
+    const countActionsEl = document.getElementById("count-actions");
+    if (countActionsEl) countActionsEl.textContent = String(WORKFLOWS.length);
+    const countBannerEl = document.getElementById("count-actions-banner");
+    if (countBannerEl) countBannerEl.textContent = String(WORKFLOWS.length);
     const root = document.getElementById("actions-directory");
     root.textContent = "";
     for (const group of WORKFLOWS_CATALOG) {
@@ -826,6 +831,10 @@
         switchTab(tab, false);
       }
     } catch (_) {}
+
+    if (state.tab === "devices" && window.matchMedia && window.matchMedia("(pointer:fine)").matches) {
+      searchInput.focus();
+    }
   }
 
   async function boot() {

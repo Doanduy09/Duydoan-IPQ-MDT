@@ -5,10 +5,10 @@
 [ "$(uci -q get system.@system[0].doanduy_opt_disabled 2>/dev/null)" = "1" ] && exit 0
 # Note: Do NOT skip USB/PCIe 5G WWAN on IPQ60xx/807x NSS (NSS only offloads Ethernet, never USB/PCIe cellular WWAN; non-USB eth* is excluded below).
 
+devpath="$(cd -P "/sys/class/net/${INTERFACE}/device" 2>/dev/null && pwd -P)"
 case "$INTERFACE" in
     wwan*|usb*|rmnet*|mhi*) ;;
     eth*)
-        devpath="$(cd -P "/sys/class/net/${INTERFACE}/device" 2>/dev/null && pwd -P)"
         case "$devpath" in
             */usb[0-9]*/*) ;;
             *) exit 0 ;;
@@ -17,49 +17,81 @@ case "$INTERFACE" in
     *) exit 0 ;;
 esac
 
-MASK_VAL=0
-MAX_FREQ=0
-for cpu in $(awk -F: '/^processor/ { gsub(/[^0-9]/,"",$2); print $2 }' /proc/cpuinfo 2>/dev/null); do
-    case "$cpu" in
-        ''|*[!0-9]*) continue ;;
-    esac
-    [ "$cpu" -ge 31 ] && continue
-    freq="$(cat "/sys/devices/system/cpu/cpu${cpu}/cpufreq/cpuinfo_max_freq" 2>/dev/null || echo 0)"
-    case "$freq" in
-        ''|*[!0-9]*) freq=0 ;;
-    esac
-    [ "$freq" -gt "$MAX_FREQ" ] && MAX_FREQ="$freq"
-done
+CPU_LIST="$(awk -F: '/^processor/ { gsub(/[^0-9]/,"",$2); if ($2 != "" && $2+0 < 31) print $2+0 }' /proc/cpuinfo 2>/dev/null)"
+CPU_COUNT="$(printf '%s\n' "$CPU_LIST" | grep -c '^[0-9][0-9]*$' 2>/dev/null || echo 0)"
+[ "$CPU_COUNT" -gt 1 ] || exit 0
 
-for cpu in $(awk -F: '/^processor/ { gsub(/[^0-9]/,"",$2); print $2 }' /proc/cpuinfo 2>/dev/null); do
-    case "$cpu" in
-        ''|*[!0-9]*) continue ;;
+MASK_VAL=0
+if [ "$CPU_COUNT" -eq 2 ] && [ -r /proc/interrupts ]; then
+    set -- $CPU_LIST
+    CORE_A="$1"
+    CORE_B="$2"
+    irq_pat="xhci-hcd|mhi"
+    case "$devpath" in
+        */usb[0-9]*/*)
+            grep -iq "xhci-hcd" /proc/interrupts 2>/dev/null && irq_pat="xhci-hcd"
+            ;;
+        *)
+            grep -iq "mhi" /proc/interrupts 2>/dev/null && irq_pat="mhi"
+            ;;
     esac
-    [ "$cpu" -eq 0 ] && continue
-    [ "$cpu" -ge 31 ] && continue
-    if [ "$MAX_FREQ" -gt 0 ]; then
+    irq_idx="$(awk -v pat="$irq_pat" '
+        BEGIN { c0 = 0; c1 = 0; pinned = -1 }
+        tolower($0) ~ pat && $1 ~ /^[0-9]+:$/ {
+            irq = $1; sub(/:/, "", irq)
+            af_file = "/proc/irq/" irq "/smp_affinity"
+            if ((getline af < af_file) > 0) {
+                close(af_file)
+                gsub(/[^0-9a-fA-F]/, "", af)
+                if (af ~ /^0*1$/) pinned = 0
+                else if (af ~ /^0*2$/) pinned = 1
+            }
+            if ($2 ~ /^[0-9]+$/) c0 += $2 + 0
+            if ($3 ~ /^[0-9]+$/) c1 += $3 + 0
+        }
+        END {
+            if (pinned >= 0) print pinned
+            else if (c1 > c0) print 1
+            else print 0
+        }
+    ' /proc/interrupts 2>/dev/null)"
+    if [ "$irq_idx" = "1" ]; then
+        MASK_VAL=$(( 1 << CORE_A ))
+    else
+        MASK_VAL=$(( 1 << CORE_B ))
+    fi
+else
+    MAX_FREQ=0
+    for cpu in $CPU_LIST; do
         freq="$(cat "/sys/devices/system/cpu/cpu${cpu}/cpufreq/cpuinfo_max_freq" 2>/dev/null || echo 0)"
         case "$freq" in
             ''|*[!0-9]*) freq=0 ;;
         esac
-        [ "$freq" -gt 0 ] && [ "$freq" -lt "$MAX_FREQ" ] && continue
-    fi
-    MASK_VAL=$(( MASK_VAL | (1 << cpu) ))
-done
-if [ "$MASK_VAL" -eq 0 ]; then
-    for cpu in $(awk -F: '/^processor/ { gsub(/[^0-9]/,"",$2); print $2 }' /proc/cpuinfo 2>/dev/null); do
-        case "$cpu" in
-            ''|*[!0-9]*) continue ;;
-        esac
+        [ "$freq" -gt "$MAX_FREQ" ] && MAX_FREQ="$freq"
+    done
+
+    for cpu in $CPU_LIST; do
         [ "$cpu" -eq 0 ] && continue
-        [ "$cpu" -ge 31 ] && continue
+        if [ "$MAX_FREQ" -gt 0 ]; then
+            freq="$(cat "/sys/devices/system/cpu/cpu${cpu}/cpufreq/cpuinfo_max_freq" 2>/dev/null || echo 0)"
+            case "$freq" in
+                ''|*[!0-9]*) freq=0 ;;
+            esac
+            [ "$freq" -gt 0 ] && [ "$freq" -lt "$MAX_FREQ" ] && continue
+        fi
         MASK_VAL=$(( MASK_VAL | (1 << cpu) ))
     done
+    if [ "$MASK_VAL" -eq 0 ]; then
+        for cpu in $CPU_LIST; do
+            [ "$cpu" -eq 0 ] && continue
+            MASK_VAL=$(( MASK_VAL | (1 << cpu) ))
+        done
+    fi
 fi
 [ "$MASK_VAL" -gt 0 ] || exit 0
 MASK="$(printf '%x' "$MASK_VAL")"
 
-if [ -x /etc/init.d/mtk_smp ]; then
+if [ ! -x /usr/bin/device_opt.sh ] && [ -x /etc/init.d/mtk_smp ]; then
     if command -v flock >/dev/null 2>&1; then
         flock -n /var/lock/mtk_smp_hotplug.lock /etc/init.d/mtk_smp restart >/dev/null 2>&1 || true
     fi
