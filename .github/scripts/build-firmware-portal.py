@@ -423,44 +423,86 @@ def format_title(entry: dict) -> str:
     return " ".join(p for p in parts if p).strip()
 
 
+VENDOR_CANONICAL: dict[str, str] = {
+    "glinet": "GL.iNet",
+    "gl.inet": "GL.iNet",
+    "jdcloud": "JDCloud",
+    "xiaomi": "Xiaomi",
+    "redmi": "Xiaomi / Redmi",
+    "asus": "ASUS",
+    "viettel": "Viettel",
+    "sdmc": "Viettel / SDMC",
+    "friendlyarm": "FriendlyARM (NanoPi)",
+    "friendlyelec": "FriendlyARM (NanoPi)",
+    "xunlong": "Orange Pi",
+    "orange pi": "Orange Pi",
+    "orangepi": "Orange Pi",
+    "radxa": "Radxa",
+    "tplink": "TP-Link",
+    "tp-link": "TP-Link",
+    "dlink": "D-Link",
+    "d-link": "D-Link",
+    "p2w": "P&W",
+    "p&w": "P&W",
+    "linksys": "Linksys",
+    "netgear": "Netgear",
+    "zyxel": "Zyxel",
+    "cudy": "Cudy",
+    "mercusys": "Mercusys",
+    "cmcc": "CMCC",
+    "h3c": "H3C",
+    "ruijie": "Ruijie",
+    "qihoo": "Qihoo 360",
+    "qihoo 360": "Qihoo 360",
+    "nokia": "Nokia",
+    "bananapi": "Banana Pi",
+    "banana pi": "Banana Pi",
+    "sinovoip": "Banana Pi",
+    "hinlink": "HINLINK",
+    "armsom": "ArmSoM",
+    "huawei": "Huawei",
+    "zte": "ZTE",
+    "acer": "Acer",
+    "asrock": "ASRock",
+    "belkin": "Belkin",
+    "buffalo": "Buffalo",
+    "elecom": "Elecom",
+    "engenius": "EnGenius",
+    "edgecore": "Edgecore",
+    "motorola": "Motorola",
+    "nec": "NEC",
+    "ubiquiti": "Ubiquiti",
+    "mediatek": "MediaTek",
+    "qualcomm": "Qualcomm",
+    "openwrt": "OpenWrt",
+}
+
+
+def canonicalize_vendor(raw: str) -> str:
+    clean = " ".join(str(raw or "").strip().split())
+    if not clean:
+        return ""
+    low = clean.lower()
+    if low in VENDOR_CANONICAL:
+        return VENDOR_CANONICAL[low]
+    compact = re.sub(r"[^a-z0-9]+", "", low)
+    if compact in VENDOR_CANONICAL:
+        return VENDOR_CANONICAL[compact]
+    return clean
+
+
 def infer_vendor(pid: str, titles: list[dict], group_key: str) -> str:
     if pid == "generic" and "x86-64" in group_key:
         return "x86-64 (PC / VM)"
     for t in titles:
-        v = str(t.get("vendor") or "").strip()
+        v = canonicalize_vendor(str(t.get("vendor") or ""))
         if v:
             return v
     head = pid.split("_", 1)[0].strip()
-    mapping = {
-        "glinet": "GL.iNet",
-        "jdcloud": "JDCloud",
-        "xiaomi": "Xiaomi",
-        "redmi": "Xiaomi / Redmi",
-        "asus": "ASUS",
-        "viettel": "Viettel",
-        "sdmc": "Viettel / SDMC",
-        "friendlyarm": "FriendlyARM (NanoPi)",
-        "friendlyelec": "FriendlyARM (NanoPi)",
-        "xunlong": "Orange Pi",
-        "radxa": "Radxa",
-        "tplink": "TP-Link",
-        "p2w": "P&W",
-        "linksys": "Linksys",
-        "netgear": "Netgear",
-        "zyxel": "Zyxel",
-        "cudy": "Cudy",
-        "mercusys": "Mercusys",
-        "cmcc": "CMCC",
-        "h3c": "H3C",
-        "ruijie": "Ruijie",
-        "qihoo": "Qihoo 360",
-        "nokia": "Nokia",
-        "bananapi": "Banana Pi",
-        "sinovoip": "Banana Pi",
-        "hinlink": "HINLINK",
-        "armsom": "ArmSoM",
-    }
-    return mapping.get(head.lower(), head.upper() if len(head) <= 4 else head.capitalize())
+    mapped = canonicalize_vendor(head)
+    if mapped != head:
+        return mapped
+    return head.upper() if len(head) <= 4 else head.capitalize()
 
 
 def build_warnings(pid: str, families: set[str]) -> list[str]:
@@ -695,6 +737,23 @@ def build_portal_dataset(repo: str, grouped: dict[str, list[dict]]) -> tuple[dic
                 "f": files_list,
             })
 
+    # Final case-insensitive vendor label consolidation so no duplicate brand casing ever leaks into dropdown
+    vendor_canonical_seen: dict[str, str] = {}
+    for d in devices_map.values():
+        v = str(d.get("vendor") or "").strip()
+        kl = v.lower()
+        if kl not in vendor_canonical_seen:
+            vendor_canonical_seen[kl] = v
+        else:
+            prev = vendor_canonical_seen[kl]
+            # Prefer uppercase acronym or Title Case over all-lowercase
+            if prev.islower() and not v.islower():
+                vendor_canonical_seen[kl] = v
+    for d in devices_map.values():
+        kl = str(d.get("vendor") or "").strip().lower()
+        if kl in vendor_canonical_seen:
+            d["vendor"] = vendor_canonical_seen[kl]
+
     devices_out: list[dict] = []
     for dev_key in sorted(devices_map.keys(), key=lambda k: (devices_map[k]["vendor"].lower(), devices_map[k]["name"].lower())):
         d = devices_map[dev_key]
@@ -718,6 +777,8 @@ def build_portal_dataset(repo: str, grouped: dict[str, list[dict]]) -> tuple[dic
         "repo": repo,
         "portal_url": PORTAL_URL,
         "generated_at": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "expected_groups": len(GROUP_SPECS),
+        "rebuilding": len(groups_out) < len(GROUP_SPECS),
         "stats": {
             "devices": len(devices_out),
             "groups": len(groups_out),
@@ -1083,11 +1144,11 @@ def main() -> int:
 
     grouped = parse_releases_by_group(releases)
     if not grouped:
-        print("[ERROR] No published firmware release groups found.", file=sys.stderr)
-        return 1
-
-    print(f">> Found {len(grouped)} release group(s); downloading profiles.json & sha256sums...", flush=True)
-    dataset, fetched_meta = build_portal_dataset(args.repo, grouped)
+        print(">> [REBUILDING] 0 published firmware release groups found; generating graceful rebuild portal state.", flush=True)
+        dataset, fetched_meta = build_portal_dataset(args.repo, {})
+    else:
+        print(f">> Found {len(grouped)} release group(s); downloading profiles.json & sha256sums...", flush=True)
+        dataset, fetched_meta = build_portal_dataset(args.repo, grouped)
 
     out_dir = Path(args.out_dir)
     if out_dir.exists():
@@ -1117,8 +1178,10 @@ def main() -> int:
         flush=True,
     )
 
-    if args.sync_releases:
+    if args.sync_releases and grouped:
         sync_releases_clean(args.repo, grouped, dataset, latest_meta=fetched_meta)
+    elif args.sync_releases:
+        print(">> Skipped --sync-releases because 0 firmware release groups are published yet (ota-manifest preserved).", flush=True)
     return 0
 
 

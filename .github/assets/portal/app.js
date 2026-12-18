@@ -114,6 +114,30 @@
     return normText(s).replace(/[^a-z0-9]+/g, "");
   }
 
+  const PRIMARY_FILE_TYPES = new Set(["sysupgrade", "factory", "combined-efi", "combined"]);
+
+  function formatVietnamTime(isoStr) {
+    if (!isoStr) return "N/A";
+    try {
+      const d = new Date(isoStr);
+      if (Number.isNaN(d.getTime())) return isoStr;
+      const parts = new Intl.DateTimeFormat("vi-VN", {
+        timeZone: "Asia/Ho_Chi_Minh",
+        year: "numeric",
+        month: "2-digit",
+        day: "2-digit",
+        hour: "2-digit",
+        minute: "2-digit",
+        hour12: false,
+      }).formatToParts(d);
+      const m = {};
+      for (const p of parts) m[p.type] = p.value;
+      return `${m.day}/${m.month}/${m.year} ${m.hour}:${m.minute} ICT (GMT+7)`;
+    } catch (_) {
+      return isoStr;
+    }
+  }
+
   function formatBytes(bytes) {
     const n = Number(bytes) || 0;
     if (n <= 0) return "";
@@ -240,6 +264,10 @@
       else u.searchParams.delete("family");
       if (state.passwall !== "all") u.searchParams.set("pw", state.passwall);
       else u.searchParams.delete("pw");
+      if (state.vendor !== "all") u.searchParams.set("vendor", state.vendor);
+      else u.searchParams.delete("vendor");
+      if (state.tab !== "devices") u.searchParams.set("tab", state.tab);
+      else u.searchParams.delete("tab");
       window.history.replaceState(null, "", u.toString());
     } catch (_) {}
   }
@@ -254,7 +282,7 @@
     const scored = [];
     for (const dev of state.data.devices) {
       if (state.family !== "all" && !(dev.families || []).includes(state.family)) continue;
-      if (state.vendor !== "all" && dev.vendor !== state.vendor) continue;
+      if (state.vendor !== "all" && String(dev.vendor || "").toLowerCase() !== state.vendor.toLowerCase()) continue;
       if (state.passwall !== "all") {
         const wantPw = state.passwall === "passwall";
         const hasMatch = dev.builds.some((b) => groups[b.g] && Boolean(groups[b.g].passwall) === wantPw);
@@ -304,7 +332,7 @@
       links.push(el("a", { href: safeUrl(group.rollback_url), target: "_blank", rel: "noopener noreferrer", text: "⏪ Rollback (" + group.rollback_date + ")" }));
     }
 
-    const fileRows = build.f.map((f) => {
+    function makeFileRow(f) {
       const [fname, ftype, fsize, fsha] = f;
       const dlUrl = safeUrl(group.dl_base + fname);
       const btns = [
@@ -331,7 +359,24 @@
         ]),
         el("div", { class: "file-actions" }, btns),
       ]);
-    });
+    }
+
+    const primaryList = build.f.filter((f) => PRIMARY_FILE_TYPES.has(f[1]));
+    const extraList = build.f.filter((f) => !PRIMARY_FILE_TYPES.has(f[1]));
+    const filesNodes = [];
+    if (primaryList.length > 0) {
+      primaryList.forEach((f) => filesNodes.push(makeFileRow(f)));
+      if (extraList.length > 0) {
+        filesNodes.push(
+          el("details", { class: "extra-files" }, [
+            el("summary", { text: "🛠️ Tệp cứu hộ / U-Boot / Initramfs (" + extraList.length + " tệp)" }),
+            el("div", { class: "files-list" }, extraList.map(makeFileRow)),
+          ])
+        );
+      }
+    } else {
+      extraList.forEach((f) => filesNodes.push(makeFileRow(f)));
+    }
 
     return el("article", { class: "variant-card" }, [
       el("div", { class: "variant-head" }, [
@@ -339,7 +384,7 @@
         el("div", { class: "variant-meta" }, metaParts),
         el("div", { class: "variant-links" }, links),
       ]),
-      el("div", { class: "files-list" }, fileRows),
+      el("div", { class: "files-list" }, filesNodes),
     ]);
   }
 
@@ -455,21 +500,47 @@
     const hasFilters = Boolean(state.query.trim() || state.family !== "all" || state.passwall !== "all" || state.vendor !== "all");
     resetBtn.classList.toggle("hidden", !hasFilters);
     expandBtn.classList.toggle("hidden", total === 0 || total > 12);
+    if (total > 0 && total <= 12) {
+      const allOpen = state.filtered.every((d) => state.expandedIds.has(d.id));
+      expandBtn.textContent = allOpen ? "Thu gọn tất cả" : "Mở tất cả";
+      expandBtn.dataset.mode = allOpen ? "collapse" : "expand";
+    }
 
     const visible = state.filtered.slice(0, state.limit);
+    const isZeroRebuild = Boolean(state.data && state.data.rebuilding && (state.data.devices || []).length === 0);
     summaryEl.textContent =
-      total === 0
+      isZeroRebuild
+        ? "Hệ thống đang biên dịch loạt ROM mới trên GitHub Actions — danh sách thiết bị sẽ tự động xuất hiện ngay khi nhánh đầu tiên build xong."
+        : total === 0
         ? "Không tìm thấy thiết bị phù hợp."
         : "Tìm thấy " + total + " thiết bị" + (visible.length < total ? " (đang hiện " + visible.length + ")" : "") + " — bấm vào thiết bị để xem đủ phiên bản & tải về.";
 
     listEl.textContent = "";
     if (total === 0) {
-      listEl.appendChild(
-        el("div", { class: "empty-state" }, [
-          el("p", { text: "Không có router nào khớp với từ khóa hiện tại." }),
-          el("p", { text: "Thử nhập ngắn gọn hơn (VD: AX3000T, NR3053, BE7000, R4S, ASUS, Xiaomi) hoặc bấm Đặt lại bộ lọc." }),
-        ])
-      );
+      if (isZeroRebuild) {
+        listEl.appendChild(
+          el("div", { class: "empty-state" }, [
+            el("p", { text: "🚀 Toàn bộ 6 nhánh ROM mới đang được biên dịch sạch từ đầu trên GitHub Actions." }),
+            el("p", { text: "Portal sẽ tự động cập nhật ngay khi từng nhánh phát hành xong (không còn link cũ 404)." }),
+            el("p", null, [
+              el("a", {
+                class: "btn-secondary",
+                href: safeUrl(ALLOWED_URL_PREFIX + "actions"),
+                target: "_blank",
+                rel: "noopener noreferrer",
+                text: "⚙️ Xem tiến độ Build trực tiếp trên GitHub Actions ↗",
+              }),
+            ]),
+          ])
+        );
+      } else {
+        listEl.appendChild(
+          el("div", { class: "empty-state" }, [
+            el("p", { text: "Không có router nào khớp với từ khóa hiện tại." }),
+            el("p", { text: "Thử nhập ngắn gọn hơn (VD: AX3000T, NR3053, BE7000, R4S, ASUS, Xiaomi) hoặc bấm Đặt lại bộ lọc." }),
+          ])
+        );
+      }
       loadMoreBtn.classList.add("hidden");
       return;
     }
@@ -493,6 +564,15 @@
     const groups = state.data.groups || [];
     document.getElementById("count-releases").textContent = String(groups.length);
     root.textContent = "";
+
+    if (groups.length === 0) {
+      root.appendChild(
+        el("div", { class: "empty-state" }, [
+          el("p", { text: "🚀 Chưa có bản phát hành mới trong đợt rebuild hiện tại — các nhánh đang biên dịch trên GitHub Actions." }),
+        ])
+      );
+      return;
+    }
 
     const byFam = new Map();
     for (const g of groups) {
@@ -526,6 +606,7 @@
       root.appendChild(
         el("section", { class: "dir-section" }, [
           el("h2", { text: famLabel }),
+          el("p", { class: "table-scroll-hint", text: "← Vuốt ngang để xem đủ cột Bản Mới Nhất & Rollback →" }),
           el("div", { class: "table-wrap" }, [
             el("table", null, [
               el("thead", null, [
@@ -566,6 +647,7 @@
       root.appendChild(
         el("section", { class: "dir-section" }, [
           el("h2", { text: group.tier }),
+          el("p", { class: "table-scroll-hint", text: "← Vuốt ngang để xem đủ tên nhánh & mô tả →" }),
           el("div", { class: "table-wrap" }, [
             el("table", null, [
               el("thead", null, [
@@ -583,7 +665,7 @@
     }
   }
 
-  function switchTab(tabId) {
+  function switchTab(tabId, shouldSyncUrl) {
     state.tab = tabId;
     document.querySelectorAll(".tab-btn").forEach((btn) => {
       const active = btn.dataset.tab === tabId;
@@ -593,17 +675,21 @@
     document.getElementById("panel-devices").classList.toggle("hidden", tabId !== "devices");
     document.getElementById("panel-releases").classList.toggle("hidden", tabId !== "releases");
     document.getElementById("panel-actions").classList.toggle("hidden", tabId !== "actions");
+    if (shouldSyncUrl !== false && state.data) syncUrlQuery();
   }
 
   function initControls() {
     const searchInput = document.getElementById("search-input");
     const clearBtn = document.getElementById("clear-btn");
 
+    let inputDebounce = null;
+
     function setQuery(val) {
+      if (inputDebounce) { clearTimeout(inputDebounce); inputDebounce = null; }
       state.query = val;
       searchInput.value = val;
       clearBtn.classList.toggle("hidden", !val);
-      if (state.tab !== "devices") switchTab("devices");
+      if (state.tab !== "devices") switchTab("devices", false);
       applyFilters();
     }
 
@@ -611,8 +697,9 @@
       const val = e.target.value;
       state.query = val;
       clearBtn.classList.toggle("hidden", !val);
-      if (state.tab !== "devices") switchTab("devices");
-      applyFilters();
+      if (state.tab !== "devices") switchTab("devices", false);
+      if (inputDebounce) clearTimeout(inputDebounce);
+      inputDebounce = setTimeout(() => { inputDebounce = null; applyFilters(); }, 120);
     });
 
     clearBtn.addEventListener("click", () => {
@@ -662,11 +749,13 @@
 
     document.getElementById("pw-filter").addEventListener("change", (e) => {
       state.passwall = e.target.value;
+      if (state.tab !== "devices") switchTab("devices", false);
       applyFilters();
     });
 
     document.getElementById("vendor-filter").addEventListener("change", (e) => {
       state.vendor = e.target.value;
+      if (state.tab !== "devices") switchTab("devices", false);
       applyFilters();
     });
 
@@ -675,16 +764,22 @@
       renderDevices();
     });
 
-    document.getElementById("btn-expand-all").addEventListener("click", () => {
-      state.filtered.forEach((d) => state.expandedIds.add(d.id));
+    document.getElementById("btn-expand-all").addEventListener("click", (e) => {
+      const collapse = e.currentTarget.dataset.mode === "collapse";
+      state.filtered.forEach((d) => {
+        if (collapse) state.expandedIds.delete(d.id);
+        else state.expandedIds.add(d.id);
+      });
       renderDevices();
     });
 
     document.getElementById("btn-reset").addEventListener("click", () => {
+      if (inputDebounce) { clearTimeout(inputDebounce); inputDebounce = null; }
       state.query = "";
       state.family = "all";
       state.passwall = "all";
       state.vendor = "all";
+      state.expandedIds.clear();
       searchInput.value = "";
       clearBtn.classList.add("hidden");
       document.getElementById("pw-filter").value = "all";
@@ -694,15 +789,17 @@
     });
 
     document.querySelectorAll(".tab-btn").forEach((btn) => {
-      btn.addEventListener("click", () => switchTab(btn.dataset.tab || "devices"));
+      btn.addEventListener("click", () => switchTab(btn.dataset.tab || "devices", true));
     });
 
-    // Apply URL deep-link params (?q=, ?family=, ?pw=)
+    // Apply URL deep-link params (?q=, ?family=, ?pw=, ?vendor=, ?tab=)
     try {
       const params = new URLSearchParams(window.location.search);
       const q = params.get("q");
       const fam = params.get("family");
       const pw = params.get("pw");
+      const ven = params.get("vendor");
+      const tab = params.get("tab");
       if (q) {
         state.query = q;
         searchInput.value = q;
@@ -715,6 +812,12 @@
       if (pw === "clean" || pw === "passwall") {
         state.passwall = pw;
         document.getElementById("pw-filter").value = pw;
+      }
+      if (ven) {
+        state.vendor = ven;
+      }
+      if (tab === "releases" || tab === "actions") {
+        switchTab(tab, false);
       }
     } catch (_) {}
   }
@@ -732,22 +835,61 @@
       prepareIndex(data);
 
       const st = data.stats || {};
-      document.getElementById("hero-meta").textContent =
-        (st.devices || 0) + " thiết bị · " + (st.groups || 0) + " nhóm ROM · " + (st.files || 0) + " tệp tải trực tiếp";
+      const expGroups = Number(data.expected_groups) || 22;
+      const isRebuilding = Boolean(data.rebuilding) || (st.groups || 0) < expGroups;
+      if (st.devices > 0) {
+        document.title = `Duydoan Firmware Finder · ${st.devices} Thiết Bị OpenWrt / ImmortalWrt`;
+        document.getElementById("hero-meta").textContent =
+          (st.devices || 0) + " thiết bị · " + (st.groups || 0) + "/" + expGroups + " nhóm ROM · " + (st.files || 0) + " tệp tải trực tiếp";
+      } else {
+        document.getElementById("hero-meta").textContent = "Đang biên dịch đợt ROM mới trên GitHub Actions...";
+      }
       document.getElementById("footer-updated").textContent =
-        "Dữ liệu tự động đồng bộ từ GitHub Releases lúc: " + (data.generated_at || "N/A");
+        "Dữ liệu tự động đồng bộ từ GitHub Releases lúc: " + formatVietnamTime(data.generated_at);
 
-      // Populate vendor dropdown sorted by device count
-      const vCount = new Map();
+      const rbBanner = document.getElementById("rebuild-banner");
+      if (isRebuilding) {
+        rbBanner.textContent = "";
+        const msg = (st.groups || 0) === 0
+          ? "🚀 Hệ thống đang biên dịch mới sạch toàn bộ " + expGroups + " nhóm ROM trên GitHub Actions. Trang này sẽ tự động cập nhật ngay khi từng nhánh hoàn tất!"
+          : "⚡ Đang cập nhật đợt build mới: đã sẵn sàng " + st.groups + "/" + expGroups + " nhóm ROM — các nhóm còn lại sẽ tự động hiển thị ngay khi build xong.";
+        rbBanner.appendChild(el("span", { text: msg }));
+        rbBanner.appendChild(
+          el("a", {
+            href: safeUrl(ALLOWED_URL_PREFIX + "actions"),
+            target: "_blank",
+            rel: "noopener noreferrer",
+            text: "Xem tiến độ Actions ↗",
+          })
+        );
+        rbBanner.classList.remove("hidden");
+      } else {
+        rbBanner.classList.add("hidden");
+      }
+
+      // Populate vendor dropdown with case-insensitive deduplication sorted by device count
+      const vMap = new Map();
       for (const d of data.devices || []) {
-        vCount.set(d.vendor, (vCount.get(d.vendor) || 0) + 1);
+        const rawV = String(d.vendor || "Khác").trim() || "Khác";
+        const key = rawV.toLowerCase();
+        if (!vMap.has(key)) vMap.set(key, { label: rawV, count: 0 });
+        vMap.get(key).count += 1;
       }
       const vendorSel = document.getElementById("vendor-filter");
-      Array.from(vCount.entries())
-        .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
-        .forEach(([vendor, cnt]) => {
-          vendorSel.appendChild(el("option", { value: vendor, text: vendor + " (" + cnt + ")" }));
+      Array.from(vMap.values())
+        .sort((a, b) => b.count - a.count || a.label.localeCompare(b.label))
+        .forEach(({ label, count }) => {
+          vendorSel.appendChild(el("option", { value: label, text: label + " (" + count + ")" }));
         });
+      if (state.vendor !== "all") {
+        const matchV = vMap.get(state.vendor.toLowerCase());
+        if (matchV) {
+          state.vendor = matchV.label;
+          vendorSel.value = matchV.label;
+        } else {
+          state.vendor = "all";
+        }
+      }
 
       renderReleasesDirectory();
       applyFilters();
