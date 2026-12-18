@@ -802,7 +802,8 @@ body {
   margin: 0 0 6px;
 }
 
-td .device-pid {
+td .device-pid,
+td .badge {
   white-space: nowrap;
   display: inline-block;
 }

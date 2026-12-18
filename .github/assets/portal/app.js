@@ -872,7 +872,14 @@
       for (const d of data.devices || []) {
         const rawV = String(d.vendor || "Khác").trim() || "Khác";
         const key = rawV.toLowerCase();
-        if (!vMap.has(key)) vMap.set(key, { label: rawV, count: 0 });
+        if (!vMap.has(key)) {
+          vMap.set(key, { label: rawV, count: 0 });
+        } else {
+          const cur = vMap.get(key).label;
+          if ((rawV === rawV.toUpperCase() && cur !== cur.toUpperCase()) || (cur === cur.toLowerCase() && rawV !== rawV.toLowerCase())) {
+            vMap.get(key).label = rawV;
+          }
+        }
         vMap.get(key).count += 1;
       }
       const vendorSel = document.getElementById("vendor-filter");

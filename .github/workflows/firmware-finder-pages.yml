@@ -92,7 +92,7 @@ jobs:
           path: portal-dist
 
   deploy_pages:
-    if: github.ref == 'refs/heads/master' && needs.build_portal.result == 'success'
+    if: always() && github.ref == 'refs/heads/master' && needs.build_portal.result == 'success'
     needs: [build_portal]
     name: Deploy to GitHub Pages
     runs-on: ubuntu-latest
