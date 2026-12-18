@@ -516,7 +516,6 @@ CONFIG_PACKAGE_kmod-ipip=y
 CONFIG_PACKAGE_kmod-nat46=y
 CONFIG_PACKAGE_464xlat=y
 CONFIG_PACKAGE_kmod-dummy=y
-CONFIG_PACKAGE_kmod-batman-adv=y
 CONFIG_PACKAGE_kmod-wireguard=y
 CONFIG_PACKAGE_kmod-tun=y
 CONFIG_PACKAGE_kmod-veth=y
@@ -611,6 +610,23 @@ CONFIG_PACKAGE_kmod-nft-socket=y
 CONFIG_PACKAGE_kmod-nft-tproxy=y
 EOF
 fi
+
+# Strip legacy batman-adv & EasyMesh/prplMesh/DAWN bloat across all flash tiers & branches
+# (Empirically breaks NSS/WED hardware offload; DOANDUY Auto-Mesh handles cross-chip 802.11k/v & TQ-255 natively)
+sed -i '/^CONFIG_PACKAGE_kmod-batman-adv=/d; /^CONFIG_PACKAGE_batctl/d; /^CONFIG_PACKAGE_luci-proto-batman-adv=/d; /^CONFIG_PACKAGE_easymesh=/d; /^CONFIG_PACKAGE_luci-app-easymesh=/d; /^CONFIG_PACKAGE_prplmesh/d; /^CONFIG_PACKAGE_dawn=/d; /^CONFIG_PACKAGE_luci-app-dawn=/d' "$CFG"
+cat << 'EOF' >> "$CFG"
+# CONFIG_PACKAGE_kmod-batman-adv is not set
+# CONFIG_PACKAGE_batctl is not set
+# CONFIG_PACKAGE_batctl-default is not set
+# CONFIG_PACKAGE_batctl-full is not set
+# CONFIG_PACKAGE_batctl-tiny is not set
+# CONFIG_PACKAGE_luci-proto-batman-adv is not set
+# CONFIG_PACKAGE_easymesh is not set
+# CONFIG_PACKAGE_luci-app-easymesh is not set
+# CONFIG_PACKAGE_prplmesh is not set
+# CONFIG_PACKAGE_dawn is not set
+# CONFIG_PACKAGE_luci-app-dawn is not set
+EOF
 
 # ==============================================================================
 # [B] QUALCOMM IPQ (IPQ60xx / IPQ807x) MANDATORY HARDWARE & NSS KMODS
