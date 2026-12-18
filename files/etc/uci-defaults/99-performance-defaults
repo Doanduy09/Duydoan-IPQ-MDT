@@ -43,6 +43,7 @@ elif grep -qiE "ipq95|ipq53|ipq807|ipq60|ipq40|qualcomm" /proc/cpuinfo /sys/firm
         uci -q set network.globals.packet_steering='1'
         uci -q set firewall.@defaults[0].flow_offloading='1'
         uci -q set firewall.@defaults[0].flow_offloading_hw='0'
+        [ -x /etc/init.d/bridger ] && /etc/init.d/bridger disable >/dev/null 2>&1
     fi
 else
     uci -q set network.globals.packet_steering='1'

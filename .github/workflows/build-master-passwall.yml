@@ -163,7 +163,7 @@ jobs:
 
       - name: Checkout Cleanup Script
         if: always()
-        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2 (Node 24)
         with:
           ref: ${{ steps.source.outputs.sha }}
           persist-credentials: false
@@ -198,7 +198,7 @@ jobs:
 
     steps:
       - name: Checkout Branch (master-passwall)
-        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2 (Node 24)
         with:
           ref: ${{ needs.plan.outputs.source_sha }}
           persist-credentials: false
@@ -566,7 +566,7 @@ jobs:
           retention-days: 7
 
       - name: Save Build Cache (master-passwall / ${{ matrix.id }})
-        if: success() && inputs.modem_revision == '' && steps.cache-restore.outputs.cache-hit != 'true'
+        if: always() && !cancelled() && inputs.modem_revision == '' && steps.cache-restore.outputs.cache-hit != 'true'
         uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5
         with:
           key: wrt-master-passwall-${{ matrix.id }}-${{ hashFiles('tools/**', 'toolchain/**', 'feeds.conf.default', 'feeds.lock', matrix.config) }}
@@ -771,11 +771,10 @@ jobs:
   release-fallback:
     name: "Publish Releases [master-passwall]"
     needs: [plan, build]
-    if: ${{ !cancelled() && (needs.build.result == 'success' || needs.build.result == 'failure') && (github.event_name != 'workflow_dispatch' || inputs.release != false) }}
+    if: ${{ always() && !cancelled() && (needs.build.result == 'success' || needs.build.result == 'failure') && (github.event_name != 'workflow_dispatch' || inputs.release != false) }}
     concurrency:
       group: duydoan-release-mutation
       cancel-in-progress: false
-      queue: max
     runs-on: ubuntu-latest
     timeout-minutes: 60
     permissions:
@@ -997,7 +996,7 @@ jobs:
 
       - name: Checkout Publisher Script
         if: steps.check.outputs.has_fallback == 'true'
-        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2 (Node 24)
         with:
           ref: ${{ needs.plan.outputs.source_sha }}
           persist-credentials: false

@@ -20,7 +20,6 @@ on:
 concurrency:
   group: duydoan-release-mutation
   cancel-in-progress: false
-  queue: max
 
 permissions:
   contents: read
