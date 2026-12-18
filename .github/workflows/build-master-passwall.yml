@@ -25,7 +25,7 @@ on:
       release:
         description: 'Xuất bản lên GitHub Releases'
         required: false
-        default: false
+        default: true
         type: boolean
 
 concurrency:

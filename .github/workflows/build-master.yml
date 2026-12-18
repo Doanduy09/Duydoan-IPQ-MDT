@@ -25,7 +25,7 @@ on:
       release:
         description: 'Xuất bản lên GitHub Releases'
         required: false
-        default: false
+        default: true
         type: boolean
 
 concurrency:
@@ -126,7 +126,7 @@ jobs:
                   "ref": branch_ref,
                   "id": "ipq40xx-generic",
                   "title": f"Qualcomm IPQ40xx (P&W R619AC 128M / 64M | K6.18){badge}",
-                  "job_title": f"[master] Qualcomm IPQ40xx (P&W R619AC | K6.18){badge}",
+                  "job_title": f"[master] Qualcomm IPQ40xx (P&W R619AC / G-Dock 2.0 | K6.18){badge}",
                   "config": "ipq40xx_generic.config",
                   "target_dir": "bin/targets/ipq40xx/generic",
                   "tag_prefix": f"{prefix}-IPQ40xx",
