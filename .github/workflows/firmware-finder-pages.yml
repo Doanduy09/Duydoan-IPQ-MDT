@@ -1,0 +1,113 @@
+# SPDX-License-Identifier: MIT
+# [VERIFIED-GOLDEN: firmware-finder-pages-portal-v2 | 2026-12-17 | DO NOT MODIFY UNLESS TARGETED]
+name: "[2-System] 04 - Firmware Finder & Device Portal (GitHub Pages)"
+run-name: "[2-System] Update Firmware Finder Portal & 22-Group Directory"
+
+on:
+  workflow_dispatch:
+    inputs:
+      sync_releases:
+        description: 'Đồng bộ tiêu đề gọn, gắn ⏪ [Rollback] và cập nhật bảng mục lục trên ota-manifest'
+        required: false
+        default: true
+        type: boolean
+  schedule:
+    # 12:30 PM ICT hằng ngày (05:30 UTC) — dự phòng sau Auto-Clean (12:05 ICT)
+    - cron: '30 5 * * *'
+  push:
+    branches:
+      - master
+    paths:
+      - '.github/assets/portal/**'
+      - '.github/scripts/build-firmware-portal.py'
+      - '.github/workflows/firmware-finder-pages.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  sync_directory:
+    if: github.ref == 'refs/heads/master' && (github.event_name != 'workflow_dispatch' || (inputs.sync_releases != false && inputs.sync_releases != 'false')) && github.event_name != 'push'
+    name: Sync Release Titles & ota-manifest Directory
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    concurrency:
+      group: duydoan-release-mutation
+      cancel-in-progress: false
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout Portal Builder
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          sparse-checkout: |
+            .github/assets/portal
+            .github/scripts/build-firmware-portal.py
+          persist-credentials: false
+
+      - name: Sync Clean Release Titles, Rollback Tags & ota-manifest Directory
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          python3 .github/scripts/build-firmware-portal.py \
+            --repo "$GH_REPO" \
+            --portal-src .github/assets/portal \
+            --out-dir portal-dist \
+            --sync-releases
+
+  build_portal:
+    if: github.ref == 'refs/heads/master' && (needs.sync_directory.result == 'success' || needs.sync_directory.result == 'skipped')
+    needs: [sync_directory]
+    name: Build Unified Firmware Portal Artifact
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout Portal Assets & Builder
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          sparse-checkout: |
+            .github/assets/portal
+            .github/scripts/build-firmware-portal.py
+          persist-credentials: false
+
+      - name: Build Unified Device Search Index (Read-Only)
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          python3 .github/scripts/build-firmware-portal.py \
+            --repo "$GH_REPO" \
+            --portal-src .github/assets/portal \
+            --out-dir portal-dist
+
+      - name: Setup GitHub Pages
+        uses: actions/configure-pages@v5
+
+      - name: Upload Pages Artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: portal-dist
+
+  deploy_pages:
+    if: github.ref == 'refs/heads/master' && needs.build_portal.result == 'success'
+    needs: [build_portal]
+    name: Deploy to GitHub Pages
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    concurrency:
+      group: pages-deploy
+      cancel-in-progress: true
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
+# [/VERIFIED-GOLDEN]
