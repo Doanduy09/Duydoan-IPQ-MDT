@@ -48,16 +48,16 @@ if [ "$MODE" = "check" ]; then
         exit 1
     fi
 
-    req="kmod-usb-net kmod-usb-net-qmi-wwan kmod-usb-net-cdc-mbim kmod-usb-net-cdc-ncm kmod-usb-net-huawei-cdc-ncm kmod-usb-serial-option kmod-nft-offload kmod-nf-flow uqmi umbim atinout"
+    req="kmod-usb-net kmod-usb-net-qmi-wwan kmod-usb-net-cdc-mbim kmod-usb-net-cdc-ncm kmod-usb-net-huawei-cdc-ncm kmod-usb-serial-option kmod-nft-offload kmod-nf-flow usb-modeswitch uqmi umbim atinout"
     case "$STACK" in
         lean)
             req="$req bridger luci-app-turboacc"
             ;;
         filogic)
-            req="$req kmod-wwan kmod-mhi-bus kmod-mhi-pci-generic kmod-mhi-net kmod-mhi-wwan-ctrl kmod-mhi-wwan-mbim kmod-mtk-t7xx kmod-usb-net-sierrawireless kmod-usb-serial-sierrawireless kmod-usb-serial-xr bridger luci-app-turboacc"
+            req="$req kmod-wwan kmod-mhi-bus kmod-mhi-pci-generic kmod-mhi-net kmod-mhi-wwan-ctrl kmod-mhi-wwan-mbim kmod-mtk-t7xx kmod-iosm kmod-usb-net-sierrawireless kmod-usb-serial-sierrawireless kmod-usb-serial-xr bridger luci-app-turboacc"
             ;;
         wed)
-            req="$req kmod-wwan kmod-mhi-bus kmod-mhi-pci-generic kmod-mhi-net kmod-mhi-wwan-ctrl kmod-mhi-wwan-mbim kmod-mtk-t7xx kmod-usb-net-sierrawireless kmod-usb-serial-sierrawireless kmod-usb-serial-xr kmod-conninfra kmod-mt_wifi kmod-warp kmod-mediatek_hnat mtwifi-cfg-ucode luci-app-mtwifi-cfg"
+            req="$req kmod-wwan kmod-mhi-bus kmod-mhi-pci-generic kmod-mhi-net kmod-mhi-wwan-ctrl kmod-mhi-wwan-mbim kmod-mtk-t7xx kmod-iosm kmod-usb-net-sierrawireless kmod-usb-serial-sierrawireless kmod-usb-serial-xr kmod-conninfra kmod-mt_wifi kmod-warp kmod-mediatek_hnat mtwifi-cfg-ucode luci-app-mtwifi-cfg"
             ;;
         nss)
             grep -Fxq 'CONFIG_ATH11K_NSS_SUPPORT=y' "$CFG" || { echo "::error::CONFIG_ATH11K_NSS_SUPPORT=y missing in nss stack" >&2; exit 1; }
@@ -65,13 +65,16 @@ if [ "$MODE" = "check" ]; then
                 echo "::error::kmod-qca-nss-drv-wifi-meshmgr=y enabled while ATH11K_NSS_MESH_SUPPORT is disabled" >&2
                 exit 1
             fi
-            req="$req kmod-wwan kmod-mhi-bus kmod-mhi-pci-generic kmod-mhi-net kmod-mhi-wwan-ctrl kmod-mhi-wwan-mbim kmod-mtk-t7xx kmod-usb-net-sierrawireless kmod-usb-serial-sierrawireless kmod-usb-serial-xr kmod-qca-nss-dp kmod-qca-nss-drv kmod-qca-nss-ecm kmod-qca-nss-crypto kmod-nss-ifb sqm-scripts-nss"
+            req="$req kmod-wwan kmod-mhi-bus kmod-mhi-pci-generic kmod-mhi-net kmod-mhi-wwan-ctrl kmod-mhi-wwan-mbim kmod-mtk-t7xx kmod-iosm kmod-usb-net-sierrawireless kmod-usb-serial-sierrawireless kmod-usb-serial-xr kmod-qca-nss-dp kmod-qca-nss-drv kmod-qca-nss-ecm kmod-qca-nss-crypto kmod-nss-ifb sqm-scripts-nss"
             ;;
         ppe)
-            req="$req kmod-wwan kmod-mhi-bus kmod-mhi-pci-generic kmod-mhi-net kmod-mhi-wwan-ctrl kmod-mhi-wwan-mbim kmod-mtk-t7xx kmod-usb-net-sierrawireless kmod-usb-serial-sierrawireless kmod-usb-serial-xr kmod-qcom-ppe wpad-mbedtls"
+            req="$req kmod-wwan kmod-mhi-bus kmod-mhi-pci-generic kmod-mhi-net kmod-mhi-wwan-ctrl kmod-mhi-wwan-mbim kmod-mtk-t7xx kmod-iosm kmod-usb-net-sierrawireless kmod-usb-serial-sierrawireless kmod-usb-serial-xr kmod-qcom-ppe wpad-mbedtls"
             ;;
-        x86|rockchip)
-            req="$req kmod-wwan kmod-mhi-bus kmod-mhi-pci-generic kmod-mhi-net kmod-mhi-wwan-ctrl kmod-mhi-wwan-mbim kmod-mtk-t7xx kmod-usb-net-sierrawireless kmod-usb-serial-sierrawireless kmod-usb-serial-xr"
+        x86)
+            req="$req kmod-wwan kmod-mhi-bus kmod-mhi-pci-generic kmod-mhi-net kmod-mhi-wwan-ctrl kmod-mhi-wwan-mbim kmod-mtk-t7xx kmod-iosm kmod-usb-net-sierrawireless kmod-usb-serial-sierrawireless kmod-usb-serial-xr irqbalance"
+            ;;
+        rockchip)
+            req="$req kmod-wwan kmod-mhi-bus kmod-mhi-pci-generic kmod-mhi-net kmod-mhi-wwan-ctrl kmod-mhi-wwan-mbim kmod-mtk-t7xx kmod-iosm kmod-usb-net-sierrawireless kmod-usb-serial-sierrawireless kmod-usb-serial-xr"
             ;;
         *)
             echo "::error::Unknown --stack value: $STACK" >&2
@@ -221,7 +224,6 @@ CONFIG_PACKAGE_kmod-br-netfilter=y
 CONFIG_PACKAGE_tc-tiny=y
 CONFIG_PACKAGE_ip-bridge=y
 CONFIG_PACKAGE_iputils-arping=y
-CONFIG_PACKAGE_coreutils-base64=y
 CONFIG_PACKAGE_coreutils-stty=y
 CONFIG_PACKAGE_usign=y
 CONFIG_VERSION_DIST="Doanduy"
@@ -353,7 +355,6 @@ CONFIG_PACKAGE_kmod-br-netfilter=y
 CONFIG_PACKAGE_tc-tiny=y
 CONFIG_PACKAGE_ip-bridge=y
 CONFIG_PACKAGE_iputils-arping=y
-CONFIG_PACKAGE_coreutils-base64=y
 CONFIG_PACKAGE_coreutils-stty=y
 CONFIG_PACKAGE_usign=y
 CONFIG_VERSION_DIST="Doanduy"
@@ -504,7 +505,6 @@ CONFIG_PACKAGE_kmod-nft-fullcone=y
 CONFIG_PACKAGE_kmod-nft-socket=y
 CONFIG_PACKAGE_kmod-nft-tproxy=y
 CONFIG_PACKAGE_kmod-nft-connlimit=y
-CONFIG_PACKAGE_kmod-nf-conntrack6=y
 CONFIG_PACKAGE_kmod-nf-conntrack-netlink=y
 CONFIG_PACKAGE_kmod-nf-conncount=y
 CONFIG_PACKAGE_kmod-nf-nathelper=y
@@ -606,19 +606,26 @@ CONFIG_PACKAGE_iperf3=y
 CONFIG_PACKAGE_ethtool=y
 CONFIG_PACKAGE_nano=y
 CONFIG_VERSIONOPT=y
-CONFIG_PACKAGE_kmod-gre=y
-CONFIG_PACKAGE_kmod-gre6=y
-CONFIG_PACKAGE_kmod-vxlan=y
 CONFIG_PACKAGE_kmod-nft-bridge=y
 CONFIG_PACKAGE_kmod-br-netfilter=y
 CONFIG_PACKAGE_tc-tiny=y
 CONFIG_PACKAGE_ip-bridge=y
 CONFIG_PACKAGE_iputils-arping=y
-CONFIG_PACKAGE_coreutils-base64=y
 CONFIG_PACKAGE_coreutils-stty=y
 CONFIG_PACKAGE_usign=y
 CONFIG_VERSION_DIST="Doanduy"
 EOF
+  if grep -qE '^CONFIG_TARGET_(x86_64|rockchip|mediatek_filogic|qualcommax|qualcommbe)=y$' "$CFG"; then
+    echo "CONFIG_PACKAGE_kmod-iosm=y" >> "$CFG"
+  fi
+  if grep -q '^define KernelPackage/nf-conntrack6$' package/kernel/linux/modules/netfilter.mk 2>/dev/null; then
+    echo "CONFIG_PACKAGE_kmod-nf-conntrack6=y" >> "$CFG"
+  fi
+fi
+
+# Enable SMP IRQ balancer on multi-core x86 soft-routers
+if grep -q '^CONFIG_TARGET_x86=y$' "$CFG"; then
+  echo "CONFIG_PACKAGE_irqbalance=y" >> "$CFG"
 fi
 
 # Ensure iproute2 (`ip rule` / `ip route table`) is present for Multi-WAN on all targets (avoid duplicating ip-full on PassWall builds)

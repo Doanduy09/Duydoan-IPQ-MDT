@@ -2280,6 +2280,23 @@ endef
 $(eval $(call KernelPackage,mtk-t7xx))
 
 
+define KernelPackage/iosm
+  SUBMENU:=$(NETWORK_DEVICES_MENU)
+  TITLE:=Intel XMM7560 IOSM PCIe WWAN driver (Fibocom L860-GL)
+  DEPENDS:=@PCI_SUPPORT @(x86_64||aarch64) +kmod-wwan
+  KCONFIG:=CONFIG_IOSM
+  FILES:=$(LINUX_DIR)/drivers/net/wwan/iosm/iosm.ko
+  AUTOLOAD:=$(call AutoProbe,iosm)
+endef
+
+define KernelPackage/iosm/description
+  Enables Intel XMM7360/XMM7560 IOSM M.2 PCIe WWAN modem (Fibocom L860-GL).
+  Adapts WWAN framework and provides network and MBIM/AT control interfaces.
+endef
+
+$(eval $(call KernelPackage,iosm))
+
+
 define KernelPackage/atlantic
   SUBMENU:=$(NETWORK_DEVICES_MENU)
   TITLE:=Aquantia AQtion 10Gbps Ethernet NIC
