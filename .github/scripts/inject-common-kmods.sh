@@ -115,6 +115,7 @@ CONFIG_PACKAGE_kmod-usb-net-huawei-cdc-ncm=y
 CONFIG_PACKAGE_kmod-usb-net-cdc-ether=y
 CONFIG_PACKAGE_kmod-usb-net-rndis=y
 CONFIG_PACKAGE_kmod-usb-net-ipheth=y
+CONFIG_PACKAGE_usbmuxd=y
 CONFIG_PACKAGE_kmod-usb-net-rtl8152=y
 CONFIG_PACKAGE_kmod-usb-serial-option=y
 CONFIG_PACKAGE_kmod-usb-serial-wwan=y
@@ -212,6 +213,17 @@ CONFIG_PACKAGE_iperf3=y
 CONFIG_PACKAGE_ethtool=y
 CONFIG_PACKAGE_nano=y
 CONFIG_VERSIONOPT=y
+CONFIG_PACKAGE_kmod-gre=y
+CONFIG_PACKAGE_kmod-gre6=y
+CONFIG_PACKAGE_kmod-vxlan=y
+CONFIG_PACKAGE_kmod-nft-bridge=y
+CONFIG_PACKAGE_kmod-br-netfilter=y
+CONFIG_PACKAGE_tc-tiny=y
+CONFIG_PACKAGE_ip-bridge=y
+CONFIG_PACKAGE_iputils-arping=y
+CONFIG_PACKAGE_coreutils-base64=y
+CONFIG_PACKAGE_coreutils-stty=y
+CONFIG_PACKAGE_usign=y
 CONFIG_VERSION_DIST="Doanduy"
 EOF
 elif grep -q '^CONFIG_TARGET_ipq40xx=y$' "$CFG"; then
@@ -333,6 +345,17 @@ CONFIG_PACKAGE_iperf3=y
 CONFIG_PACKAGE_ethtool=y
 CONFIG_PACKAGE_nano=y
 CONFIG_VERSIONOPT=y
+CONFIG_PACKAGE_kmod-gre=y
+CONFIG_PACKAGE_kmod-gre6=y
+CONFIG_PACKAGE_kmod-vxlan=y
+CONFIG_PACKAGE_kmod-nft-bridge=y
+CONFIG_PACKAGE_kmod-br-netfilter=y
+CONFIG_PACKAGE_tc-tiny=y
+CONFIG_PACKAGE_ip-bridge=y
+CONFIG_PACKAGE_iputils-arping=y
+CONFIG_PACKAGE_coreutils-base64=y
+CONFIG_PACKAGE_coreutils-stty=y
+CONFIG_PACKAGE_usign=y
 CONFIG_VERSION_DIST="Doanduy"
 EOF
 else
@@ -583,12 +606,27 @@ CONFIG_PACKAGE_iperf3=y
 CONFIG_PACKAGE_ethtool=y
 CONFIG_PACKAGE_nano=y
 CONFIG_VERSIONOPT=y
+CONFIG_PACKAGE_kmod-gre=y
+CONFIG_PACKAGE_kmod-gre6=y
+CONFIG_PACKAGE_kmod-vxlan=y
+CONFIG_PACKAGE_kmod-nft-bridge=y
+CONFIG_PACKAGE_kmod-br-netfilter=y
+CONFIG_PACKAGE_tc-tiny=y
+CONFIG_PACKAGE_ip-bridge=y
+CONFIG_PACKAGE_iputils-arping=y
+CONFIG_PACKAGE_coreutils-base64=y
+CONFIG_PACKAGE_coreutils-stty=y
+CONFIG_PACKAGE_usign=y
 CONFIG_VERSION_DIST="Doanduy"
 EOF
 fi
 
 # Ensure iproute2 (`ip rule` / `ip route table`) is present for Multi-WAN on all targets (avoid duplicating ip-full on PassWall builds)
-if ! grep -qE '^CONFIG_PACKAGE_(ip-full|luci-app-passwall2?)=[ym]$' "$CFG"; then
+if grep -qE '^CONFIG_PACKAGE_(ip-full|luci-app-passwall2?)=[ym]$' "$CFG"; then
+  sed -i '/^CONFIG_PACKAGE_ip-tiny=/d' "$CFG"
+  echo "CONFIG_PACKAGE_ip-full=y" >> "$CFG"
+  echo "# CONFIG_PACKAGE_ip-tiny is not set" >> "$CFG"
+else
   echo "CONFIG_PACKAGE_ip-tiny=y" >> "$CFG"
 fi
 

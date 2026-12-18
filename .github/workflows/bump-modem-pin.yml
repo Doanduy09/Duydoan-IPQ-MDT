@@ -23,7 +23,7 @@ jobs:
     timeout-minutes: 10
     steps:
       - name: Checkout master
-        uses: actions/checkout@v4
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2 (Node 24)
         with:
           fetch-depth: 0
           token: ${{ secrets.RELEASE_TOKEN || secrets.GITHUB_TOKEN }}
@@ -47,7 +47,7 @@ jobs:
           else:
               req = urllib.request.Request(
                   f"https://api.github.com/repos/Doanduy09/luci-app-doanduy-modem/commits/v{ver}",
-                  headers={"Accept": "application/vnd.github+json", "User-Agent": "duydoan-bump-pin"},
+                  headers={"Accept": "application/vnd.github+json", "User-Agent": "duydoan-bump-pin", **({"Authorization": f"Bearer {os.environ['GH_TOKEN']}"} if os.environ.get("GH_TOKEN") else {})},
               )
               sha = (json.loads(urllib.request.urlopen(req, timeout=20).read().decode("utf-8")).get("sha") or "").strip().lower()
           assert re.fullmatch(r"[0-9a-f]{40}", sha), f"Invalid source_sha: {sha}"
