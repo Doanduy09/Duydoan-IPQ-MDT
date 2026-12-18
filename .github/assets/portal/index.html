@@ -45,7 +45,6 @@
           autocomplete="off"
           spellcheck="false"
           aria-label="Nhập tên thiết bị router cần tìm firmware"
-          autofocus
         >
         <button type="button" id="clear-btn" class="clear-btn hidden" aria-label="Xóa từ khóa">✕</button>
         <kbd class="kbd-hint" aria-hidden="true">/</kbd>
@@ -78,7 +77,7 @@
         📦 <span class="tab-label">Nhóm ROM</span> <span class="tab-count" id="count-releases">0</span>
       </button>
       <button type="button" class="tab-btn" data-tab="actions" role="tab" aria-selected="false" id="tab-actions">
-        ⚙️ <span class="tab-label">Actions</span> <span class="tab-count">14</span>
+        ⚙️ <span class="tab-label">Actions</span> <span class="tab-count" id="count-actions">0</span>
       </button>
     </nav>
 
@@ -105,7 +104,7 @@
 
     <section id="panel-actions" class="tab-panel hidden" role="tabpanel" aria-labelledby="tab-actions">
       <div class="info-banner">
-        <strong>Cấu trúc GitHub Actions 3 tầng gọn gàng:</strong> Tất cả 14 workflows được chuẩn hóa tiền tố ASCII <code>[1-Build]</code> · <code>[2-System]</code> · <code>[3-Utility]</code> để luôn xếp đúng thứ tự trên sidebar GitHub Actions.
+        <strong>Cấu trúc GitHub Actions 3 tầng gọn gàng:</strong> Tất cả <span id="count-actions-banner">0</span> workflows được chuẩn hóa tiền tố ASCII <code>[1-Build]</code> · <code>[2-System]</code> · <code>[3-Utility]</code> để luôn xếp đúng thứ tự trên sidebar GitHub Actions.
       </div>
       <div id="actions-directory" class="actions-directory"></div>
     </section>
