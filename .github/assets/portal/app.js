@@ -1,0 +1,917 @@
+/* Duydoan Firmware Finder - Zero-XSS, Zero-Dependency Client Search */
+(function () {
+  "use strict";
+
+  const ALLOWED_URL_PREFIX = "https://github.com/Doanduy09/Duydoan-IPQ-MDT/";
+  const PAGE_SIZE = 40;
+
+  const FAMILIES = [
+    { id: "all", label: "Tất cả" },
+    { id: "wifi7", label: "Wi-Fi 7 (IPQ95/53)" },
+    { id: "filogic-wed", label: "Filogic 25.12 (mt_wifi)" },
+    { id: "qualcomm-nss", label: "Qualcomm NSS (K6.12)" },
+    { id: "filogic-k618", label: "Filogic K6.18 (mt76)" },
+    { id: "rockchip", label: "Rockchip (70 máy)" },
+    { id: "legacy-x86", label: "MT7621 / IPQ40 / x86" },
+  ];
+
+  const QUICK_DEVICES = [
+    "NR3053",
+    "32X6",
+    "AX3000T",
+    "TUF-AX6000",
+    "BE7000",
+    "Flint 3",
+    "AX6600",
+    "AX3600",
+    "NanoPi R4S",
+    "G-Dock",
+    "Xiaomi 3G",
+    "Mi 3 Pro",
+    "x86-64",
+  ];
+
+  const WORKFLOWS_CATALOG = [
+    {
+      tier: "Tầng 1 · Build ROM Firmware (6 Workflows)",
+      items: [
+        { name: "[1-Build] 01 - Filogic 25.12 (MT7981 + MT7986 | K6.12 HNAT/WED)", file: "build-filogic-wed-25.12.yml", branch: "filogic-wed-25.12", desc: "MediaTek MT7981/MT7986 dùng mt_wifi + HNAT/WED (Thuần & PassWall2)" },
+        { name: "[1-Build] 02 - Qualcomm NSS 25.12 (IPQ60xx + IPQ807x | K6.12 Full-NSS)", file: "build-qualcomm-nss-25.12.yml", branch: "qualcomm-nss-25.12", desc: "Qualcomm IPQ60xx/IPQ807x tăng tốc phần cứng Full-NSS 12.5" },
+        { name: "[1-Build] 03 - Qualcomm Wi-Fi 7 (IPQ95xx + IPQ53xx | K6.18 PPE)", file: "build-qualcommbe-wifi7.yml", branch: "qualcommbe-wifi7", desc: "BE7000, BE10000, Flint 3, JDCloud BE6500/ER2, SBE1V1K, LN6001" },
+        { name: "[1-Build] 04 - Master No-PassWall (Filogic + MT7621 + IPQ40xx + x86 | K6.18)", file: "build-master.yml", branch: "master", desc: "Bản Thuần Kernel 6.18 cho Filogic (100 máy), MT7621, R619AC, x86-64" },
+        { name: "[1-Build] 05 - Master PassWall2 (Filogic + MT7621 + IPQ40xx + x86 | K6.18)", file: "build-master-passwall.yml", branch: "master-passwall", desc: "Bản PassWall 2 Sing-Box Kernel 6.18 cho Filogic, MT7621, R619AC 128M, x86-64" },
+        { name: "[1-Build] 06 - Rockchip ARMv8 (70 Boards | K6.18)", file: "build-rockchip.yml", branch: "rockchip", desc: "70 bo mạch NanoPi R2S..R6S/R76S, Orange Pi 5+, Radxa, HINLINK" },
+      ],
+    },
+    {
+      tier: "Tầng 2 · Hệ Thống & Điều Phối Tự Động (5 Workflows)",
+      items: [
+        { name: "[2-System] 01 - Lịch Build Tự Động Hằng Đêm (Nightly Orchestrator)", file: "nightly-orchestrator.yml", branch: "master", desc: "Chạy 00:11 ICT hằng đêm, chia 18/20 slot build đủ 22/22 nhóm ROM" },
+        { name: "[2-System] 02 - Sync Upstream ImmortalWrt (SNAPSHOT K6.18)", file: "sync-immortalwrt.yml", branch: "master", desc: "Trial-Before-Push đồng bộ nguồn ImmortalWrt mà bảo toàn toàn bộ cấu hình Doanduy" },
+        { name: "[2-System] 03 - Auto-Clean & Release Purge", file: "Auto-Clean.yml", branch: "master", desc: "Giữ 2 bản mới nhất/nhóm, gắn nhãn Rollback, dọn cache/artifact & cập nhật Portal" },
+        { name: "[2-System] 04 - Firmware Finder & Device Portal (GitHub Pages)", file: "firmware-finder-pages.yml", branch: "master", desc: "Tổng hợp 319+ thiết bị từ 22 Release mới nhất lên trang Tìm Kiếm & Mục Lục OTA" },
+        { name: "[2-System] 05 - Security & Upstream Drift Watch (25.12 / LEDE)", file: "security-drift-watch.yml", branch: "master", desc: "Theo dõi cập nhật bảo mật định kỳ Chủ Nhật hằng tuần" },
+      ],
+    },
+    {
+      tier: "Tầng 3 · Tiện Ích & Hỗ Trợ (3 Workflows)",
+      items: [
+        { name: "[3-Utility] 01 - Publish Pending Fallback Releases", file: "publish-pending-fallbacks.yml", branch: "master", desc: "Phát hành bù các artifact release-fallback-* chưa kịp đăng" },
+        { name: "[3-Utility] 02 - Bump Embedded Modem Suite Pin (6 Branches)", file: "bump-modem-pin.yml", branch: "master", desc: "Cập nhật đồng bộ commit luci-app-doanduy-modem trên cả 6 nhánh" },
+        { name: "[3-Utility] 03 - Auto-Triage Issue & Flash Safety Hint", file: "issue-triage.yml", branch: "master", desc: "Tự động phân loại chip và nhắc cảnh báo nạp firmware an toàn trên Issues" },
+      ],
+    },
+  ];
+
+  const state = {
+    data: null,
+    query: "",
+    family: "all",
+    passwall: "all",
+    vendor: "all",
+    tab: "devices",
+    limit: PAGE_SIZE,
+    expandedIds: new Set(),
+    filtered: [],
+  };
+
+  function safeUrl(url) {
+    if (typeof url === "string" && url.startsWith(ALLOWED_URL_PREFIX)) {
+      return url;
+    }
+    return "#";
+  }
+
+  function el(tag, attrs, children) {
+    const node = document.createElement(tag);
+    if (attrs) {
+      for (const [k, v] of Object.entries(attrs)) {
+        if (v === undefined || v === null || v === false) continue;
+        if (k === "class") node.className = String(v);
+        else if (k === "text") node.textContent = String(v);
+        else if (k.startsWith("on") && typeof v === "function") node.addEventListener(k.slice(2), v);
+        else node.setAttribute(k, String(v));
+      }
+    }
+    if (children) {
+      const list = Array.isArray(children) ? children : [children];
+      for (const c of list) {
+        if (c === null || c === undefined || c === false) continue;
+        node.appendChild(typeof c === "string" ? document.createTextNode(c) : c);
+      }
+    }
+    return node;
+  }
+
+  function normText(s) {
+    return String(s || "")
+      .normalize("NFD")
+      .replace(/[\u0300-\u036f]/g, "")
+      .replace(/đ/g, "d")
+      .replace(/Đ/g, "d")
+      .toLowerCase();
+  }
+
+  function compactText(s) {
+    return normText(s).replace(/[^a-z0-9]+/g, "");
+  }
+
+  const PRIMARY_FILE_TYPES = new Set(["sysupgrade", "factory", "combined-efi", "combined", "kernel", "rootfs"]);
+
+  function formatVietnamTime(isoStr) {
+    if (!isoStr) return "N/A";
+    try {
+      const d = new Date(isoStr);
+      if (Number.isNaN(d.getTime())) return isoStr;
+      const parts = new Intl.DateTimeFormat("vi-VN", {
+        timeZone: "Asia/Ho_Chi_Minh",
+        year: "numeric",
+        month: "2-digit",
+        day: "2-digit",
+        hour: "2-digit",
+        minute: "2-digit",
+        hour12: false,
+      }).formatToParts(d);
+      const m = {};
+      for (const p of parts) m[p.type] = p.value;
+      return `${m.day}/${m.month}/${m.year} ${m.hour}:${m.minute} ICT (GMT+7)`;
+    } catch (_) {
+      return isoStr;
+    }
+  }
+
+  function formatBytes(bytes) {
+    const n = Number(bytes) || 0;
+    if (n <= 0) return "";
+    if (n >= 1024 * 1024) return (n / (1024 * 1024)).toFixed(2) + " MB";
+    if (n >= 1024) return (n / 1024).toFixed(1) + " KB";
+    return n + " B";
+  }
+
+  function fileTypeLabel(ft) {
+    const map = {
+      sysupgrade: "Sysupgrade (Nâng cấp)",
+      factory: "Factory (Cài lần đầu)",
+      "combined-efi": "UEFI (x86)",
+      combined: "BIOS (x86)",
+      recovery: "Recovery",
+      initramfs: "Initramfs (RAM)",
+      kernel: "Kernel",
+      fip: "U-Boot FIP",
+      preloader: "Preloader",
+      uboot: "U-Boot",
+      rootfs: "RootFS",
+      other: "Khác",
+    };
+    return map[ft] || ft;
+  }
+
+  let toastTimer = null;
+  function showToast(msg) {
+    const box = document.getElementById("toast");
+    box.textContent = msg;
+    box.classList.remove("hidden");
+    if (toastTimer) clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => box.classList.add("hidden"), 2400);
+  }
+
+  function copyText(text, label) {
+    if (!text) return;
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(
+        () => showToast("Đã sao chép " + label),
+        () => showToast("Không thể sao chép tự động")
+      );
+    } else {
+      showToast(label + ": " + text.slice(0, 24) + "...");
+    }
+  }
+
+  /* Theme Manager */
+  function initTheme() {
+    let saved = "system";
+    try {
+      const v = localStorage.getItem("duydoan-theme");
+      if (v === "light" || v === "dark" || v === "system") saved = v;
+    } catch (_) {}
+
+    function apply(theme) {
+      if (theme === "system") document.documentElement.removeAttribute("data-theme");
+      else document.documentElement.setAttribute("data-theme", theme);
+      try {
+        if (theme === "system") localStorage.removeItem("duydoan-theme");
+        else localStorage.setItem("duydoan-theme", theme);
+      } catch (_) {}
+      document.querySelectorAll(".theme-btn").forEach((btn) => {
+        const active = btn.dataset.theme === theme;
+        btn.classList.toggle("active", active);
+        btn.setAttribute("aria-checked", active ? "true" : "false");
+      });
+    }
+
+    apply(saved);
+    document.querySelectorAll(".theme-btn").forEach((btn) => {
+      btn.addEventListener("click", () => apply(btn.dataset.theme || "system"));
+    });
+  }
+
+  /* Prepare Search Index */
+  function prepareIndex(data) {
+    const groups = data.groups || [];
+    for (const dev of data.devices || []) {
+      const groupTags = dev.builds.map((b) => {
+        const g = groups[b.g];
+        return g ? [g.short_label, g.branch, g.kernel, g.accel, g.passwall ? "passwall" : "thuan nopasswall"].join(" ") : "";
+      });
+      const rawHay = [
+        dev.name,
+        dev.pid,
+        dev.vendor,
+        ...(dev.titles || []),
+        ...(dev.aliases || []),
+        ...(dev.supported || []),
+        ...groupTags,
+      ].join(" ");
+      dev._norm = normText(rawHay);
+      dev._compact = compactText(rawHay);
+      dev._nameNorm = normText(dev.name);
+      dev._pidNorm = normText(dev.pid);
+      dev._aliasCompact = (dev.aliases || []).map(compactText);
+    }
+  }
+
+  function scoreDevice(dev, tokens, qCompact) {
+    if (!tokens.length) return 1;
+    for (const tok of tokens) {
+      const tc = compactText(tok);
+      if (!dev._norm.includes(tok) && (!tc || !dev._compact.includes(tc))) {
+        return 0;
+      }
+    }
+    let score = 10;
+    if (dev._pidNorm === qCompact || compactText(dev.name) === qCompact) score += 100;
+    else if (dev._aliasCompact.some((a) => a === qCompact)) score += 90;
+    else if (dev._nameNorm.includes(tokens.join(" ")) || dev._pidNorm.includes(tokens.join(""))) score += 50;
+    else if (qCompact && dev._compact.includes(qCompact)) score += 30;
+    score += Math.min(dev.builds.length, 6);
+    return score;
+  }
+
+  function syncUrlQuery() {
+    try {
+      const u = new URL(window.location.href);
+      if (state.query.trim()) u.searchParams.set("q", state.query.trim());
+      else u.searchParams.delete("q");
+      if (state.family !== "all") u.searchParams.set("family", state.family);
+      else u.searchParams.delete("family");
+      if (state.passwall !== "all") u.searchParams.set("pw", state.passwall);
+      else u.searchParams.delete("pw");
+      if (state.vendor !== "all") u.searchParams.set("vendor", state.vendor);
+      else u.searchParams.delete("vendor");
+      if (state.tab !== "devices") u.searchParams.set("tab", state.tab);
+      else u.searchParams.delete("tab");
+      window.history.replaceState(null, "", u.toString());
+    } catch (_) {}
+  }
+
+  function applyFilters() {
+    if (!state.data) return;
+    const groups = state.data.groups;
+    const qNorm = normText(state.query).trim();
+    const tokens = qNorm ? qNorm.split(/\s+/).filter(Boolean) : [];
+    const qCompact = compactText(qNorm);
+
+    const scored = [];
+    for (const dev of state.data.devices) {
+      if (state.vendor !== "all" && String(dev.vendor || "").toLowerCase() !== state.vendor.toLowerCase()) continue;
+      if (state.family !== "all" || state.passwall !== "all") {
+        const hasCombo = dev.builds.some((b) => {
+          const g = groups[b.g];
+          if (!g) return false;
+          if (state.family !== "all" && g.family !== state.family) return false;
+          if (state.passwall !== "all" && Boolean(g.passwall) !== (state.passwall === "passwall")) return false;
+          return true;
+        });
+        if (!hasCombo) continue;
+      }
+      const sc = scoreDevice(dev, tokens, qCompact);
+      if (sc > 0) scored.push({ dev, sc });
+    }
+
+    if (tokens.length) {
+      scored.sort((a, b) => b.sc - a.sc || a.dev.name.localeCompare(b.dev.name));
+    }
+    state.filtered = scored.map((x) => x.dev);
+    state.limit = PAGE_SIZE;
+
+    // Auto-expand when user narrows down to <= 4 devices
+    if (state.filtered.length > 0 && state.filtered.length <= 4) {
+      state.filtered.forEach((d) => state.expandedIds.add(d.id));
+    }
+
+    renderDevices();
+    syncUrlQuery();
+  }
+
+  function buildVariantCard(dev, build, group) {
+    const badges = [
+      el("span", { class: group.family === "wifi7" ? "badge badge-wifi7" : group.kernel === "6.12" ? "badge badge-k612" : "badge badge-k618", text: group.short_label }),
+      el("span", { class: group.passwall ? "badge badge-pw" : "badge badge-clean", text: group.passwall ? "🛡️ PassWall 2" : "⚡ Bản Thuần" }),
+      el("span", { class: "badge", text: "Kernel " + group.kernel }),
+    ];
+
+    const metaParts = [
+      el("span", { text: "Tăng tốc: " + group.accel }),
+      el("span", { text: "Ngày: " + group.build_date }),
+    ];
+    if (group.modem_version) {
+      metaParts.push(el("span", { text: "Modem: v" + group.modem_version }));
+    }
+
+    const links = [
+      el("a", { href: safeUrl(group.release_url), target: "_blank", rel: "noopener noreferrer", text: "Trang Release ↗" }),
+    ];
+    if (group.sha256_url) {
+      links.push(el("a", { href: safeUrl(group.sha256_url), target: "_blank", rel: "noopener noreferrer", text: "sha256sums" }));
+    }
+    if (group.rollback_url) {
+      links.push(el("a", { href: safeUrl(group.rollback_url), target: "_blank", rel: "noopener noreferrer", text: "⏪ Rollback (" + group.rollback_date + ")" }));
+    }
+
+    function makeFileRow(f) {
+      const [fname, ftype, fsize, fsha] = f;
+      const dlUrl = safeUrl(group.dl_base + fname);
+      const btns = [
+        el("a", { class: "btn-download", href: dlUrl, rel: "noopener noreferrer", text: "⬇ Tải về" }),
+      ];
+      if (fsha) {
+        btns.push(
+          el("button", {
+            type: "button",
+            class: "btn-copy",
+            title: "Sao chép SHA-256: " + fsha,
+            text: "SHA256",
+            onclick: () => copyText(fsha, "SHA-256 của " + fname),
+          })
+        );
+      }
+      return el("div", { class: "file-row" }, [
+        el("div", { class: "file-info" }, [
+          el("div", { class: "file-top" }, [
+            el("span", { class: "file-type ft-" + ftype, text: fileTypeLabel(ftype) }),
+            el("span", { class: "file-size", text: formatBytes(fsize) }),
+          ]),
+          el("div", { class: "file-name", text: fname }),
+        ]),
+        el("div", { class: "file-actions" }, btns),
+      ]);
+    }
+
+    const primaryList = build.f.filter((f) => PRIMARY_FILE_TYPES.has(f[1]));
+    const extraList = build.f.filter((f) => !PRIMARY_FILE_TYPES.has(f[1]));
+    const filesNodes = [];
+    if (primaryList.length > 0) {
+      primaryList.forEach((f) => filesNodes.push(makeFileRow(f)));
+      if (extraList.length > 0) {
+        filesNodes.push(
+          el("details", { class: "extra-files" }, [
+            el("summary", { text: "🛠️ Tệp cứu hộ / U-Boot / Initramfs (" + extraList.length + " tệp)" }),
+            el("div", { class: "files-list" }, extraList.map(makeFileRow)),
+          ])
+        );
+      }
+    } else {
+      extraList.forEach((f) => filesNodes.push(makeFileRow(f)));
+    }
+
+    return el("article", { class: "variant-card" }, [
+      el("div", { class: "variant-head" }, [
+        el("div", { class: "variant-badges" }, badges),
+        el("div", { class: "variant-meta" }, metaParts),
+        el("div", { class: "variant-links" }, links),
+      ]),
+      el("div", { class: "files-list" }, filesNodes),
+    ]);
+  }
+
+  function renderDeviceCard(dev) {
+    const groups = state.data.groups;
+    const isOpen = state.expandedIds.has(dev.id);
+    const matchingBuilds = dev.builds.filter((b) => {
+      const g = groups[b.g];
+      if (!g) return false;
+      if (state.family !== "all" && g.family !== state.family) return false;
+      if (state.passwall === "passwall" && !g.passwall) return false;
+      if (state.passwall === "clean" && g.passwall) return false;
+      return true;
+    });
+    const showBuilds = matchingBuilds.length ? matchingBuilds : dev.builds;
+
+    const hasClean = dev.builds.some((b) => groups[b.g] && !groups[b.g].passwall);
+    const hasPw = dev.builds.some((b) => groups[b.g] && groups[b.g].passwall);
+    const kernels = Array.from(new Set(dev.builds.map((b) => groups[b.g] && groups[b.g].kernel).filter(Boolean)));
+    const totalFiles = showBuilds.reduce((acc, b) => acc + b.f.length, 0);
+
+    const metaBadges = [
+      el("span", { class: "badge", text: dev.vendor }),
+      ...kernels.map((k) => el("span", { class: k === "6.12" ? "badge badge-k612" : "badge badge-k618", text: "K" + k })),
+      hasClean ? el("span", { class: "badge badge-clean", text: "Thuần" }) : null,
+      hasPw ? el("span", { class: "badge badge-pw", text: "PassWall 2" }) : null,
+      el("span", { class: "badge", text: showBuilds.length + " phiên bản · " + totalFiles + " tệp" }),
+    ];
+
+    const headerBtn = el(
+      "button",
+      {
+        type: "button",
+        class: "device-header",
+        "aria-expanded": isOpen ? "true" : "false",
+        onclick: () => {
+          if (state.expandedIds.has(dev.id)) state.expandedIds.delete(dev.id);
+          else state.expandedIds.add(dev.id);
+          renderDevices();
+        },
+      },
+      [
+        el("div", null, [
+          el("div", { class: "device-title-row" }, [
+            el("span", { class: "device-name", text: dev.name }),
+            el("span", { class: "device-pid", text: dev.pid }),
+          ]),
+          el("div", { class: "device-meta-row" }, metaBadges),
+        ]),
+        el("div", { class: "device-right" }, [
+          el("span", { class: "chevron", "aria-hidden": "true", text: "▼" }),
+        ]),
+      ]
+    );
+
+    const cardChildren = [headerBtn];
+    if (isOpen) {
+      const shareUrl = window.location.origin + window.location.pathname + "?q=" + encodeURIComponent(dev.pid);
+      const subParts = [];
+      if (dev.titles && dev.titles.length > 1) {
+        subParts.push("Tên khác: " + dev.titles.slice(1).join(" · "));
+      }
+      if (dev.supported && dev.supported.length) {
+        subParts.push("Board ID: " + dev.supported.join(", "));
+      }
+
+      const bodyChildren = [
+        el("div", { class: "device-subinfo" }, [
+          el("span", { text: subParts.join("  |  ") }),
+          el("button", {
+            type: "button",
+            class: "btn-copy",
+            text: "🔗 Copy link máy này",
+            onclick: () => copyText(shareUrl, "link tìm thiết bị " + dev.name),
+          }),
+        ]),
+      ];
+
+      if (dev.warnings && dev.warnings.length) {
+        bodyChildren.push(
+          el("div", { class: "warning-box" }, [
+            el("strong", { text: "⚠️ Lưu ý nạp firmware an toàn:" }),
+            el("ul", null, dev.warnings.map((w) => el("li", { text: w }))),
+          ])
+        );
+      }
+
+      bodyChildren.push(
+        el(
+          "div",
+          { class: "variants-grid" },
+          showBuilds.map((b) => buildVariantCard(dev, b, groups[b.g]))
+        )
+      );
+
+      cardChildren.push(el("div", { class: "device-body" }, bodyChildren));
+    }
+
+    return el("section", { class: "device-card" + (isOpen ? " open" : "") }, cardChildren);
+  }
+
+  function renderDevices() {
+    const listEl = document.getElementById("device-list");
+    const summaryEl = document.getElementById("result-summary");
+    const loadMoreBtn = document.getElementById("btn-load-more");
+    const resetBtn = document.getElementById("btn-reset");
+    const expandBtn = document.getElementById("btn-expand-all");
+    const countBadge = document.getElementById("count-devices");
+
+    const total = state.filtered.length;
+    countBadge.textContent = String(total);
+
+    const hasFilters = Boolean(state.query.trim() || state.family !== "all" || state.passwall !== "all" || state.vendor !== "all");
+    resetBtn.classList.toggle("hidden", !hasFilters);
+    expandBtn.classList.toggle("hidden", total === 0 || total > 12);
+    if (total > 0 && total <= 12) {
+      const allOpen = state.filtered.every((d) => state.expandedIds.has(d.id));
+      expandBtn.textContent = allOpen ? "Thu gọn tất cả" : "Mở tất cả";
+      expandBtn.dataset.mode = allOpen ? "collapse" : "expand";
+    }
+
+    const visible = state.filtered.slice(0, state.limit);
+    const isZeroRebuild = Boolean(state.data && state.data.rebuilding && (state.data.devices || []).length === 0);
+    summaryEl.textContent =
+      isZeroRebuild
+        ? "Hệ thống đang biên dịch loạt ROM mới trên GitHub Actions — danh sách thiết bị sẽ tự động xuất hiện ngay khi nhánh đầu tiên build xong."
+        : total === 0
+        ? "Không tìm thấy thiết bị phù hợp."
+        : "Tìm thấy " + total + " thiết bị" + (visible.length < total ? " (đang hiện " + visible.length + ")" : "") + " — bấm vào thiết bị để xem đủ phiên bản & tải về.";
+
+    listEl.textContent = "";
+    if (total === 0) {
+      if (isZeroRebuild) {
+        listEl.appendChild(
+          el("div", { class: "empty-state" }, [
+            el("p", { text: "🚀 Toàn bộ 6 nhánh ROM mới đang được biên dịch sạch từ đầu trên GitHub Actions." }),
+            el("p", { text: "Portal sẽ tự động cập nhật ngay khi từng nhánh phát hành xong (không còn link cũ 404)." }),
+            el("p", null, [
+              el("a", {
+                class: "btn-secondary",
+                href: safeUrl(ALLOWED_URL_PREFIX + "actions"),
+                target: "_blank",
+                rel: "noopener noreferrer",
+                text: "⚙️ Xem tiến độ Build trực tiếp trên GitHub Actions ↗",
+              }),
+            ]),
+          ])
+        );
+      } else {
+        listEl.appendChild(
+          el("div", { class: "empty-state" }, [
+            el("p", { text: "Không có router nào khớp với từ khóa hiện tại." }),
+            el("p", { text: "Thử nhập ngắn gọn hơn (VD: AX3000T, NR3053, BE7000, R4S, ASUS, Xiaomi) hoặc bấm Đặt lại bộ lọc." }),
+          ])
+        );
+      }
+      loadMoreBtn.classList.add("hidden");
+      return;
+    }
+
+    const frag = document.createDocumentFragment();
+    for (const dev of visible) {
+      frag.appendChild(renderDeviceCard(dev));
+    }
+    listEl.appendChild(frag);
+
+    if (visible.length < total) {
+      loadMoreBtn.classList.remove("hidden");
+      loadMoreBtn.textContent = "Hiển thị thêm (" + (total - visible.length) + " thiết bị còn lại)";
+    } else {
+      loadMoreBtn.classList.add("hidden");
+    }
+  }
+
+  function renderReleasesDirectory() {
+    const root = document.getElementById("releases-directory");
+    const groups = state.data.groups || [];
+    document.getElementById("count-releases").textContent = String(groups.length);
+    root.textContent = "";
+
+    if (groups.length === 0) {
+      root.appendChild(
+        el("div", { class: "empty-state" }, [
+          el("p", { text: "🚀 Chưa có bản phát hành mới trong đợt rebuild hiện tại — các nhánh đang biên dịch trên GitHub Actions." }),
+        ])
+      );
+      return;
+    }
+
+    const byFam = new Map();
+    for (const g of groups) {
+      if (!byFam.has(g.family_label)) byFam.set(g.family_label, []);
+      byFam.get(g.family_label).push(g);
+    }
+
+    for (const [famLabel, items] of byFam.entries()) {
+      const rows = items.map((g) =>
+        el("tr", null, [
+          el("td", null, [
+            el("strong", { text: g.short_label }),
+            document.createTextNode(" "),
+            el("span", { class: "device-pid", text: g.branch }),
+          ]),
+          el("td", null, [
+            el("span", { class: g.passwall ? "badge badge-pw" : "badge badge-clean", text: g.passwall ? "🛡️ PassWall 2" : "⚡ Bản Thuần" }),
+          ]),
+          el("td", { text: g.device_count + " máy (" + g.asset_count + " tệp)" }),
+          el("td", null, [
+            el("a", { href: safeUrl(g.release_url), target: "_blank", rel: "noopener noreferrer", text: g.build_date + " ↗" }),
+          ]),
+          el("td", null, [
+            g.rollback_url
+              ? el("a", { href: safeUrl(g.rollback_url), target: "_blank", rel: "noopener noreferrer", text: "⏪ " + g.rollback_date })
+              : el("span", { text: "—" }),
+          ]),
+        ])
+      );
+
+      root.appendChild(
+        el("section", { class: "dir-section" }, [
+          el("h2", { text: famLabel }),
+          el("p", { class: "table-scroll-hint", text: "← Vuốt ngang để xem đủ cột Bản Mới Nhất & Rollback →" }),
+          el("div", { class: "table-wrap" }, [
+            el("table", null, [
+              el("thead", null, [
+                el("tr", null, [
+                  el("th", { text: "Nhóm & Nhánh" }),
+                  el("th", { text: "Biến Thể" }),
+                  el("th", { text: "Quy Mô" }),
+                  el("th", { text: "Bản Mới Nhất" }),
+                  el("th", { text: "Bản Dự Phòng" }),
+                ]),
+              ]),
+              el("tbody", null, rows),
+            ]),
+          ]),
+        ])
+      );
+    }
+  }
+
+  function renderActionsDirectory() {
+    const root = document.getElementById("actions-directory");
+    root.textContent = "";
+    for (const group of WORKFLOWS_CATALOG) {
+      const rows = group.items.map((wf) =>
+        el("tr", null, [
+          el("td", null, [
+            el("a", {
+              href: safeUrl(ALLOWED_URL_PREFIX + "actions/workflows/" + wf.file),
+              target: "_blank",
+              rel: "noopener noreferrer",
+              text: wf.name,
+            }),
+          ]),
+          el("td", null, [el("span", { class: "device-pid", text: wf.branch })]),
+          el("td", { text: wf.desc }),
+        ])
+      );
+      root.appendChild(
+        el("section", { class: "dir-section" }, [
+          el("h2", { text: group.tier }),
+          el("p", { class: "table-scroll-hint", text: "← Vuốt ngang để xem đủ tên nhánh & mô tả →" }),
+          el("div", { class: "table-wrap" }, [
+            el("table", null, [
+              el("thead", null, [
+                el("tr", null, [
+                  el("th", { text: "Workflow (Actions Sidebar)" }),
+                  el("th", { text: "Nhánh" }),
+                  el("th", { text: "Chức Năng" }),
+                ]),
+              ]),
+              el("tbody", null, rows),
+            ]),
+          ]),
+        ])
+      );
+    }
+  }
+
+  function switchTab(tabId, shouldSyncUrl) {
+    state.tab = tabId;
+    document.querySelectorAll(".tab-btn").forEach((btn) => {
+      const active = btn.dataset.tab === tabId;
+      btn.classList.toggle("active", active);
+      btn.setAttribute("aria-selected", active ? "true" : "false");
+    });
+    document.getElementById("panel-devices").classList.toggle("hidden", tabId !== "devices");
+    document.getElementById("panel-releases").classList.toggle("hidden", tabId !== "releases");
+    document.getElementById("panel-actions").classList.toggle("hidden", tabId !== "actions");
+    if (shouldSyncUrl !== false && state.data) syncUrlQuery();
+  }
+
+  function initControls() {
+    const searchInput = document.getElementById("search-input");
+    const clearBtn = document.getElementById("clear-btn");
+
+    let inputDebounce = null;
+
+    function setQuery(val) {
+      if (inputDebounce) { clearTimeout(inputDebounce); inputDebounce = null; }
+      state.query = val;
+      searchInput.value = val;
+      clearBtn.classList.toggle("hidden", !val);
+      if (state.tab !== "devices") switchTab("devices", false);
+      applyFilters();
+    }
+
+    searchInput.addEventListener("input", (e) => {
+      const val = e.target.value;
+      state.query = val;
+      clearBtn.classList.toggle("hidden", !val);
+      if (state.tab !== "devices") switchTab("devices", false);
+      if (inputDebounce) clearTimeout(inputDebounce);
+      inputDebounce = setTimeout(() => { inputDebounce = null; applyFilters(); }, 120);
+    });
+
+    clearBtn.addEventListener("click", () => {
+      setQuery("");
+      searchInput.focus();
+    });
+
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "/" && document.activeElement !== searchInput && !e.ctrlKey && !e.metaKey) {
+        e.preventDefault();
+        searchInput.focus();
+      } else if (e.key === "Escape" && document.activeElement === searchInput && searchInput.value) {
+        setQuery("");
+      }
+    });
+
+    const quickBox = document.getElementById("quick-chips");
+    quickBox.appendChild(el("span", { class: "quick-label", text: "Tìm nhanh:" }));
+    for (const term of QUICK_DEVICES) {
+      quickBox.appendChild(
+        el("button", {
+          type: "button",
+          class: "chip",
+          text: term,
+          onclick: () => setQuery(term),
+        })
+      );
+    }
+
+    const famBox = document.getElementById("family-filters");
+    for (const fam of FAMILIES) {
+      famBox.appendChild(
+        el("button", {
+          type: "button",
+          class: "chip" + (fam.id === "all" ? " active" : ""),
+          "data-family": fam.id,
+          text: fam.label,
+          onclick: () => {
+            state.family = fam.id;
+            famBox.querySelectorAll(".chip").forEach((c) => c.classList.toggle("active", c.dataset.family === fam.id));
+            if (state.tab !== "devices") switchTab("devices");
+            applyFilters();
+          },
+        })
+      );
+    }
+
+    document.getElementById("pw-filter").addEventListener("change", (e) => {
+      state.passwall = e.target.value;
+      if (state.tab !== "devices") switchTab("devices", false);
+      applyFilters();
+    });
+
+    document.getElementById("vendor-filter").addEventListener("change", (e) => {
+      state.vendor = e.target.value;
+      if (state.tab !== "devices") switchTab("devices", false);
+      applyFilters();
+    });
+
+    document.getElementById("btn-load-more").addEventListener("click", () => {
+      state.limit += PAGE_SIZE;
+      renderDevices();
+    });
+
+    document.getElementById("btn-expand-all").addEventListener("click", (e) => {
+      const collapse = e.currentTarget.dataset.mode === "collapse";
+      state.filtered.forEach((d) => {
+        if (collapse) state.expandedIds.delete(d.id);
+        else state.expandedIds.add(d.id);
+      });
+      renderDevices();
+    });
+
+    document.getElementById("btn-reset").addEventListener("click", () => {
+      if (inputDebounce) { clearTimeout(inputDebounce); inputDebounce = null; }
+      state.query = "";
+      state.family = "all";
+      state.passwall = "all";
+      state.vendor = "all";
+      state.expandedIds.clear();
+      searchInput.value = "";
+      clearBtn.classList.add("hidden");
+      document.getElementById("pw-filter").value = "all";
+      document.getElementById("vendor-filter").value = "all";
+      famBox.querySelectorAll(".chip").forEach((c) => c.classList.toggle("active", c.dataset.family === "all"));
+      applyFilters();
+    });
+
+    document.querySelectorAll(".tab-btn").forEach((btn) => {
+      btn.addEventListener("click", () => switchTab(btn.dataset.tab || "devices", true));
+    });
+
+    // Apply URL deep-link params (?q=, ?family=, ?pw=, ?vendor=, ?tab=)
+    try {
+      const params = new URLSearchParams(window.location.search);
+      const q = params.get("q");
+      const fam = params.get("family");
+      const pw = params.get("pw");
+      const ven = params.get("vendor");
+      const tab = params.get("tab");
+      if (q) {
+        state.query = q;
+        searchInput.value = q;
+        clearBtn.classList.remove("hidden");
+      }
+      if (fam && FAMILIES.some((f) => f.id === fam)) {
+        state.family = fam;
+        famBox.querySelectorAll(".chip").forEach((c) => c.classList.toggle("active", c.dataset.family === fam));
+      }
+      if (pw === "clean" || pw === "passwall") {
+        state.passwall = pw;
+        document.getElementById("pw-filter").value = pw;
+      }
+      if (ven) {
+        state.vendor = ven;
+      }
+      if (tab === "releases" || tab === "actions") {
+        switchTab(tab, false);
+      }
+    } catch (_) {}
+  }
+
+  async function boot() {
+    initTheme();
+    initControls();
+    renderActionsDirectory();
+
+    try {
+      const verQ = (document.querySelector('script[src*="app.js?v="]')?.src.split("?v=")[1]) || String(Math.floor(Date.now() / 60000));
+      const resp = await fetch("data/devices.json?v=" + encodeURIComponent(verQ), { cache: "no-cache" });
+      if (!resp.ok) throw new Error("HTTP " + resp.status);
+      const data = await resp.json();
+      state.data = data;
+      prepareIndex(data);
+
+      const st = data.stats || {};
+      const expGroups = Number(data.expected_groups) || 22;
+      const isRebuilding = Boolean(data.rebuilding) || (st.groups || 0) < expGroups;
+      if (st.devices > 0) {
+        document.title = `Duydoan Firmware Finder · ${st.devices} Thiết Bị OpenWrt / ImmortalWrt`;
+        document.getElementById("hero-meta").textContent =
+          (st.devices || 0) + " thiết bị · " + (st.groups || 0) + "/" + expGroups + " nhóm ROM · " + (st.files || 0) + " tệp tải trực tiếp";
+      } else {
+        document.getElementById("hero-meta").textContent = "Đang biên dịch đợt ROM mới trên GitHub Actions...";
+      }
+      document.getElementById("footer-updated").textContent =
+        "Dữ liệu tự động đồng bộ từ GitHub Releases lúc: " + formatVietnamTime(data.generated_at);
+
+      const rbBanner = document.getElementById("rebuild-banner");
+      if (isRebuilding) {
+        rbBanner.textContent = "";
+        const msg = (st.groups || 0) === 0
+          ? "🚀 Hệ thống đang biên dịch mới sạch toàn bộ " + expGroups + " nhóm ROM trên GitHub Actions. Trang này sẽ tự động cập nhật ngay khi từng nhánh hoàn tất!"
+          : "⚡ Đang cập nhật đợt build mới: đã sẵn sàng " + st.groups + "/" + expGroups + " nhóm ROM — các nhóm còn lại sẽ tự động hiển thị ngay khi build xong.";
+        rbBanner.appendChild(el("span", { text: msg }));
+        rbBanner.appendChild(
+          el("a", {
+            href: safeUrl(ALLOWED_URL_PREFIX + "actions"),
+            target: "_blank",
+            rel: "noopener noreferrer",
+            text: "Xem tiến độ Actions ↗",
+          })
+        );
+        rbBanner.classList.remove("hidden");
+      } else {
+        rbBanner.classList.add("hidden");
+      }
+
+      // Populate vendor dropdown with case-insensitive deduplication sorted by device count
+      const vMap = new Map();
+      for (const d of data.devices || []) {
+        const rawV = String(d.vendor || "Khác").trim() || "Khác";
+        const key = rawV.toLowerCase();
+        if (!vMap.has(key)) {
+          vMap.set(key, { label: rawV, count: 0 });
+        } else {
+          const cur = vMap.get(key).label;
+          if ((rawV === rawV.toUpperCase() && cur !== cur.toUpperCase()) || (cur === cur.toLowerCase() && rawV !== rawV.toLowerCase())) {
+            vMap.get(key).label = rawV;
+          }
+        }
+        vMap.get(key).count += 1;
+      }
+      const vendorSel = document.getElementById("vendor-filter");
+      Array.from(vMap.values())
+        .sort((a, b) => b.count - a.count || a.label.localeCompare(b.label))
+        .forEach(({ label, count }) => {
+          vendorSel.appendChild(el("option", { value: label, text: label + " (" + count + ")" }));
+        });
+      if (state.vendor !== "all") {
+        const matchV = vMap.get(state.vendor.toLowerCase());
+        if (matchV) {
+          state.vendor = matchV.label;
+          vendorSel.value = matchV.label;
+        } else {
+          state.vendor = "all";
+        }
+      }
+
+      renderReleasesDirectory();
+      applyFilters();
+    } catch (err) {
+      document.getElementById("hero-meta").textContent = "Lỗi tải danh mục firmware";
+      document.getElementById("result-summary").textContent = "Không tải được data/devices.json (" + String(err.message || err) + ").";
+    }
+  }
+
+  document.addEventListener("DOMContentLoaded", boot);
+})();
