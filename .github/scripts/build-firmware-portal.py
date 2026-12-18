@@ -277,6 +277,38 @@ GROUP_SPECS: dict[str, dict] = {
 
 # Friendly search aliases for popular devices (matched case-insensitively)
 DEVICE_ALIASES: dict[str, list[str]] = {
+    "wirelesstag_zx7981pd": ["ZX7981PD", "7981PD", "CPE 5G ZX7981PD", "WT-ZX7981PD"],
+    "wirelesstag_zx7981pd-ubootmod": ["ZX7981PD U-BootMod", "7981PD OpenWrt Layout"],
+    "wirelesstag_zx7981pd-stock": ["ZX7981PD Stock", "7981PD Stock U-Boot"],
+    "openfi_6c": ["OpenFi 6C", "OpenFi6C", "CPE 5G OpenFi"],
+    "xunlong_orangepi-5": ["OPi5", "OPi 5", "Orange Pi 5"],
+    "xunlong_orangepi-5-plus": ["OPi5+", "OPi 5+", "OPi 5 Plus", "Orange Pi 5+"],
+    "xunlong_orangepi-r1-plus": ["OPi R1+", "OPi R1 Plus"],
+    "xunlong_orangepi-r1-plus-lts": ["OPi R1+ LTS", "OPi R1 Plus LTS"],
+    "friendlyarm_nanopi-r2s": ["R2S", "NanoPi R2S"],
+    "friendlyarm_nanopi-r3s": ["R3S", "NanoPi R3S"],
+    "friendlyarm_nanopi-r4s": ["R4S", "NanoPi R4S"],
+    "friendlyarm_nanopi-r4se": ["R4SE", "NanoPi R4SE"],
+    "friendlyarm_nanopi-r5c": ["R5C", "NanoPi R5C"],
+    "friendlyarm_nanopi-r5s": ["R5S", "NanoPi R5S"],
+    "friendlyarm_nanopi-r6c": ["R6C", "NanoPi R6C"],
+    "friendlyarm_nanopi-r6s": ["R6S", "NanoPi R6S"],
+    "friendlyarm_nanopi-r76s": ["R76S", "NanoPi R76S"],
+    "bananapi_bpi-r3": ["BPi-R3", "BPi R3", "Banana Pi R3"],
+    "bananapi_bpi-r3-mini": ["BPi-R3 Mini", "BPi R3 Mini", "Banana Pi R3 Mini"],
+    "bananapi_bpi-r4": ["BPi-R4", "BPi R4", "Banana Pi R4", "WiFi 7 BPi-R4"],
+    "bananapi_bpi-r4-poe": ["BPi-R4 2.5GE", "BPi-R4 PoE", "Banana Pi R4"],
+    "bananapi_bpi-r4-lite": ["BPi-R4 Lite", "Banana Pi R4 Lite"],
+    "cudy_tr3000-v1": ["TR3000", "Cudy AX3000 Mini"],
+    "cudy_tr3000-v1-ubootmod": ["TR3000 U-BootMod", "TR3000 OpenWrt Layout"],
+    "cudy_wr3000h-v1": ["WR3000H", "WR3000", "Cudy WR3000"],
+    "cudy_wr3000p-v1": ["WR3000P", "WR3000"],
+    "cudy_wr3000s-v1": ["WR3000S", "WR3000"],
+    "askey_sbe1v1k": ["SBE1V1K", "Askey WiFi 7", "10G WiFi 7"],
+    "linksys_ln6001": ["LN6001", "Velop Micro 7", "Linksys WiFi 7"],
+    "8devices_kiwi-dvk": ["Kiwi", "Kiwi DVK", "IPQ9574"],
+    "qihoo_360t7": ["360 T7", "360T7", "Qihoo T7"],
+    "qihoo_360t7-ubi": ["360 T7 UBI", "360T7 UBI"],
     "sdmc_mt3053": ["Viettel NR3053 Stock", "NR3053 U-Boot gốc", "Home Wifi Viettel", "MT3053"],
     "viettel_nr3053": ["Viettel NR3053 U-BootMod", "SDMC MT3053", "Home Wifi Viettel"],
     "viettel_32x6": ["Viettel 32X6", "H32X6", "Home Wifi 32X6"],
@@ -406,9 +438,9 @@ def classify_file(name: str, img_type: str = "") -> str:
         return "preloader"
     if "uboot" in low or "u-boot" in low:
         return "uboot"
-    if "rootfs" in low:
+    if "rootfs" in low or "rootfs0" in low:
         return "rootfs"
-    if "kernel" in low:
+    if "kernel" in low or "kernel1" in low:
         return "kernel"
     return "other"
 
@@ -512,6 +544,8 @@ def build_warnings(pid: str, families: set[str]) -> list[str]:
         w.append(
             "Viettel NR3053 (sdmc_mt3053 / viettel_nr3053) và Viettel 32X6 (viettel_32x6) KHÁC phần cứng & bảng phân vùng — TUYỆT ĐỐI KHÔNG flash chéo ảnh/FIP giữa 2 máy."
         )
+    if pid in ("xiaomi_mi-router-3g", "xiaomi_mi-router-3g-v2"):
+        w.append("Xiaomi Mi Router 3G v1 (NAND 128MB, có cổng USB 3.0) KHÁC hoàn toàn Mi Router 3G v2 (SPI NOR 16MB, không USB) — kiểm tra kỹ đáy máy trước khi nạp!")
     if pid == "xiaomi_be7000":
         w.append("Xiaomi BE7000 chỉ có bản Thuần (No-PassWall) do giới hạn phân vùng SMEM 40 MiB.")
     if pid == "p2w_r619ac-128m":
@@ -719,7 +753,7 @@ def build_portal_dataset(repo: str, grouped: dict[str, list[dict]]) -> tuple[dic
                     "titles": list(dict.fromkeys(title_strs)),
                     "vendor": vendor,
                     "supported": list(dict.fromkeys(supported)),
-                    "aliases": list(DEVICE_ALIASES.get(pid, [])),
+                    "aliases": _extra_aliases_for_pid(pid, " / ".join(title_strs)),
                     "families": set(),
                     "builds": [],
                 }

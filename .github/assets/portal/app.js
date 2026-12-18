@@ -116,7 +116,7 @@
     return normText(s).replace(/[^a-z0-9]+/g, "");
   }
 
-  const PRIMARY_FILE_TYPES = new Set(["sysupgrade", "factory", "combined-efi", "combined"]);
+  const PRIMARY_FILE_TYPES = new Set(["sysupgrade", "factory", "combined-efi", "combined", "kernel", "rootfs"]);
 
   function formatVietnamTime(isoStr) {
     if (!isoStr) return "N/A";
@@ -283,12 +283,16 @@
 
     const scored = [];
     for (const dev of state.data.devices) {
-      if (state.family !== "all" && !(dev.families || []).includes(state.family)) continue;
       if (state.vendor !== "all" && String(dev.vendor || "").toLowerCase() !== state.vendor.toLowerCase()) continue;
-      if (state.passwall !== "all") {
-        const wantPw = state.passwall === "passwall";
-        const hasMatch = dev.builds.some((b) => groups[b.g] && Boolean(groups[b.g].passwall) === wantPw);
-        if (!hasMatch) continue;
+      if (state.family !== "all" || state.passwall !== "all") {
+        const hasCombo = dev.builds.some((b) => {
+          const g = groups[b.g];
+          if (!g) return false;
+          if (state.family !== "all" && g.family !== state.family) return false;
+          if (state.passwall !== "all" && Boolean(g.passwall) !== (state.passwall === "passwall")) return false;
+          return true;
+        });
+        if (!hasCombo) continue;
       }
       const sc = scoreDevice(dev, tokens, qCompact);
       if (sc > 0) scored.push({ dev, sc });
@@ -830,7 +834,8 @@
     renderActionsDirectory();
 
     try {
-      const resp = await fetch("data/devices.json", { cache: "no-cache" });
+      const verQ = (document.querySelector('script[src*="app.js?v="]')?.src.split("?v=")[1]) || String(Math.floor(Date.now() / 60000));
+      const resp = await fetch("data/devices.json?v=" + encodeURIComponent(verQ), { cache: "no-cache" });
       if (!resp.ok) throw new Error("HTTP " + resp.status);
       const data = await resp.json();
       state.data = data;
