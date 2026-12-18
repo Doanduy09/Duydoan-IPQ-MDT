@@ -11,17 +11,6 @@ on:
         required: false
         default: true
         type: boolean
-  workflow_run:
-    workflows:
-      - "[1-Build] 01 - Filogic 25.12 (MT7981 + MT7986 | K6.12 HNAT/WED)"
-      - "[1-Build] 02 - Qualcomm NSS 25.12 (IPQ60xx + IPQ807x | K6.12 Full-NSS)"
-      - "[1-Build] 03 - Qualcomm Wi-Fi 7 (IPQ95xx + IPQ53xx | K6.18 PPE)"
-      - "[1-Build] 04 - Master No-PassWall (Filogic + MT7621 + IPQ40xx + x86 | K6.18)"
-      - "[1-Build] 05 - Master PassWall2 (Filogic + MT7621 + IPQ40xx + x86 | K6.18)"
-      - "[1-Build] 06 - Rockchip ARMv8 (70 Boards | K6.18)"
-      - "[3-Utility] 01 - Publish Pending Fallback Releases"
-    types:
-      - completed
   schedule:
     # 12:30 PM ICT hằng ngày (05:30 UTC) — dự phòng sau Auto-Clean (12:05 ICT)
     - cron: '30 5 * * *'
@@ -38,7 +27,7 @@ permissions:
 
 jobs:
   sync_directory:
-    if: github.ref == 'refs/heads/master' && (github.event_name != 'workflow_dispatch' || (inputs.sync_releases != false && inputs.sync_releases != 'false')) && (github.event_name != 'workflow_run' || github.event.workflow_run.conclusion != 'cancelled') && github.event_name != 'push'
+    if: github.ref == 'refs/heads/master' && (github.event_name != 'workflow_dispatch' || (inputs.sync_releases != false && inputs.sync_releases != 'false')) && github.event_name != 'push'
     name: Sync Release Titles & ota-manifest Directory
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -68,7 +57,7 @@ jobs:
             --sync-releases
 
   build_portal:
-    if: github.ref == 'refs/heads/master' && (github.event_name != 'workflow_run' || github.event.workflow_run.conclusion != 'cancelled') && (needs.sync_directory.result == 'success' || needs.sync_directory.result == 'skipped')
+    if: always() && github.ref == 'refs/heads/master' && (needs.sync_directory.result == 'success' || needs.sync_directory.result == 'skipped')
     needs: [sync_directory]
     name: Build Unified Firmware Portal Artifact
     runs-on: ubuntu-latest
