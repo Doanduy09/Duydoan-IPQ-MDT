@@ -43,11 +43,21 @@ done
 
 # Tự động dò tìm cổng AT nếu không chỉ định
 if [ -z "$PORT" ] || [ ! -c "$PORT" ]; then
-    if [ -f /tmp/duydoan5g_modem_meta ]; then
-        META_AT_PORT=""
-        . /tmp/duydoan5g_modem_meta 2>/dev/null
-        [ -n "$META_AT_PORT" ] && [ -c "$META_AT_PORT" ] && PORT="$META_AT_PORT"
+    if [ -x /usr/bin/doanduy-modem-port ]; then
+        cand=$(/usr/bin/doanduy-modem-port at --allow-standby 2>/dev/null || true)
+        [ -n "$cand" ] && [ -c "$cand" ] && PORT="$cand"
     fi
+fi
+
+if [ -z "$PORT" ] || [ ! -c "$PORT" ]; then
+    for meta_f in /tmp/duydoan5g_modem_meta /tmp/duydoan5g_modem_meta_*; do
+        [ -f "$meta_f" ] && [ ! -L "$meta_f" ] || continue
+        META_AT_PORT=$(sed -n "s/^META_AT_PORT=['\"]\{0,1\}\(\/dev\/[A-Za-z0-9_.-]*\)['\"]\{0,1\}$/\1/p" "$meta_f" 2>/dev/null | head -n 1)
+        if [ -n "$META_AT_PORT" ] && [ -c "$META_AT_PORT" ]; then
+            PORT="$META_AT_PORT"
+            break
+        fi
+    done
 fi
 
 if [ -z "$PORT" ] || [ ! -c "$PORT" ]; then
@@ -61,12 +71,12 @@ fi
 
 if [ -z "$PORT" ] || [ ! -c "$PORT" ]; then
     # Tự động ưu tiên cổng theo dòng modem phát hiện
-    if lsusb 2>/dev/null | grep -iqE "0e8d:7127|2cb7:|mediatek|fm350"; then
-        search_list="/dev/ttyUSB3 /dev/ttyUSB2 /dev/ttyUSB1 /dev/wwan0at0 /dev/ttyUSB0"
+    if lsusb 2>/dev/null | grep -iqE "0e8d:7127|2cb7:|8087:|mediatek|fm350"; then
+        search_list="/dev/ttyUSB3 /dev/ttyUSB2 /dev/ttyUSB1 /dev/ttyACM2 /dev/ttyACM0 /dev/wwan0at0 /dev/ttyUSB0"
     elif lsusb 2>/dev/null | grep -iqE "1199:|sierra"; then
         search_list="/dev/ttyUSB0 /dev/ttyUSB2 /dev/wwan0at0 /dev/ttyUSB1"
     else
-        search_list="/dev/wwan0at0 /dev/wwan1at0 /dev/mhi_DUN /dev/ttyFMI0 /dev/ttyUSB2 /dev/ttyUSB3 /dev/ttyUSB1 /dev/ttyUSB0 /dev/ttyACM0"
+        search_list="/dev/wwan0at0 /dev/wwan1at0 /dev/mhi_DUN /dev/ttyFMI0 /dev/ttyUSB2 /dev/ttyUSB3 /dev/ttyUSB1 /dev/ttyUSB0 /dev/ttyACM2 /dev/ttyACM0"
     fi
 
     for candidate in $search_list; do

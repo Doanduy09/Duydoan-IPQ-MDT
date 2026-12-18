@@ -56,11 +56,12 @@ collect_modem_5g() {
 	local data_str carrier="" rsrp="" rat="" band="" model=""
 	data_str=$(calc_wan_data_total)
 
-	# Read non-intrusively from existing DoanDuy 5G caches (ZERO AT port contention)
-	if [ -f /tmp/duydoan5g_modem_meta ]; then
-		. /tmp/duydoan5g_modem_meta 2>/dev/null || true
-		model="${META_MODEL:-}"
-	fi
+	# Read non-intrusively from existing DoanDuy 5G caches (ZERO AT port contention, NEVER source /tmp as root)
+	for meta_f in /tmp/duydoan5g_modem_meta /tmp/duydoan5g_modem_meta_*; do
+		[ -f "$meta_f" ] && [ ! -L "$meta_f" ] || continue
+		model=$(sed -n "s/^META_MODEL=['\"]\{0,1\}\([A-Za-z0-9_. +\/-]*\)['\"]\{0,1\}$/\1/p" "$meta_f" 2>/dev/null | head -n 1)
+		[ -n "$model" ] && break
+	done
 	if [ -z "$model" ] && [ -f /tmp/duydoan5g_rf_status.cache ]; then
 		model=$(awk -F"'" '/^RF_MODEL=/{print $2; exit}' /tmp/duydoan5g_rf_status.cache 2>/dev/null || true)
 	fi
