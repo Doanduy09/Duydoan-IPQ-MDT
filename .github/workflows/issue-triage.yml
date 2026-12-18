@@ -32,6 +32,12 @@ jobs:
               hints.append("🔧 **Gợi ý MediaTek Filogic:** Kiểm tra `/proc/warp_ctrl/warp0` (trên `filogic-wed-25.12`) và đính kèm tệp chẩn đoán `diagBundle` (đã ẩn dữ liệu nhạy cảm) từ LuCI → **Gộp Băng Thông**.")
           elif re.search(r"ipq60|ipq807|ax6600|ax3600|ax9000|be10000|be7000|flint 3|ipq95|ipq53", text):
               hints.append("🔧 **Gợi ý Qualcomm IPQ/Wi-Fi 7:** Đính kèm tên tệp ROM đã nạp, kết quả `uname -r`, và JSON `diagBundle` từ LuCI để đội xử lý nhanh.")
+          if re.search(r"mt7621|r619|gdock|ipq40|3g|3 pro|3pro|vap-120", text):
+              hints.append("🔧 **Gợi ý MT7621 / IPQ40xx (128–256MB RAM):** Khuyên dùng bản **Thuần (No-PassWall)** để tối ưu dung lượng RAM/Overlay. Lưu ý Xiaomi Mi 3G v1 (NAND 128MB) khác hoàn toàn Mi 3G v2 (NOR 16MB).")
+          if re.search(r"rockchip|nanopi|orangepi|opi5|r4s|r5s|r6s|x86", text):
+              hints.append("🔧 **Gợi ý Rockchip / x86-64:** Giải nén `.img.gz` khi ghi thẻ TF/eMMC lần đầu, hoặc nạp trực tiếp `.img.gz` trong LuCI khi nâng cấp.")
+          if re.search(r"l860|l850|xmm|8087|fm350|em9190|rm520|rm502", text):
+              hints.append("📡 **Gợi ý Modem 4G/5G (XMM / MBIM / QMI):** Nâng cấp `luci-app-doanduy-modem >= v2.9.0-r201` (hỗ trợ gốc Intel XMM `ttyACM2`+`cdc_ncm` cho Fibocom L860-GL/L850-GL, MBIM cho Sierra EM9190/Quectel RM502Q/RM520N và NCM/RNDIS cho FM350-GL).")
           if hints:
               body = "Chào bạn, cảm ơn đã báo lỗi cho **Duydoan-IPQ-MDT**!\n\n" + "\n\n".join(hints)
               subprocess.run(["gh", "issue", "comment", num, "--repo", repo, "--body", body], check=False)
