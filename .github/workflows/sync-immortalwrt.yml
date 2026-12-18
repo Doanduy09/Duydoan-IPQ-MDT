@@ -314,6 +314,7 @@ jobs:
             cd "$TRIAL_DIR"
             chmod +x scripts/ci-prepare.sh .github/scripts/*.sh
             bash -n scripts/ci-prepare.sh
+            bash -n .github/scripts/inject-common-kmods.sh
             ./scripts/ci-prepare.sh
             for link in package/feeds/video/qt5base package/feeds/luci/luci-app-fwknopd; do
               [ -L "$link" ] && unlink "$link"
@@ -322,10 +323,21 @@ jobs:
             [ -f package/luci-app-doanduy-modem/Makefile ]
             for cfg in *.config; do
               [ -f "$cfg" ] || continue
+              case "$cfg" in
+                mediatek_filogic_*wed.config) cfg_stack="wed" ;;
+                mediatek_filogic_*.config) cfg_stack="filogic" ;;
+                qualcomm_*_nss.config) cfg_stack="nss" ;;
+                qualcommbe_*.config) cfg_stack="ppe" ;;
+                rockchip_*.config) cfg_stack="rockchip" ;;
+                x86_*.config) cfg_stack="x86" ;;
+                *) cfg_stack="lean" ;;
+              esac
               rm -f .config .config.old
               cp "$cfg" .config
               echo "CONFIG_PACKAGE_luci-app-doanduy-modem=y" >> .config
+              bash .github/scripts/inject-common-kmods.sh .config --skip-flash-guard
               make defconfig >/tmp/defconfig_trial.log 2>&1
+              bash .github/scripts/inject-common-kmods.sh .config --check --stack "$cfg_stack"
               grep -q '^CONFIG_TARGET_.*=y$' .config
               grep -q '^CONFIG_PACKAGE_luci-app-doanduy-modem=y$' .config
             done
@@ -547,6 +559,9 @@ jobs:
             echo "CONFIG_TARGET_DEVICE_mediatek_filogic_DEVICE_${PROF}=y" >> .config
           fi
           make defconfig
+          trial_stack="filogic"
+          [ "${{ matrix.branch }}" = "rockchip" ] && trial_stack="rockchip"
+          bash .github/scripts/inject-common-kmods.sh .config --check --stack "$trial_stack"
           grep -qE "^CONFIG_TARGET_DEVICE_.*_DEVICE_${PROF}=y$" .config
           grep -q '^CONFIG_PACKAGE_luci-app-doanduy-modem=y$' .config
           if grep -q '^CONFIG_USE_LLVM_BUILD=y$' .config; then
