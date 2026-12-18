@@ -25,7 +25,9 @@
     "AX6600",
     "AX3600",
     "NanoPi R4S",
-    "R619AC",
+    "G-Dock",
+    "Xiaomi 3G",
+    "Mi 3 Pro",
     "x86-64",
   ];
 
