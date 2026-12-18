@@ -11,6 +11,7 @@ from __future__ import annotations
 import argparse
 from concurrent.futures import ThreadPoolExecutor, as_completed
 import datetime
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -1165,6 +1166,19 @@ def main() -> int:
                 shutil.copy2(item, dst)
 
     (out_dir / ".nojekyll").write_text("", encoding="utf-8")
+    # Stamp content-hash cache-busters (?v=<sha10>) onto styles.css & app.js so returning visitors never hit 10m CDN cache skew
+    idx_html = out_dir / "index.html"
+    if idx_html.is_file():
+        html_txt = idx_html.read_text(encoding="utf-8")
+        css_f = out_dir / "styles.css"
+        js_f = out_dir / "app.js"
+        if css_f.is_file():
+            ch = hashlib.sha256(css_f.read_bytes()).hexdigest()[:10]
+            html_txt = html_txt.replace('href="styles.css"', f'href="styles.css?v={ch}"')
+        if js_f.is_file():
+            jh = hashlib.sha256(js_f.read_bytes()).hexdigest()[:10]
+            html_txt = html_txt.replace('src="app.js"', f'src="app.js?v={jh}"')
+        idx_html.write_text(html_txt, encoding="utf-8")
     data_dir = out_dir / "data"
     data_dir.mkdir(parents=True, exist_ok=True)
     data_path = data_dir / "devices.json"
