@@ -332,6 +332,31 @@ def verify_rom_release_gate(
             elif smem40_id in profiles:
                 raise RuntimeError(f"[ROM GATE] qualcommbe/ipq53xx PassWall2 MUST exclude {smem40_id} (40 MiB SMEM overflow guard)")
 
+    # [VERIFIED-GOLDEN: wg3526-16m-32m-rom-gate | 2026-12-19 | DO NOT MODIFY UNLESS TARGETED]
+    if target_name == "ramips/mt7621":
+        for wg_id, max_bytes in (("zbtlink_zbt-wg3526-16m", 15552 * 1024), ("zbtlink_zbt-wg3526-32m", 32448 * 1024)):
+            if not has_pw:
+                wg_prof = profiles.get(wg_id)
+                if not wg_prof:
+                    raise RuntimeError(f"[ROM GATE] ramips/mt7621 NoPassWall missing {wg_id} profile")
+                wg_sysupg = next(
+                    (
+                        files[img["name"]]
+                        for img in (wg_prof.get("images") or [])
+                        if img["name"] in files and img["name"].endswith(f"-{wg_id}-squashfs-sysupgrade.bin")
+                    ),
+                    None,
+                )
+                if not wg_sysupg or os.path.getsize(wg_sysupg) <= 0:
+                    raise RuntimeError(f"[ROM GATE] {wg_id} NoPassWall missing non-empty squashfs-sysupgrade.bin")
+                if os.path.getsize(wg_sysupg) > max_bytes:
+                    raise RuntimeError(
+                        f"[ROM GATE] {wg_id} sysupgrade.bin ({os.path.getsize(wg_sysupg)} B) exceeds safe overlay budget ({max_bytes} B)"
+                    )
+            elif wg_id in profiles:
+                raise RuntimeError(f"[ROM GATE] ramips/mt7621 PassWall2 MUST exclude {wg_id} (16MB/32MB SPI-NOR overflow guard)")
+    # [/VERIFIED-GOLDEN]
+
     expected_modem = os.environ.get("EXPECTED_MODEM_VERSION", "")
     target = target_name.replace("/", "-")
     manifests = {}
