@@ -352,12 +352,12 @@ DEVICE_ALIASES: dict[str, list[str]] = {
     "cudy_wr3000s-v1": ["WR3000S", "WR3000"],
     "askey_sbe1v1k": ["SBE1V1K", "Askey WiFi 7", "10G WiFi 7"],
     "linksys_ln6001": ["LN6001", "Velop Micro 7", "Linksys WiFi 7"],
-    "linksys_ln1301": ["LN1301", "MX4300", "Linksys MX4300", "Velop Pro 6E"],
+    "linksys_mx4300": ["LN1301", "MX4300", "Linksys LN1301", "Linksys MX4300", "Velop Pro 6E"],
     "linksys_e8450": ["E8450", "Belkin RT3200", "RT3200", "AX3200"],
     "linksys_e8450-ubi": ["E8450 UBI", "Belkin RT3200 UBI", "RT3200 UBI", "AX3200 UBI"],
     "linksys_mx2000": ["MX2000", "Atlas 6", "Velop AX3000"],
-    "linksys_mx4200-v1": ["MX4200", "Velop AX4200 v1"],
-    "linksys_mx4200-v2": ["MX4200 v2", "Velop AX4200 v2"],
+    "linksys_mx4200v1": ["MX4200", "MX4200 v1", "Velop AX4200 v1"],
+    "linksys_mx4200v2": ["MX4200", "MX4200 v2", "Velop AX4200 v2"],
     "linksys_mx5300": ["MX5300", "Velop AX5300"],
     "linksys_mx5500": ["MX5500", "Atlas Pro 6", "Velop AX5400"],
     "linksys_mx6200": ["MX6200", "Velop Pro 6E"],
@@ -447,6 +447,7 @@ SHORT_DL_LABELS = {
     "combined-efi": "UEFI",
     "combined": "BIOS",
     "factory": "Factory",
+    "sdcard": "SD Card",
     "recovery": "Recovery",
     "initramfs": "Initramfs",
     "kernel": "Kernel",
@@ -462,14 +463,15 @@ FILE_TYPE_PRIORITY = {
     "combined-efi": 1,
     "combined": 2,
     "factory": 3,
-    "recovery": 4,
-    "initramfs": 5,
-    "kernel": 6,
-    "uboot": 7,
-    "fip": 8,
-    "preloader": 9,
-    "rootfs": 10,
-    "other": 11,
+    "sdcard": 4,
+    "recovery": 5,
+    "initramfs": 6,
+    "kernel": 7,
+    "uboot": 8,
+    "fip": 9,
+    "preloader": 10,
+    "rootfs": 11,
+    "other": 12,
 }
 
 
@@ -508,6 +510,10 @@ def release_rank(rel: dict) -> tuple[int, int, str, str]:
 def classify_file(name: str, img_type: str = "") -> str:
     low = name.lower()
     t = (img_type or "").lower()
+    if "sdcard" in low:
+        return "sdcard"
+    if t == "firmware":
+        return "initramfs" if "initramfs" in low else "factory"
     if t in ("sysupgrade", "factory", "combined-efi", "combined", "recovery", "initramfs", "kernel", "rootfs"):
         if "initramfs" in low and t == "kernel":
             return "initramfs"
@@ -518,7 +524,7 @@ def classify_file(name: str, img_type: str = "") -> str:
         return "combined-efi"
     if "combined" in low:
         return "combined"
-    if "factory" in low:
+    if "factory" in low or "-firmware." in low:
         return "factory"
     if "recovery" in low:
         return "recovery"
@@ -676,46 +682,520 @@ def infer_vendor(pid: str, titles: list[dict], group_key: str) -> str:
     return head.upper() if len(head) <= 4 else head.capitalize()
 
 
-def build_warnings(pid: str, families: set[str], dev_id: str = "") -> list[str]:
+FLASH_PROFILES: dict[str, dict[str, str]] = {
+    "viettel_nr3053_stock": {
+        "badge": "U-Boot Gốc NR3053 · Initramfs UBI → LuCI",
+        "stock": "Dành cho Viettel NR3053 giữ U-Boot gốc: vào U-Boot Web Recovery (giữ Reset khi cắm nguồn 5–8 giây, đặt IP tĩnh máy tính 192.168.1.2 → mở http://192.168.1.1) hoặc SSH ubiformat nạp tệp tạm {stock_file} để khởi động OpenWrt trên RAM. Ngay khi vào được LuCI (192.168.1.1), BẮT BUỘC nạp tiếp tệp {upg_file} để lưu vĩnh viễn vào NAND!",
+        "upgrade": "Trong LuCI → Hệ thống → Sao lưu / Nạp Firmware, chọn tệp {upg_file}. Bắt buộc TẮT 'Giữ lại cấu hình (Keep settings)' khi chuyển giữa bản 25.12 (mt_wifi K6.12) và SNAPSHOT (mt76 K6.18).",
+    },
+    "viettel_nr3053_ubootmod": {
+        "badge": "U-BootMod FIT (.itb)",
+        "stock": "Chỉ dành cho máy Viettel NR3053 ĐÃ thay U-Boot mở (U-BootMod layout OpenWrt FIT): giữ Reset khi bật nguồn vào U-Boot Web Failsafe (http://192.168.1.1, IP tĩnh máy tính 192.168.1.2) và nạp trực tiếp tệp {upg_file}.",
+        "upgrade": "Trong LuCI → Hệ thống → Sao lưu / Nạp Firmware, chọn tệp {upg_file} (bỏ tích Keep settings khi đổi nhánh 25.12 ↔ K6.18).",
+    },
+    "viettel_32x6": {
+        "badge": "U-BootMod FIT (.itb) · Viettel H32X6",
+        "stock": "Yêu cầu máy Viettel H32X6 ĐÃ nạp Preloader + U-Boot mở (bl31-uboot.fip đúng của 32X6): giữ Reset khi bật nguồn vào U-Boot Web Failsafe (http://192.168.1.1) rồi nạp trực tiếp tệp {upg_file}. Tuyệt đối không dùng FIP hay ROM của NR3053!",
+        "upgrade": "Trong LuCI → Hệ thống → Sao lưu / Nạp Firmware, chọn tệp {upg_file} (tắt Keep settings khi đổi nhánh 25.12 ↔ K6.18).",
+    },
+    "cpe_ubootmod": {
+        "badge": "U-BootMod OpenWrt Layout (.itb)",
+        "stock": "Chỉ dành cho máy ĐÃ nạp Preloader + U-BootMod (bl31-uboot.fip) mở rộng phân vùng OpenWrt: giữ Reset khi cấp nguồn để mở U-Boot Web (http://192.168.1.1) rồi nạp tệp {upg_file}.",
+        "upgrade": "Trong LuCI → Hệ thống → Sao lưu / Nạp Firmware, chọn tệp {upg_file} (tắt Keep settings khi đổi giữa mt_wifi 25.12 và mt76 K6.18).",
+    },
+    "mtk_custom_uboot": {
+        "badge": "Custom MTK U-Boot (112MB UBI)",
+        "stock": "Chỉ dành cho máy ĐÃ nạp Hanwckf Custom MTK U-Boot mở rộng phân vùng UBI đơn (~112MB): giữ Reset khi bật nguồn mở MTK U-Boot Web (http://192.168.1.1) và chọn nạp tệp UBI gốc {stock_file} (TUYỆT ĐỐI KHÔNG nạp tệp sysupgrade.bin dạng tar vào MTK U-Boot Web!).",
+        "upgrade": "Khi máy đã chạy OpenWrt cùng layout MTK U-Boot, vào LuCI → Sao lưu / Nạp Firmware chọn tệp {upg_file} (tắt Keep settings khi đổi 25.12 ↔ K6.18).",
+    },
+    "mtk_custom_uboot_initramfs": {
+        "badge": "Custom MTK U-Boot · Initramfs → LuCI",
+        "stock": "Chỉ dành cho máy ĐÃ nạp Custom MTK U-Boot mở rộng UBI: từ U-Boot TFTP / Web khởi động tệp tạm {stock_file} lên RAM (http://192.168.1.1), sau đó BẮT BUỘC vào LuCI nạp tiếp tệp {upg_file} để lưu vĩnh viễn vào NAND.",
+        "upgrade": "Trong LuCI → Hệ thống → Sao lưu / Nạp Firmware, chọn tệp {upg_file} (tắt Keep settings khi đổi nhánh).",
+    },
+    "cpe_stock": {
+        "badge": "Stock U-Boot Layout",
+        "stock": "Dành cho máy giữ nguyên U-Boot & bảng phân vùng gốc nhà sản xuất: vào U-Boot Web Recovery (http://192.168.1.1) hoặc SSH/MTD trên ROM gốc nạp tệp {stock_file}.",
+        "upgrade": "Trong LuCI → Hệ thống → Sao lưu / Nạp Firmware, chọn đúng tệp {upg_file} của bản Stock (không nạp nhầm tệp .itb của bản U-BootMod).",
+    },
+    "zyxel_nr7101": {
+        "badge": "Zyxel Dual-Slot · PoE Outdoor 5G CPE",
+        "stock": "Cấp nguồn PoE, kết nối cổng LAN PoE injector (đặt IP tĩnh để vào U-Boot TFTP hoặc giao diện nạp OEM/SSH của Zyxel NR7101) để khởi động tệp tạm {stock_file} lên RAM, sau đó vào LuCI (http://192.168.1.1) nạp tiếp tệp {upg_file} để ghi vào Flash.",
+        "upgrade": "Trong LuCI → Hệ thống → Sao lưu / Nạp Firmware, chọn tệp {upg_file} (tắt Keep settings khi nâng cấp khác nhánh Kernel).",
+    },
+    "zbt_spinor_breed": {
+        "badge": "Breed / U-Boot Web · SPI-NOR",
+        "stock": "Rút nguồn, nhấn giữ Reset rồi cắm nguồn 5–8 giây (đặt IP tĩnh máy tính 192.168.1.2 → mở http://192.168.1.1 vào Breed / U-Boot Web) → mục Firmware Update chọn đúng tệp {upg_file} khớp dung lượng chip Flash trên bo mạch.",
+        "upgrade": "Trong LuCI → Hệ thống → Sao lưu / Nạp Firmware, chọn tệp {upg_file} (khuyên tắt Keep settings trên máy SPI-NOR 16MB/32MB để giữ trống phân vùng /overlay).",
+    },
+    "xiaomi_ipq_dual_mtd": {
+        "badge": "SSH xmir-patcher · Dual-UBI",
+        "stock": "Mở SSH ROM gốc bằng xmir-patcher, kiểm tra 'cat /proc/mtd' và 'nvram get flag_boot_rootfs' để xác định phân vùng KHÔNG hoạt động (0 → nạp vào rootfs_1, 1 → nạp vào rootfs; tuyệt đối không ghi đè phân vùng đang chạy!). Dùng ubiformat nạp {stock_file} vào phân vùng phụ, đổi flag_boot_rootfs + nvram commit && reboot; khi lên OpenWrt thì vào LuCI nạp {upg_file}.",
+        "upgrade": "Trong LuCI → Hệ thống → Sao lưu / Nạp Firmware, chọn tệp {upg_file} (bắt buộc tắt Keep settings khi chuyển sang hoặc rời bản Full-NSS 12.5).",
+    },
+    "xiaomi_wifi7_ubi": {
+        "badge": "SSH xmir-patcher · QualcommBE Wi-Fi 7",
+        "stock": "Mở SSH trên ROM gốc bằng xmir-patcher, kiểm tra 'cat /proc/mtd' & 'nvram get flag_boot_rootfs' để ubiformat tệp {stock_file} vào đúng phân vùng rootfs dự phòng (không ghi đè phân vùng đang chạy), đổi cờ nvram boot rồi reboot; sau khi vào OpenWrt hãy nạp tiếp {upg_file} qua LuCI.",
+        "upgrade": "Trong LuCI → Hệ thống → Sao lưu / Nạp Firmware, chọn tệp {upg_file} (tắt Keep settings khi đổi nhánh).",
+    },
+    "xiaomi_filogic_stock": {
+        "badge": "SSH xmir-patcher · Stock Layout",
+        "stock": "Dành cho máy giữ U-Boot gốc Xiaomi: mở SSH bằng xmir-patcher, nạp tệp {stock_file} vào phân vùng firmware dự phòng theo flag_boot_rootfs rồi 'nvram commit && reboot'; ngay sau khi vào OpenWrt thì nạp tiếp {upg_file} qua LuCI để lưu chuẩn.",
+        "upgrade": "Trong LuCI → Hệ thống → Sao lưu / Nạp Firmware, chọn tệp {upg_file} của bản Stock (không nạp tệp -ubootmod/-mtkuboot nếu chưa thay U-Boot).",
+    },
+    "xiaomi_filogic_ubootmod": {
+        "badge": "U-BootMod Layout (.itb)",
+        "stock": "Chỉ dành cho máy ĐÃ chạy initramfs-recovery.itb và ghi bl31-uboot.fip chuyển sang U-BootMod OpenWrt: giữ Reset bật nguồn vào U-Boot Web/TFTP (192.168.1.1) hoặc từ Recovery RAM nạp tệp {upg_file}.",
+        "upgrade": "Trong LuCI → Hệ thống → Sao lưu / Nạp Firmware, nạp trực tiếp tệp {upg_file} (tắt Keep settings khi chuyển 25.12 mt_wifi ↔ K6.18 mt76).",
+    },
+    "xiaomi_mt7622_ax6s": {
+        "badge": "Telnet / SSH xmir-patcher · MT7622 NAND",
+        "stock": "Mở Telnet/SSH trên ROM gốc Xiaomi (xmir-patcher, bật 'nvram set ssh_en=1; nvram set uart_en=1; nvram set boot_wait=on; nvram commit'), chép tệp {stock_file} vào /tmp và chạy 'mtd -r write /tmp/{stock_file} firmware'; sau khi lên OpenWrt có thể nâng cấp qua LuCI bằng {upg_file}.",
+        "upgrade": "Trong LuCI → Hệ thống → Sao lưu / Nạp Firmware, chọn tệp {upg_file} (tắt Keep settings khi nâng cấp khác nhánh).",
+    },
+    "xiaomi_mt7621_nand": {
+        "badge": "SSH / pb-boot · NAND kernel1+rootfs0",
+        "stock": "Mở SSH trên ROM gốc bằng xmir-patcher / OpenWrtInvasion, chép cặp tệp {stock_file} vào /tmp, chạy mtd write ghi lần lượt vào kernel1 & rootfs0, đặt 'nvram set flag_try_sys1_failed=1; nvram commit; reboot'.",
+        "upgrade": "Khi máy đã chạy OpenWrt, vào LuCI → Hệ thống → Sao lưu / Nạp Firmware và chọn tệp {upg_file}.",
+    },
+    "xiaomi_mt7621_single_nand": {
+        "badge": "SSH xmir-patcher · NAND Factory/Firmware",
+        "stock": "Mở SSH trên ROM gốc bằng xmir-patcher, kiểm tra 'cat /proc/mtd', dùng ubiformat / mtd write nạp tệp {stock_file} vào phân vùng firmware dự phòng và đặt cờ nvram khởi động sang OpenWrt rồi reboot; sau đó vào LuCI nạp {upg_file} để chuẩn hóa.",
+        "upgrade": "Khi máy đã chạy OpenWrt, vào LuCI → Hệ thống → Sao lưu / Nạp Firmware và chọn tệp {upg_file}.",
+    },
+    "xiaomi_mt7621_nor": {
+        "badge": "OpenWrtInvasion / Breed · SPI-NOR",
+        "stock": "Mở khóa SSH/Telnet qua OpenWrtInvasion hoặc vào Breed Web (giữ Reset bật nguồn → http://192.168.1.1), chọn Firmware Update và nạp tệp đơn {upg_file}.",
+        "upgrade": "Trong LuCI → Hệ thống → Sao lưu / Nạp Firmware, chọn tệp {upg_file} (tắt Keep settings để bảo toàn dung lượng Flash 16MB).",
+    },
+    "linksys_e8450_ubi": {
+        "badge": "UBI Installer v1.1.0+ (.itb)",
+        "stock": "Bắt buộc chạy linksys_e8450-ubi-initramfs-recovery-installer.itb (>= v1.1.0) trên ROM gốc để định dạng NAND sang UBI trước; sau khi máy khởi động vào Recovery UBI mới nạp tệp {upg_file} trong LuCI.",
+        "upgrade": "Trên máy đã chuyển UBI, vào LuCI → Hệ thống → Sao lưu / Nạp Firmware nạp trực tiếp tệp {upg_file}.",
+    },
+    "linksys_e8450_stock": {
+        "badge": "Stock Belkin/Linksys Layout",
+        "stock": "Dành cho máy giữ bảng phân vùng gốc Belkin/Linksys (chưa chạy UBI Installer): từ trang Firmware Update của hãng nạp {stock_file}, sau đó nâng cấp bằng {upg_file}.",
+        "upgrade": "Trong LuCI → Hệ thống → Sao lưu / Nạp Firmware, chọn tệp {upg_file} (tuyệt đối không nạp tệp e8450-ubi).",
+    },
+    "linksys_dual_ab": {
+        "badge": "Linksys OEM UI · Dual-Boot A/B",
+        "stock": "Trong trang quản trị Linksys gốc (Connectivity → Manual Firmware Update), chọn nạp tệp {stock_file}. Ngay khi máy lên OpenWrt (192.168.1.1), hãy vào LuCI nạp thêm 1 lần tệp {upg_file} để đồng bộ cả 2 phân vùng A/B (tránh tự quay về ROM gốc khi mất điện 3 lần).",
+        "upgrade": "Trong LuCI → Hệ thống → Sao lưu / Nạp Firmware, chọn tệp {upg_file} (tắt Keep settings khi đổi giữa Non-NSS, Full-NSS 12.5 và Wi-Fi 7).",
+    },
+    "linksys_initramfs_ab": {
+        "badge": "U-Boot TFTP Initramfs → Dual-Boot A/B",
+        "stock": "Dòng máy này chưa có tệp Factory ký số cho Web UI gốc: khởi động tệp tạm {stock_file} qua U-Boot TFTP/Serial vào OpenWrt RAM (http://192.168.1.1), sau đó BẮT BUỘC vào LuCI nạp tệp {upg_file} (nên nạp 2 lượt để đồng bộ cả 2 phân vùng A/B).",
+        "upgrade": "Trong LuCI → Hệ thống → Sao lưu / Nạp Firmware, chọn tệp {upg_file} (tắt Keep settings khi đổi nhánh).",
+    },
+    "asus_restoration": {
+        "badge": "ASUS Restoration / TFTP → LuCI",
+        "stock": "Đưa máy vào Rescue Mode (giữ Reset khi bật nguồn tới khi đèn nguồn nháy chậm), dùng công cụ ASUS Firmware Restoration hoặc TFTP (IP tĩnh 192.168.1.2 → 192.168.1.1) nạp tệp {stock_file}. Nếu là tệp initramfs (boot RAM), ngay sau khi vào LuCI hãy nạp tiếp {upg_file} để lưu vĩnh viễn vào Flash.",
+        "upgrade": "Trong LuCI → Hệ thống → Sao lưu / Nạp Firmware, chọn tệp {upg_file} (tắt Keep settings khi đổi 25.12 mt_wifi ↔ K6.18 mt76).",
+    },
+    "jdcloud_emmc_uboot": {
+        "badge": "U-Boot Web Failsafe · Qualcomm eMMC",
+        "stock": "Yêu cầu máy đã mở khóa U-Boot & nạp GPT chuẩn: giữ nút Joy/Reset khi cắm nguồn 5–8 giây đến khi đèn đổi màu, đặt IP tĩnh máy tính 192.168.1.2 → mở http://192.168.1.1 và nạp tệp {stock_file}.",
+        "upgrade": "Trong LuCI → Hệ thống → Sao lưu / Nạp Firmware, chọn tệp {upg_file} (bắt buộc tắt Keep settings khi chuyển giữa Full-NSS 12.5, K6.18 và Wi-Fi 7 PPE).",
+    },
+    "jdcloud_filogic_emmc": {
+        "badge": "MTK U-Boot Web / TFTP · Filogic eMMC",
+        "stock": "Yêu cầu máy JDCloud Filogic (RE-CP-03) đã mở U-Boot eMMC: khởi động tệp tạm {stock_file} qua U-Boot Web / TFTP vào OpenWrt RAM (http://192.168.1.1), sau đó BẮT BUỘC vào LuCI nạp tiếp tệp {upg_file} để ghi cố định vào eMMC.",
+        "upgrade": "Trong LuCI → Hệ thống → Sao lưu / Nạp Firmware, chọn tệp {upg_file} (tắt Keep settings khi đổi 25.12 mt_wifi ↔ K6.18 mt76).",
+    },
+    "glinet_factory_uboot": {
+        "badge": "GL.iNet U-Boot Web · Factory",
+        "stock": "Giữ nút Reset khi cắm nguồn tới khi đèn LED nháy 5 lần để mở U-Boot Web Failsafe (IP máy tính 192.168.1.2 → http://192.168.1.1), chọn nạp tệp {stock_file} rồi đợi máy tự khởi động lại.",
+        "upgrade": "Trong LuCI → Hệ thống → Sao lưu / Nạp Firmware, chọn tệp {upg_file} (tắt Keep settings khi đổi từ ROM gốc GL.iNet sang Doanduy ROM).",
+    },
+    "glinet_initramfs_uboot": {
+        "badge": "GL.iNet U-Boot Initramfs → LuCI",
+        "stock": "Vào U-Boot Web Failsafe / TFTP (giữ Reset khi cắm nguồn → http://192.168.1.1) nạp tệp tạm {stock_file} để boot OpenWrt trên RAM; ngay khi vào được LuCI, BẮT BUỘC nạp tiếp tệp {upg_file} để lưu vĩnh viễn vào Flash.",
+        "upgrade": "Trong LuCI → Hệ thống → Sao lưu / Nạp Firmware, chọn tệp {upg_file} (tắt Keep settings khi đổi từ ROM gốc GL.iNet).",
+    },
+    "glinet_direct_sysupgrade": {
+        "badge": "GL.iNet UI / U-Boot Web · Sysupgrade",
+        "stock": "Từ trang Local Upgrade của GL.iNet hoặc U-Boot Web Failsafe (giữ Reset khi cắm nguồn 5 nháy đèn → http://192.168.1.1), chọn nạp trực tiếp tệp {upg_file} (đã đính kèm GL metadata) và BẮT BUỘC tắt 'Keep settings'.",
+        "upgrade": "Trong LuCI → Hệ thống → Sao lưu / Nạp Firmware, chọn tệp {upg_file}.",
+    },
+    "p2w_r619ac": {
+        "badge": "U-Boot Web · NAND R619AC (G-Dock)",
+        "stock": "Giữ Reset khi cấp nguồn để vào U-Boot Web (IP máy tính 192.168.1.2 → http://192.168.1.1), chọn nạp tệp {stock_file} đúng với bảng phân vùng MIBIB trên máy (64M hoặc 128M).",
+        "upgrade": "Trong LuCI → Hệ thống → Sao lưu / Nạp Firmware, chọn tệp {upg_file}.",
+    },
+    "bananapi_sdcard": {
+        "badge": "DIP Boot Switch · SD Card → NAND/eMMC",
+        "stock": "Dùng BalenaEtcher / Rufus ghi tệp ảnh thẻ nhớ {stock_file} ra thẻ MicroSD, gạt công tắc DIP Boot Switch trên mạch sang chế độ SD Boot để khởi động; từ bootmenu U-Boot có thể chọn cài sang SPI-NAND / eMMC.",
+        "upgrade": "Trong LuCI → Hệ thống → Sao lưu / Nạp Firmware, chọn tệp {upg_file} khớp với môi trường lưu trữ đang boot.",
+    },
+    "bananapi_initramfs": {
+        "badge": "DIP Boot Switch · U-Boot Initramfs → LuCI",
+        "stock": "Kiểm tra công tắc DIP Boot Switch trên mạch, nạp tệp tạm {stock_file} qua U-Boot TFTP/Menu để khởi động vào OpenWrt RAM (http://192.168.1.1), sau đó BẮT BUỘC vào LuCI nạp tiếp tệp {upg_file} để lưu vĩnh viễn.",
+        "upgrade": "Trong LuCI → Hệ thống → Sao lưu / Nạp Firmware, chọn tệp {upg_file}.",
+    },
+    "ubnt_edgerouter": {
+        "badge": "EdgeOS CLI / TFTP Initramfs → LuCI",
+        "stock": "Từ SSH EdgeOS gốc ('add system image') hoặc U-Boot TFTP nạp tệp khởi động tạm {stock_file} để vào OpenWrt trên RAM (http://192.168.1.1), sau đó BẮT BUỘC vào LuCI nạp tiếp tệp {upg_file} để lưu cố định vào Flash.",
+        "upgrade": "Trong LuCI → Hệ thống → Sao lưu / Nạp Firmware, chọn tệp {upg_file}.",
+    },
+    "ubnt_unifi_tftp": {
+        "badge": "UniFi TFTP Recovery (192.168.1.20)",
+        "stock": "Đưa thiết bị UniFi về TFTP Recovery (giữ Reset khi cấp nguồn PoE tới khi đèn nháy luân phiên, đặt IP tĩnh máy tính 192.168.1.25 → TFTP put {stock_file} tới 192.168.1.20), chờ máy tự ghi Flash và khởi động lại.",
+        "upgrade": "Trong LuCI → Hệ thống → Sao lưu / Nạp Firmware, chọn tệp {upg_file}.",
+    },
+    "ubnt_unifi_ssh": {
+        "badge": "UniFi Stock SSH / Serial U-Boot → LuCI",
+        "stock": "Dòng UniFi MediaTek không nhận ảnh không ký số qua TFTP Recovery gốc: đăng nhập SSH trên UniFi OS gốc (hoặc qua U-Boot Serial TFTP) để ghi/khởi động tệp tạm {stock_file} vào RAM OpenWrt (http://192.168.1.1), sau đó BẮT BUỘC vào LuCI nạp tiếp {upg_file} để lưu vĩnh viễn.",
+        "upgrade": "Trong LuCI → Hệ thống → Sao lưu / Nạp Firmware, chọn tệp {upg_file}.",
+    },
+    "rockchip_sbc": {
+        "badge": "Thẻ TF / eMMC (BalenaEtcher / RKDevTool)",
+        "stock": "Tải tệp {upg_file} (bản squashfs hỗ trợ Reset sạch cấu hình, bản ext4 dễ mở rộng ổ đĩa), dùng BalenaEtcher / Rufus ghi ra thẻ TF (hoặc RKDevTool chế độ Maskrom cho máy eMMC liền) rồi cấp nguồn khởi động.",
+        "upgrade": "Trong LuCI → Hệ thống → Sao lưu / Nạp Firmware, tải lên trực tiếp tệp nén .img.gz ({upg_file}) để nâng cấp ngay mà không cần giải nén.",
+    },
+    "x86_64": {
+        "badge": "UEFI / Legacy BIOS · Disk Image",
+        "stock": "Mainboard đời mới bật UEFI chọn tệp squashfs-combined-efi.img.gz; Legacy BIOS / máy ảo SeaBIOS chọn squashfs-combined.img.gz. Dùng BalenaEtcher / Rufus (DD mode) ghi lên SSD/NVMe/USB, hoặc gunzip + 'qm importdisk' trên Proxmox VE / ESXi.",
+        "upgrade": "Trong LuCI → Hệ thống → Sao lưu / Nạp Firmware, tải trực tiếp tệp {upg_file} đúng chuẩn đang khởi động (UEFI hoặc BIOS).",
+    },
+    "generic_factory_sysupgrade": {
+        "badge": "Factory (Lần đầu) → Sysupgrade (LuCI)",
+        "stock": "Khi máy đang ở firmware gốc của hãng hoặc chế độ U-Boot/TFTP Recovery: sử dụng tệp Factory ({stock_file}) để cài đặt OpenWrt lần đầu.",
+        "upgrade": "Khi máy đã chạy OpenWrt / ImmortalWrt: vào LuCI → Hệ thống → Sao lưu / Nạp Firmware và chọn tệp {upg_file}.",
+    },
+    "generic_initramfs_sysupgrade": {
+        "badge": "Initramfs (Boot RAM) → Sysupgrade (LuCI)",
+        "stock": "Từ U-Boot TFTP / Web Recovery: nạp tệp tạm {stock_file} để khởi động OpenWrt trên RAM (http://192.168.1.1). Ngay sau khi vào được LuCI, BẮT BUỘC nạp tiếp tệp {upg_file} để lưu vĩnh viễn vào bộ nhớ Flash.",
+        "upgrade": "Khi máy đã chạy OpenWrt / ImmortalWrt: vào LuCI → Hệ thống → Sao lưu / Nạp Firmware và chọn tệp {upg_file}.",
+    },
+    "generic_sysupgrade_only": {
+        "badge": "U-Boot Recovery / LuCI Sysupgrade",
+        "stock": "Yêu cầu máy đã mở khóa U-Boot / Breed (hoặc boot qua tệp Initramfs ở bản Thuần): truy cập trang nạp U-Boot Web / TFTP hoặc SSH nạp tệp {upg_file}.",
+        "upgrade": "Trong LuCI → Hệ thống → Sao lưu / Nạp Firmware, chọn tệp {upg_file} (bỏ tích Keep settings khi đổi nhánh Kernel hoặc driver Wi-Fi).",
+    },
+}
+
+_WIRED_ONLY_PREFIXES = (
+    "ubnt_edgerouter",
+    "tplink_er605",
+    "tplink_tl-r",
+    "mikrotik_rb750",
+    "mikrotik_rb760",
+    "glinet_gl-mt2500",
+    "jdcloud_re-cs-07",
+    "jdcloud_re-cs-08",
+    "smartrg_sdg-9000",
+    "clx_s20m",
+    "bananapi_bpi-r64",
+)
+
+
+def _short_file_hint(fname: str, pid: str = "") -> str:
+    if pid:
+        low_f = fname.lower()
+        needle = f"-{pid.lower()}-"
+        idx = low_f.find(needle)
+        if idx >= 0 and idx + len(needle) < len(fname):
+            return fname[idx + len(needle):]
+    m = re.search(
+        r"((?:initramfs|squashfs|ext4|sdcard|combined-efi|combined|factory|firmware|sysupgrade|recovery|kernel1|kernel|rootfs0|rootfs|preloader|bl31-uboot)[^/]*)$",
+        fname,
+    )
+    return m.group(1) if m else fname
+
+
+def build_flash_and_warnings(
+    pid: str,
+    vendor: str,
+    families: set[str],
+    builds: list[dict],
+    groups_out: list[dict],
+    dev_id: str = "",
+) -> tuple[dict, list[str]]:
+    by_type_all: dict[str, list[str]] = {}
+    has_pw_build = False
+    for b in builds:
+        g = groups_out[b["g"]] if 0 <= b["g"] < len(groups_out) else {}
+        if bool(g.get("passwall")):
+            has_pw_build = True
+        for fname, ftype, _fsize, _fsha in b.get("f") or []:
+            by_type_all.setdefault(ftype, []).append(fname)
+
+    def pick_hint(
+        *ftypes: str,
+        prefer_itb: bool = False,
+        prefer_initramfs_factory: bool = False,
+        fallback: str = "squashfs-sysupgrade.bin",
+    ) -> str:
+        for ft in ftypes:
+            arr = by_type_all.get(ft)
+            if arr:
+                ranked = sorted(
+                    arr,
+                    key=lambda fn: (
+                        0 if (prefer_initramfs_factory and ft == "factory" and "initramfs" in fn.lower()) else 1,
+                        0 if (prefer_itb and fn.lower().endswith(".itb")) else 1,
+                        0 if "squashfs" in fn.lower() else 1,
+                        0 if (not prefer_initramfs_factory and "initramfs" not in fn.lower()) else 1,
+                        fn,
+                    ),
+                )
+                return _short_file_hint(ranked[0], pid)
+        return fallback
+
+    low_pid = pid.lower()
+    wants_itb = (
+        ("ubootmod" in low_pid)
+        or low_pid.endswith("-ubi")
+        or pid in ("viettel_nr3053", "viettel_32x6", "jdcloud_re-cp-03")
+        or low_pid.startswith("bananapi_")
+    )
+    upg_hint = pick_hint("sysupgrade", "combined-efi", "combined", "factory", prefer_itb=wants_itb, fallback="squashfs-sysupgrade.bin")
+    stock_hint = pick_hint(
+        "factory",
+        "sdcard",
+        "initramfs",
+        "recovery",
+        "sysupgrade",
+        "combined-efi",
+        prefer_itb=wants_itb,
+        prefer_initramfs_factory=True,
+        fallback=upg_hint,
+    )
+    has_split_nand = (
+        dev_id != "x86_64_generic"
+        and any("kernel1" in fn.lower() for fn in by_type_all.get("kernel", []))
+        and any("rootfs0" in fn.lower() for fn in by_type_all.get("rootfs", []))
+    )
+    if has_split_nand:
+        k1 = next(fn for fn in by_type_all["kernel"] if "kernel1" in fn.lower())
+        r0 = next(fn for fn in by_type_all["rootfs"] if "rootfs0" in fn.lower())
+        stock_hint = f"{_short_file_hint(k1, pid)} + {_short_file_hint(r0, pid)}"
+
+    if dev_id == "x86_64_generic" or any(low_pid.startswith(px) for px in _WIRED_ONLY_PREFIXES):
+        is_wifi = 0
+    elif "rockchip" in families or low_pid.startswith("bananapi_bpi-r4"):
+        is_wifi = 2
+    else:
+        is_wifi = 1
+
+    has_initramfs_factory = any("initramfs" in fn.lower() for fn in by_type_all.get("factory", []))
+    has_real_factory = (not has_initramfs_factory) and any(
+        "initramfs" not in fn.lower() for fn in by_type_all.get("factory", [])
+    )
+    has_any_initramfs = bool(by_type_all.get("initramfs") or by_type_all.get("recovery")) or has_initramfs_factory
+
+    profile = "generic_sysupgrade_only"
+    critical = ""
+
+    if pid == "sdmc_mt3053":
+        profile = "viettel_nr3053_stock"
+        critical = "Bản dành cho Viettel NR3053 giữ U-Boot GỐC (Stock Layout): tệp factory.ubi là ảnh khởi động tạm trên RAM — sau khi lên LuCI BẮT BUỘC nạp tiếp sysupgrade.bin! TUYỆT ĐỐI KHÔNG flash chéo với Viettel 32X6 (viettel_32x6)!"
+    elif pid == "viettel_nr3053":
+        profile = "viettel_nr3053_ubootmod"
+        critical = "Bản FIT (.itb) CHỈ dành cho máy Viettel NR3053 ĐÃ thay U-BootMod OpenWrt — máy U-Boot gốc dùng mã sdmc_mt3053; TUYỆT ĐỐI KHÔNG flash chéo với Viettel 32X6!"
+    elif pid == "viettel_32x6":
+        profile = "viettel_32x6"
+        critical = "Dành riêng cho Viettel H32X6 (yêu cầu đã nạp U-BootMod mở của 32X6) — khác bảng phân vùng, RAM/NAND, PHY 2.5G & GPIO với NR3053, TUYỆT ĐỐI KHÔNG flash chéo FIP hay ROM giữa 2 máy!"
+    elif pid == "viettel_vap-120wd":
+        profile = "generic_factory_sysupgrade" if has_real_factory else "generic_initramfs_sysupgrade"
+        critical = "Viettel vAP-120WD (NAND 128MB, RAM 128MB, MT7621) chỉ phát hành bản Thuần (No-PassWall) để bảo toàn RAM tránh OOM; cài lần đầu bằng tệp Factory, không nạp thẳng tệp sysupgrade-tar vào NAND thô."
+    elif "-mtkuboot" in low_pid or pid == "wirelesstag_zx7981pd":
+        profile = "mtk_custom_uboot" if has_real_factory else "mtk_custom_uboot_initramfs"
+        sw_extra = " (lô Switch AN8855 RD03 V2)" if "an8855" in low_pid else ""
+        critical = f"Biến thể Custom MTK U-Boot{sw_extra} (~112MB UBI đơn): BẮT BUỘC máy đã nạp trước Hanwckf Custom MTK U-Boot! Trong U-Boot Web chỉ nạp tệp Factory UBI, TUYỆT ĐỐI KHÔNG nạp tệp sysupgrade.bin (dạng tar)!"
+    elif "ubootmod" in low_pid or (low_pid.endswith("-ubi") and pid != "linksys_e8450-ubi"):
+        profile = "xiaomi_filogic_ubootmod" if low_pid.startswith(("xiaomi_", "redmi_")) else "cpe_ubootmod"
+        sw_extra = " (chip Switch AN8855 lô RD03 V2)" if "an8855" in low_pid else (" (chip Switch MT7531)" if low_pid.startswith("xiaomi_mi-router-ax3000t") else "")
+        critical = f"Biến thể U-BootMod / UBI{sw_extra} (.itb): BẮT BUỘC máy đã nạp Preloader + U-Boot mở (bl31-uboot.fip) của OpenWrt — TUYỆT ĐỐI KHÔNG nạp trực tiếp trên U-Boot gốc của hãng!"
+    elif pid in ("zbtlink_zbt-wg3526-16m", "zbtlink_zbt-wg3526-32m"):
+        variant_mb = "16MB (chip W25Q128)" if pid.endswith("-16m") else "32MB (chip W25Q256)"
+        profile = "zbt_spinor_breed"
+        critical = f"Bản này dành riêng cho ZBT-WG3526 Flash SPI-NOR {variant_mb} — kiểm tra đúng mã chip Flash trên mạch (16M vs 32M) trước khi nạp qua Breed/U-Boot! Máy có sẵn khe Mini-PCIe USB + SIM 4G/5G cấp nguồn 3.3V."
+    elif low_pid.startswith("zbtlink_") and "legacy-x86" in families:
+        profile = "zbt_spinor_breed"
+        if "-16m" in low_pid or "-32m" in low_pid:
+            critical = "Kiểm tra đúng dung lượng chip Flash SPI-NOR (16MB vs 32MB) của bo mạch ZBT trước khi nạp qua Breed/U-Boot."
+    elif pid == "zyxel_nr7101":
+        profile = "zyxel_nr7101"
+        critical = "Zyxel NR7101 (CPE 5G ngoài trời cấp nguồn PoE, MT7621 Dual-Slot): khởi động qua ảnh Recovery/Initramfs trước rồi nạp Sysupgrade trong LuCI."
+    elif pid == "linksys_e8450-ubi":
+        profile = "linksys_e8450_ubi"
+        critical = "Bản UBI (.itb) BẮT BUỘC máy Linksys E8450 / Belkin RT3200 đã chạy UBI Installer (>= v1.1.0) trước — KHÔNG nạp trực tiếp từ firmware gốc của hãng!"
+    elif pid == "linksys_e8450":
+        profile = "linksys_e8450_stock"
+        critical = "Bản Stock MTD dành cho máy Linksys E8450 / Belkin RT3200 CHƯA chuyển UBI — nếu máy đã chạy UBI Installer, hãy chọn mã linksys_e8450-ubi."
+    elif low_pid.startswith("linksys_"):
+        if has_real_factory:
+            profile = "linksys_dual_ab"
+            critical = "Router Linksys chạy 2 phân vùng Dual-Boot (A/B): sau khi nạp Factory từ ROM gốc, hãy nạp thêm 1 lần Sysupgrade trong LuCI để đồng bộ cả 2 phân vùng, tránh tự quay về ROM gốc sau 3 lần mất điện."
+        else:
+            profile = "linksys_initramfs_ab"
+            critical = "Máy Linksys này dùng Dual-Boot (A/B) nhưng chưa có tệp Factory cho Web UI hãng: cần khởi động Initramfs từ U-Boot TFTP trước, sau đó nạp Sysupgrade trong LuCI để ghi cố định."
+    elif pid == "p2w_r619ac-128m":
+        profile = "p2w_r619ac"
+        critical = "Bắt buộc máy P&W R619AC (G-Dock) ĐÃ mod bảng phân vùng MIBIB 128MiB + U-Boot mở — máy NAND 64MB hoặc MIBIB gốc phải chọn mã p2w_r619ac-64m!"
+    elif pid == "p2w_r619ac-64m":
+        profile = "p2w_r619ac"
+        critical = "Bản R619AC 64M (chỉ có bản Thuần No-PassWall để giữ trống /overlay) dành cho máy NAND 64MB hoặc chưa mở rộng MIBIB 128MiB."
+    elif pid == "xiaomi_redmi-router-ax6s":
+        profile = "xiaomi_mt7622_ax6s"
+        critical = "Redmi AX6S / Xiaomi AX3200 (MT7622 NAND): cần mở Telnet/SSH (ssh_en=1, uart_en=1, boot_wait=on) trên ROM gốc để ghi tệp Factory vào phân vùng 'firmware' trước."
+    elif pid == "xiaomi_mi-router-3g":
+        profile = "xiaomi_mt7621_nand"
+        critical = "Dành riêng cho Xiaomi Mi Router 3G v1 (NAND 128MB, CÓ cổng USB 3.0 xanh) — KHÁC hoàn toàn Mi Router 3G v2 (SPI-NOR 16MB, không có cổng USB), tuyệt đối không nạp nhầm!"
+    elif pid == "xiaomi_mi-router-3g-v2":
+        profile = "xiaomi_mt7621_nor"
+        critical = "Dành riêng cho Xiaomi Mi Router 3G v2 (SPI-NOR 16MB, KHÔNG có cổng USB) — không dùng cho bản 3G v1 có cổng USB 3.0!"
+    elif pid in ("xiaomi_mi-router-4", "xiaomi_mi-router-ac2100", "xiaomi_redmi-router-ac2100"):
+        profile = "xiaomi_mt7621_nand"
+    elif pid in ("xiaomi_mi-router-3-pro", "xiaomi_mi-router-cr6606", "xiaomi_mi-router-cr6608", "xiaomi_mi-router-cr6609", "xiaomi_mi-router-cr660x"):
+        profile = "xiaomi_mt7621_single_nand"
+    elif low_pid.startswith("xiaomi_mi-router-4a"):
+        profile = "xiaomi_mt7621_nor"
+        critical = "Kiểm tra kỹ nhãn đáy máy Xiaomi 4A Gigabit v1 vs v2 (khác layout SPI-NOR) trước khi nạp!"
+    elif pid == "redmi_ax5-jdcloud":
+        profile = "jdcloud_emmc_uboot"
+        critical = "Bản dành cho máy Redmi AX5 đã độ eMMC & U-Boot kiểu JDCloud — không nạp trên máy Redmi AX5 NAND nguyên bản!"
+    elif low_pid.startswith(("xiaomi_be", "xiaomi_redmi-be")):
+        profile = "xiaomi_wifi7_ubi"
+        if pid in ("xiaomi_be7000", "xiaomi_be7000-pro"):
+            critical = "Xiaomi BE7000 / BE7000 Pro chỉ phát hành bản Thuần (No-PassWall) do giới hạn phân vùng gốc SMEM 40 MiB; luôn ubiformat vào phân vùng rootfs KHÔNG hoạt động."
+        else:
+            critical = "Kiểm tra đúng phân vùng rootfs dự phòng qua 'nvram get flag_boot_rootfs' trước khi chạy ubiformat để tránh ghi đè phân vùng đang chạy."
+    elif (
+        pid in ("xiaomi_ax1800", "redmi_ax5", "xiaomi_ax3600", "xiaomi_ax6000", "xiaomi_ax9000", "redmi_ax6", "xiaomi_redmi-ax5400")
+        or (low_pid.endswith("-stock") and low_pid.startswith(("xiaomi_ax", "redmi_ax")))
+    ):
+        profile = "xiaomi_ipq_dual_mtd"
+        if low_pid.endswith("-stock"):
+            if has_pw_build:
+                critical = "Bản '-stock' dành cho máy giữ bảng phân vùng gốc chia đôi của Xiaomi; máy đã mở rộng gộp UBI lớn dùng mã không có hậu tố -stock."
+            else:
+                critical = "Bản '-stock' dành cho bảng phân vùng gốc chia đôi (~33MB/slot, chỉ có bản Thuần); máy đã mở rộng gộp UBI lớn dùng mã không có hậu tố -stock."
+        elif pid in ("xiaomi_ax3600", "xiaomi_ax9000", "redmi_ax6"):
+            critical = "Bản UBI mở rộng: kiểm tra máy đã dùng bảng phân vùng UBI lớn hay phân vùng gốc chia đôi (-stock), và kiểm tra 'flag_boot_rootfs' trước khi ubiformat!"
+        else:
+            critical = "Máy dùng Dual-UBI (rootfs / rootfs_1): kiểm tra 'nvram get flag_boot_rootfs' để ubiformat đúng phân vùng phụ, tuyệt đối không ghi đè phân vùng đang chạy."
+    elif low_pid.startswith("xiaomi_mi-router-ax3000t"):
+        is_an = "an8855" in low_pid
+        profile = "xiaomi_filogic_stock"
+        sw_note = "chip Switch AN8855 (lô phần cứng RD03 V2 mới)" if is_an else "chip Switch MT7531 chuẩn"
+        critical = f"Xiaomi AX3000T có nhiều biến thể: mã này dành cho máy dùng {sw_note} và giữ U-Boot gốc Xiaomi (Stock) — kiểm tra đúng Switch & U-Boot trước khi flash!"
+    elif low_pid.startswith(("xiaomi_", "redmi_")) and ("filogic-wed" in families or "filogic-k618" in families):
+        profile = "xiaomi_filogic_stock"
+        if "-stock" in low_pid:
+            critical = "Bản Stock dành cho máy giữ U-Boot & phân vùng gốc Xiaomi (chưa chuyển U-BootMod / MTK U-Boot)."
+    elif low_pid.startswith(("wirelesstag_zx7981pd", "cudy_tr3000", "qihoo_360t7", "openfi_", "huasifei_wh3000")):
+        if low_pid.endswith("-stock"):
+            profile = "cpe_stock" if has_real_factory else "generic_initramfs_sysupgrade"
+            critical = "Bản '-stock' dành cho máy giữ nguyên U-Boot & bảng phân vùng gốc nhà sản xuất."
+        elif has_real_factory:
+            profile = "generic_factory_sysupgrade"
+        elif has_any_initramfs:
+            profile = "generic_initramfs_sysupgrade"
+        else:
+            profile = "generic_sysupgrade_only"
+    elif low_pid.startswith("asus_"):
+        profile = "asus_restoration"
+    elif pid == "jdcloud_re-cp-03":
+        profile = "jdcloud_filogic_emmc"
+        critical = "JDCloud RE-CP-03 (Filogic MT7986 eMMC) cần mở khóa U-Boot trước khi khởi động Initramfs và nạp Sysupgrade vào eMMC."
+    elif low_pid.startswith("jdcloud_"):
+        profile = "jdcloud_emmc_uboot"
+        critical = "Router JDCloud dùng eMMC cần mở khóa U-Boot trước khi nạp lần đầu (vào U-Boot Web 192.168.1.1 bằng cách giữ nút Joy/Reset khi cắm nguồn)."
+    elif low_pid.startswith("glinet_"):
+        if has_real_factory:
+            profile = "glinet_factory_uboot"
+        elif any("initramfs" in fn.lower() for fn in by_type_all.get("factory", [])):
+            profile = "glinet_initramfs_uboot"
+        else:
+            profile = "glinet_direct_sysupgrade"
+    elif low_pid.startswith("bananapi_"):
+        if "sdcard" in by_type_all:
+            profile = "bananapi_sdcard"
+        else:
+            profile = "bananapi_initramfs"
+            stock_hint = pick_hint("initramfs", "recovery", "factory", prefer_itb=True, fallback=upg_hint)
+        critical = "Kiểm tra đúng vị trí gạt công tắc DIP Boot Switch (SD / SPI-NAND / eMMC) trên bo mạch Banana Pi trước khi cấp nguồn và nạp firmware."
+    elif low_pid.startswith("ubnt_edgerouter"):
+        profile = "ubnt_edgerouter"
+    elif low_pid.startswith("ubnt_unifi"):
+        profile = "ubnt_unifi_tftp" if has_real_factory else "ubnt_unifi_ssh"
+    elif "rockchip" in families:
+        profile = "rockchip_sbc"
+    elif dev_id == "x86_64_generic":
+        profile = "x86_64"
+    elif has_real_factory:
+        profile = "generic_factory_sysupgrade"
+    elif has_any_initramfs:
+        profile = "generic_initramfs_sysupgrade"
+    else:
+        profile = "generic_sysupgrade_only"
+
+    # Universal alignment guard:
+    # 1) Never leave a volatile initramfs/recovery {stock_file} on a profile that omits the mandatory {upg_file} follow-up!
+    tpl_stock = FLASH_PROFILES[profile]["stock"]
+    if "{stock_file}" in tpl_stock and ("initramfs" in stock_hint.lower() or "recovery" in stock_hint.lower()):
+        if "{upg_file}" not in tpl_stock:
+            profile = "generic_initramfs_sysupgrade"
+            tpl_stock = FLASH_PROFILES[profile]["stock"]
+    # 2) Ensure Step-1 file pill (flash.s) always matches the file actually referenced in Step-1 instructions!
+    if profile == "x86_64":
+        stock_hint = "squashfs-combined-efi.img.gz / squashfs-combined.img.gz"
+    elif "{stock_file}" not in tpl_stock:
+        stock_hint = upg_hint
+
+    clean_only_stock = False
+    if has_pw_build and "{stock_file}" in FLASH_PROFILES[profile]["stock"]:
+        stock_parts = [p.strip().lower() for p in stock_hint.split("+") if p.strip()]
+        if stock_parts:
+            has_stock_in_clean = False
+            has_stock_in_pw = False
+            for b in builds:
+                g = groups_out[b["g"]] if 0 <= b["g"] < len(groups_out) else {}
+                b_fnames = [str(f[0]).lower() for f in (b.get("f") or [])]
+                if all(any(fn.endswith(sp) for fn in b_fnames) for sp in stock_parts):
+                    if bool(g.get("passwall")):
+                        has_stock_in_pw = True
+                    else:
+                        has_stock_in_clean = True
+            if has_stock_in_clean and not has_stock_in_pw:
+                clean_only_stock = True
+
     w: list[str] = []
-    if pid in ("sdmc_mt3053", "viettel_nr3053", "viettel_32x6"):
-        w.append(
-            "Viettel NR3053 (sdmc_mt3053 / viettel_nr3053) và Viettel 32X6 (viettel_32x6) KHÁC phần cứng & bảng phân vùng — TUYỆT ĐỐI KHÔNG flash chéo ảnh/FIP giữa 2 máy."
-        )
-    if pid in ("xiaomi_mi-router-3g", "xiaomi_mi-router-3g-v2"):
-        w.append("Xiaomi Mi Router 3G v1 (NAND 128MB, có cổng USB 3.0) KHÁC hoàn toàn Mi Router 3G v2 (SPI NOR 16MB, không USB) — kiểm tra kỹ đáy máy trước khi nạp!")
-    if pid in ("xiaomi_be7000", "xiaomi_be7000-pro"):
-        w.append("Xiaomi BE7000 / BE7000 Pro chỉ có bản Thuần (No-PassWall) do giới hạn phân vùng SMEM 40 MiB.")
-    if pid in ("linksys_e8450", "linksys_e8450-ubi"):
-        w.append("Linksys E8450 / Belkin RT3200: bản UBI yêu cầu máy đã chạy UBI Installer >= v1.1.0; máy layout gốc dùng bản E8450 thường.")
-    if pid == "p2w_r619ac-128m":
-        w.append("Bản R619AC 128M yêu cầu máy đã mod bảng phân vùng MIBIB 128MiB.")
-    if pid == "p2w_r619ac-64m":
-        w.append("Bản R619AC 64M chỉ build bản Thuần (No-PassWall) để bảo toàn dung lượng overlay.")
-    if pid == "viettel_vap-120wd":
-        w.append("Viettel vAP-120WD (RAM 128MB) chỉ có bản Thuần (No-PassWall) để tránh tràn RAM/OOM.")
-    if pid in ("zbtlink_zbt-wg3526-16m", "zbtlink_zbt-wg3526-32m"):
-        w.append(
-            "Zbtlink ZBT-WG3526 có 2 biến thể Flash SPI-NOR (16MB vs 32MB, khe Mini-PCIe USB + SIM 4G/5G cấp nguồn cứng 3.3V sẵn) — kiểm tra đúng dung lượng chip Flash 16M hay 32M trước khi nạp; chỉ build bản Thuần (No-PassWall) do giới hạn SPI-NOR 16MB/32MB."
-        )
     if "filogic-wed" in families and "filogic-k618" in families:
-        w.append("KHÔNG tích 'Keep settings' khi chuyển giữa bản 25.12 (mt_wifi + HNAT/WED, K6.12) và bản SNAPSHOT (mt76 + PPE, K6.18).")
+        w.append("KHÔNG tích 'Keep settings' khi chuyển qua lại giữa bản 25.12 (mt_wifi + HNAT/WED, K6.12) và bản SNAPSHOT (mt76 + PPE, K6.18).")
     elif "qualcomm-nss" in families:
-        w.append("KHÔNG tích 'Keep settings' khi chuyển từ bản thường (non-NSS) sang bản Full-NSS 12.5.")
+        w.append("KHÔNG tích 'Keep settings' khi chuyển giữa bản thường (Non-NSS) và bản tăng tốc phần cứng Full-NSS 12.5.")
     elif "wifi7" in families:
-        w.append("KHÔNG tích 'Keep settings' khi chuyển từ firmware gốc sang bản QualcommBE Wi-Fi 7.")
-    if "rockchip" in families:
-        w.append("Rockchip: giải nén .img.gz ra .img để ghi thẻ TF/eMMC, hoặc nạp trực tiếp .img.gz trong LuCI khi nâng cấp.")
+        w.append("KHÔNG tích 'Keep settings' khi chuyển từ firmware gốc sang bản QualcommBE Wi-Fi 7 (K6.18 PPE).")
+
     pcie_families = {"wifi7", "filogic-wed", "qualcomm-nss", "qualcomm-k618", "filogic-k618", "rockchip"}
     if (families & pcie_families) or dev_id == "x86_64_generic":
         w.append(
-            "Hỗ trợ Bus Modem: USB 4G/5G (QMI/MBIM/NCM/RNDIS/ECM, USB XMM L850/L860) + M.2 PCIe (Qualcomm MHI, MediaTek T7xx FM350 & Intel IOSM L860-GL)."
+            "Trình quay số DoanDuy r216 (tự nhận diện lsusb): Hỗ trợ USB 4G/5G (MBIM/XMM/DHCP/ModemManager/QMI) + M.2 PCIe (Qualcomm MHI, MediaTek T7xx FM350 & Intel IOSM L860-GL)."
         )
     elif "legacy-x86" in families:
         w.append(
-            "Hỗ trợ Bus Modem: USB 4G/5G + USB XMM L850/L860 (ramips/mt7621 & ipq40xx không tích hợp driver M.2 PCIe WWAN để bảo toàn Flash/RAM)."
+            "Trình quay số DoanDuy r216 (tự nhận diện lsusb): Hỗ trợ USB 4G/5G (MBIM/XMM/DHCP/ModemManager/QMI; lược bỏ kmod M.2 PCIe để bảo toàn Flash/RAM)."
         )
-    return w
+
+    note = ""
+    if clean_only_stock and "{stock_file}" in FLASH_PROFILES[profile]["stock"]:
+        note = "Tệp nạp lần đầu (Factory / Initramfs / SDCard) được đính kèm ở bản Thuần (No-PassWall); sau khi máy đã lên OpenWrt, bạn có thể nâng cấp sang bản PassWall 2 trực tiếp bằng tệp Sysupgrade."
+
+    flash_obj: dict = {
+        "p": profile,
+        "s": stock_hint,
+        "u": upg_hint,
+        "w": is_wifi,
+    }
+    if critical:
+        flash_obj["c"] = critical
+    if note:
+        flash_obj["n"] = note
+    return flash_obj, w
 
 
 def canonical_group_spec(group_key: str) -> dict:
@@ -916,7 +1396,13 @@ def build_portal_dataset(repo: str, grouped: dict[str, list[dict]]) -> tuple[dic
             if not files_list:
                 continue
 
-            files_list.sort(key=lambda f: (FILE_TYPE_PRIORITY.get(f[1], 99), f[0]))
+            files_list.sort(
+                key=lambda f: (
+                    FILE_TYPE_PRIORITY.get(f[1], 99),
+                    0 if "squashfs" in f[0].lower() else 1,
+                    f[0],
+                )
+            )
             total_files += len(files_list)
             for f_item in files_list:
                 group_fw_files.add(f_item[0])
@@ -975,6 +1461,9 @@ def build_portal_dataset(repo: str, grouped: dict[str, list[dict]]) -> tuple[dic
         d = devices_map[dev_key]
         fams = sorted(d["families"])
         d["builds"].sort(key=lambda b: b["g"])
+        flash_obj, warn_list = build_flash_and_warnings(
+            d["pid"], d["vendor"], d["families"], d["builds"], groups_out, d["id"]
+        )
         devices_out.append({
             "id": d["id"],
             "pid": d["pid"],
@@ -984,17 +1473,19 @@ def build_portal_dataset(repo: str, grouped: dict[str, list[dict]]) -> tuple[dic
             "supported": d["supported"],
             "aliases": d["aliases"],
             "families": fams,
-            "warnings": build_warnings(d["pid"], d["families"], d["id"]),
+            "flash": flash_obj,
+            "warnings": warn_list,
             "builds": d["builds"],
         })
 
     return {
-        "v": 2,
+        "v": 3,
         "repo": repo,
         "portal_url": PORTAL_URL,
         "generated_at": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
         "expected_groups": len(GROUP_SPECS),
         "rebuilding": len(groups_out) < len(GROUP_SPECS),
+        "flash_profiles": FLASH_PROFILES,
         "stats": {
             "devices": len(devices_out),
             "groups": len(groups_out),
@@ -1210,7 +1701,7 @@ def render_release_body_for_search(
             "| :--- | :--- | :--- |",
         ]
         body_rows: list[str] = []
-        primary_types = {"sysupgrade", "factory", "combined-efi", "combined"}
+        primary_types = {"sysupgrade", "factory", "sdcard", "combined-efi", "combined"}
         for disp, pid, dl_items in rows:
             picked = dl_items if include_secondary_links else [x for x in dl_items if x[0] in primary_types] or dl_items[:2]
             # Label duplicates cleanly (e.g. .bin vs .itb / ext4 vs squashfs)
