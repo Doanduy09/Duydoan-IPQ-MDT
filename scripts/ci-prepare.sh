@@ -7,8 +7,8 @@ echo "=========================================================="
 echo ">> [1/4] Embedding DoanDuy Modem Suite & atinout..."
 echo "=========================================================="
 # 1. Embed DoanDuy Modem, Auto-Mesh & SmartHome Suite directly into package/
-DEFAULT_MODEM_SHA="9b48ea697ac71ec14a906c0927a8216602f6c9ae"
-DEFAULT_MODEM_VERSION="2.9.0-r215"
+DEFAULT_MODEM_SHA="59efd34e2920603bee18f97b69067eb0c64270aa"
+DEFAULT_MODEM_VERSION="2.9.0-r216"
 modem_sha="${DOANDUY_MODEM_REVISION:-$DEFAULT_MODEM_SHA}"
 if [[ ! "$modem_sha" =~ ^[0-9a-f]{40}$ ]]; then
     echo "::error::DoanDuy modem revision must be a full lowercase Git SHA" >&2
@@ -525,6 +525,20 @@ if os.path.isfile(mt7621_mk):
         with open(mt7621_mk, "w", encoding="utf-8", newline="\n") as f:
             f.write(s21_new)
         print("  [FIXED] Guarded ARTIFACTS := initramfs-factory.bin with CONFIG_TARGET_ROOTFS_INITRAMFS in ramips/image/mt7621.mk.")
+
+for qmk in ("target/linux/qualcommax/image/ipq50xx.mk", "target/linux/qualcommax/image/ipq807x.mk"):
+    if os.path.isfile(qmk):
+        with open(qmk, "r", encoding="utf-8") as f:
+            sq = f.read()
+        sq_new = re.sub(
+            r"\|\s*(check-size(?:\s+\$\$+\(IMAGE_SIZE\))?)\s*\|\s*((?:mercusys-fwup|zyxel-nwax10ax-fit)[^\n|\\]*)",
+            lambda m: f"| {m.group(2).strip()} | {m.group(1).strip()}",
+            sq,
+        )
+        if sq_new != sq:
+            with open(qmk, "w", encoding="utf-8", newline="\n") as f:
+                f.write(sq_new)
+            print(f"  [FIXED] Reordered vendor post-packers before check-size in {qmk}.")
 PYEOF
 
 ./scripts/feeds install -a

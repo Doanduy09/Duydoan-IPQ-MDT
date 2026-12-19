@@ -951,11 +951,11 @@ if os.path.isfile(cfg_path):
     has_pw1 = bool(re.search(r"^CONFIG_PACKAGE_luci-app-passwall=y$", cfg_txt, re.M))
     has_pw2 = bool(re.search(r"^CONFIG_PACKAGE_luci-app-passwall2=y$", cfg_txt, re.M))
     if has_pw1:
-        min_kb, tier = 60416, "PassWall1 (>=59MB)"
+        min_kb, min_ubi_nand_kb, tier = 60416, 62464, "PassWall1 (>=59MB / UBI-NAND >=61MB)"
     elif has_pw2:
-        min_kb, tier = 47104, "PassWall2-SingBox (>=46MB)"
+        min_kb, min_ubi_nand_kb, tier = 47104, 53248, "PassWall2-SingBox (>=46MB / UBI-NAND >=52MB)"
     else:
-        min_kb, tier = 16384, "NoPassWall (>=16MB)"
+        min_kb, min_ubi_nand_kb, tier = 16384, 16384, "NoPassWall (>=16MB)"
 
     m_part = re.search(r"^CONFIG_TARGET_ROOTFS_PARTSIZE=(\d+)$", cfg_txt, re.M)
     rootfs_part_mb = int(m_part.group(1)) if m_part else 160
@@ -1020,9 +1020,16 @@ if os.path.isfile(cfg_path):
                 mk_queue.append(cand)
 
     blocks = {}
+    file_default_blk_kb = 128
     for mk in mk_files:
         with open(mk, "r", encoding="utf-8", errors="replace") as mf:
             txt = mf.read()
+        stripped_outside = re.sub(r"define Device/[^\s\n]+\n.*?\nendef", "", txt, flags=re.S)
+        for mb_top in re.findall(r"^\s*BLOCKSIZE\s*:=\s*([^\n]*)", stripped_outside, re.M):
+            if mb_top.strip():
+                parsed_top = parse_kb(mb_top)
+                if parsed_top:
+                    file_default_blk_kb = parsed_top
         for m in re.finditer(r"define Device/([^\s\n]+)\n(.*?)\nendef", txt, re.S):
             blocks[m.group(1)] = m.group(2)
 
@@ -1034,29 +1041,43 @@ if os.path.isfile(cfg_path):
             return ""
         next_seen = seen | {dev_name}
         blk = blocks[dev_name]
-        parents = "\n".join(resolve_block(p, next_seen) for p in parent_re.findall(blk))
+        p_names = (["Default"] if dev_name != "Default" and "Default" in blocks else []) + parent_re.findall(blk)
+        parents = "\n".join(resolve_block(p, next_seen) for p in p_names)
         return f"{parents}\n{blk}" if parents else blk
+
+    def effective_limit_kb(merged: str):
+        msz = re.findall(r"^\s*IMAGE_SIZE\s*:=\s*([^\n]*)", merged, re.M)
+        if not msz or not msz[-1].strip():
+            return None, False
+        kb = parse_kb(msz[-1])
+        if kb is None:
+            return None, False
+        mnd = re.findall(r"^\s*NAND_SIZE\s*:=\s*([^\n]*)", merged, re.M)
+        is_ubi_nand = False
+        if mnd and mnd[-1].strip():
+            nand_kb = parse_kb(mnd[-1])
+            if nand_kb:
+                mblk = re.findall(r"^\s*BLOCKSIZE\s*:=\s*([^\n]*)", merged, re.M)
+                blk_kb = (parse_kb(mblk[-1]) if (mblk and mblk[-1].strip()) else None) or file_default_blk_kb
+                kb -= (nand_kb * 20) // 1024 + 4 * blk_kb
+                is_ubi_nand = True
+        return kb, is_ubi_nand
 
     # [VERIFIED-GOLDEN: wg3526-16m-flash-guard-allow | 2026-12-19 | DO NOT MODIFY UNLESS TARGETED]
     lean_16m_allow = {"zbtlink_zbt-wg3526-16m"} if (not has_pw1 and not has_pw2) else set()
     too_small = set()
-    for dev in blocks:
-        merged = resolve_block(dev)
-        msz = re.findall(r"^\s*IMAGE_SIZE\s*:=\s*([^\n]+)", merged, re.M)
-        if msz:
-            kb = parse_kb(msz[-1])
-            if kb is not None and kb < min_kb and not (dev in lean_16m_allow and kb >= 15360):
-                too_small.add(dev)
-    # [/VERIFIED-GOLDEN]
-
     dev_sizes = {}
     for dev in blocks:
+        if dev == "Default":
+            continue
         merged = resolve_block(dev)
-        msz = re.findall(r"^\s*IMAGE_SIZE\s*:=\s*([^\n]+)", merged, re.M)
-        if msz:
-            kb = parse_kb(msz[-1])
-            if kb is not None:
-                dev_sizes[dev] = kb
+        kb, is_ubi_nand = effective_limit_kb(merged)
+        if kb is not None:
+            dev_sizes[dev] = kb
+            req_kb = min_ubi_nand_kb if is_ubi_nand else min_kb
+            if kb < req_kb and not (dev in lean_16m_allow and kb >= 15360):
+                too_small.add(dev)
+    # [/VERIFIED-GOLDEN]
 
     # Ensure FIP dependency builds whenever glinet_gl-be10000-ubootmod is enabled so factory.ubi has its u-boot.fip input
     if re.search(r"^(?:CONFIG_TARGET_DEVICE_[^=]+_DEVICE_glinet_gl-be10000-ubootmod=y|CONFIG_TARGET_PROFILE=\"DEVICE_glinet_gl-be10000-ubootmod\")$", cfg_txt, re.M):
