@@ -28,9 +28,9 @@ jobs:
           hints = []
           if re.search(r"keep settings|giữ cấu hình|có tích", text):
               hints.append("⚠️ **Cảnh báo Keep Settings:** Khi đổi giữa nhánh **Kernel 6.12 (`mt_wifi`/`NSS`)** và **Kernel 6.18 (`master`/`Wi-Fi 7`)**, tuyệt đối **BỎ tích Keep Settings** khi nạp ROM (dùng nút *Sao lưu / Khôi phục riêng DoanDuy* trong Tab Cập Nhật OTA để khôi phục nhanh trong 3 giây).")
-          if re.search(r"mt7981|mt7986|nr3053|32x6|ax6000|ax4200|7981", text):
-              hints.append("🔧 **Gợi ý MediaTek Filogic:** Kiểm tra `/proc/warp_ctrl/warp0` (trên `filogic-wed-25.12`) và đính kèm tệp chẩn đoán `diagBundle` (đã ẩn dữ liệu nhạy cảm) từ LuCI → **Gộp Băng Thông**.")
-          elif re.search(r"ipq60|ipq807|ax6600|ax3600|ax9000|be10000|be7000|flint 3|ipq95|ipq53", text):
+          if re.search(r"mt7981|mt7986|mt7622|e8450|rt3200|ax6s|nr3053|32x6|ax6000|ax4200|7981", text):
+              hints.append("🔧 **Gợi ý MediaTek Filogic / MT7622:** Kiểm tra `/proc/warp_ctrl/warp0` (trên `filogic-wed-25.12`) hoặc `bridger` + `luci-app-turboacc` (trên `master` K6.18) và đính kèm tệp chẩn đoán `diagBundle` từ LuCI → **Gộp Băng Thông**.")
+          elif re.search(r"ipq50|ipq60|ipq807|mx5500|mx6200|mx2000|mr5500|ln1301|ax6600|ax3600|ax9000|be10000|be7000|be6500|flint 3|ipq95|ipq53", text):
               hints.append("🔧 **Gợi ý Qualcomm IPQ/Wi-Fi 7:** Đính kèm tên tệp ROM đã nạp, kết quả `uname -r`, và JSON `diagBundle` từ LuCI để đội xử lý nhanh.")
           if re.search(r"mt7621|r619|gdock|ipq40|3g|3 pro|3pro|vap-120", text):
               hints.append("🔧 **Gợi ý MT7621 / IPQ40xx (128–256MB RAM):** Khuyên dùng bản **Thuần (No-PassWall)** để tối ưu dung lượng RAM/Overlay. Lưu ý Xiaomi Mi 3G v1 (NAND 128MB) khác hoàn toàn Mi 3G v2 (NOR 16MB).")
