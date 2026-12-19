@@ -140,7 +140,116 @@
     return normText(s).replace(/[^a-z0-9]+/g, "");
   }
 
-  const PRIMARY_FILE_TYPES = new Set(["sysupgrade", "factory", "combined-efi", "combined", "kernel", "rootfs"]);
+  const PRIMARY_FILE_TYPES = new Set(["sysupgrade", "factory", "sdcard", "combined-efi", "combined", "kernel", "rootfs"]);
+
+  function formatFlashTemplate(tpl, stockFile, upgFile) {
+    return String(tpl || "")
+      .replace(/\{stock_file\}/g, stockFile || "factory.bin")
+      .replace(/\{upg_file\}/g, upgFile || "sysupgrade.bin");
+  }
+
+  function pickRealUpgradeFilename(buildsList, upgHint) {
+    const candidates = [];
+    const sdCandidates = [];
+    for (const b of buildsList || []) {
+      for (const f of b.f || []) {
+        if (f[1] === "sysupgrade" || f[1] === "combined-efi" || f[1] === "combined") {
+          candidates.push(f);
+        } else if (f[1] === "sdcard") {
+          sdCandidates.push(f);
+        }
+      }
+    }
+    const pool = candidates.length ? candidates : sdCandidates;
+    if (!pool.length) return upgHint || "squashfs-sysupgrade.bin";
+    const hintLow = String(upgHint || "").toLowerCase();
+    const wantsExt4 = hintLow.includes("ext4");
+    const exactMatches = hintLow
+      ? pool.filter((f) => String(f[0]).toLowerCase().endsWith(hintLow))
+      : [];
+    if (exactMatches.length) {
+      if (!wantsExt4) {
+        const sqExact = exactMatches.find((f) => String(f[0]).toLowerCase().includes("squashfs"));
+        if (sqExact) return sqExact[0];
+      }
+      return exactMatches[0][0];
+    }
+    const sq = pool.find((f) => String(f[0]).toLowerCase().includes("squashfs"));
+    return sq ? sq[0] : pool[0][0];
+  }
+
+  function renderFlashGuideSection(dev, showBuilds) {
+    const flash = dev.flash;
+    if (!flash || !flash.p) return null;
+    const profiles = (state.data && state.data.flash_profiles) || {};
+    const fp = profiles[flash.p];
+    if (!fp) return null;
+
+    const stockFile = flash.s || "factory.bin";
+    const upgFile = flash.u || "sysupgrade.bin";
+    const realUpgName = pickRealUpgradeFilename(showBuilds, upgFile);
+    const stockText = formatFlashTemplate(fp.stock, stockFile, upgFile);
+    const upgText = formatFlashTemplate(fp.upgrade, stockFile, upgFile);
+    const sshTarget =
+      (showBuilds || []).length === 1
+        ? realUpgName
+        : "*-" + dev.pid + "-" + upgFile;
+    const sshCmd = "sysupgrade -n /tmp/" + sshTarget;
+
+    const step1Children = [
+      el("div", { class: "flash-step-top" }, [
+        el("strong", { class: "flash-step-title", text: "1️⃣ Nạp lần đầu (Từ ROM gốc / U-Boot / Breed)" }),
+        el("span", { class: "flash-file-pill pill-stock", text: "Tệp: " + stockFile }),
+      ]),
+      el("p", { class: "flash-step-desc", text: stockText }),
+    ];
+    if (flash.n) {
+      step1Children.push(el("div", { class: "flash-step-note", text: "💡 " + flash.n }));
+    }
+
+    const step2Children = [
+      el("div", { class: "flash-step-top" }, [
+        el("strong", { class: "flash-step-title", text: "2️⃣ Nâng cấp / Đổi bản (Từ OpenWrt / LuCI)" }),
+        el("span", { class: "flash-file-pill pill-upg", text: "Tệp: " + upgFile }),
+      ]),
+      el("p", { class: "flash-step-desc", text: upgText }),
+      el("div", { class: "flash-cli-row" }, [
+        el("code", { class: "flash-cli-code", text: sshCmd }),
+        el("button", {
+          type: "button",
+          class: "btn-copy",
+          title: "Sao chép lệnh nâng cấp sạch qua SSH",
+          text: "📋 Copy lệnh SSH",
+          onclick: () => copyText(sshCmd, "lệnh SSH sysupgrade"),
+        }),
+      ]),
+    ];
+
+    const accessText =
+      flash.w === 0
+        ? "LAN: http://192.168.1.1 (user: root · mật khẩu để trống)  |  Thiết bị cổng mạng LAN (không phát Wi-Fi mặc định — cắm cáp LAN trực tiếp)"
+        : flash.w === 2
+        ? "LAN: http://192.168.1.1 (user: root · mật khẩu để trống)  |  Cắm dây cổng LAN để cấu hình (nếu bo mạch gắn sẵn card Wi-Fi sẽ phát DOANDUY_2.4G / DOANDUY_5G)"
+        : "LAN: http://192.168.1.1 (user: root · mật khẩu để trống)  |  Wi-Fi mặc định: DOANDUY_2.4G / DOANDUY_5G (hãy đặt mật khẩu ngay sau khi đăng nhập)";
+
+    return el("div", { class: "flash-guide-box" }, [
+      el("div", { class: "flash-guide-head" }, [
+        el("div", { class: "flash-guide-title" }, [
+          el("span", { text: "📖 Hướng Dẫn Flash ROM Chi Tiết · " }),
+          el("strong", { text: dev.name }),
+        ]),
+        el("span", { class: "badge badge-method", text: fp.badge || "OpenWrt Flash" }),
+      ]),
+      el("div", { class: "flash-steps-grid" }, [
+        el("div", { class: "flash-step step-stock" }, step1Children),
+        el("div", { class: "flash-step step-upgrade" }, step2Children),
+      ]),
+      el("div", { class: "flash-access-bar" }, [
+        el("strong", { text: "🔑 Sau khi nạp xong: " }),
+        el("span", { text: accessText }),
+      ]),
+    ]);
+  }
 
   function formatVietnamTime(isoStr) {
     if (!isoStr) return "N/A";
@@ -176,6 +285,7 @@
     const map = {
       sysupgrade: "Sysupgrade (Nâng cấp)",
       factory: "Factory (Cài lần đầu)",
+      sdcard: "SD Card (Thẻ TF)",
       "combined-efi": "UEFI (x86)",
       combined: "BIOS (x86)",
       recovery: "Recovery",
@@ -436,8 +546,12 @@
       ]);
     }
 
-    const primaryList = build.f.filter((f) => PRIMARY_FILE_TYPES.has(f[1]));
-    const extraList = build.f.filter((f) => !PRIMARY_FILE_TYPES.has(f[1]));
+    const step1SuffixLow = dev && dev.flash && dev.flash.s ? String(dev.flash.s).toLowerCase() : "";
+    const isPrimaryForDev = (f) =>
+      PRIMARY_FILE_TYPES.has(f[1]) ||
+      (step1SuffixLow && !step1SuffixLow.includes(" ") && String(f[0]).toLowerCase().endsWith(step1SuffixLow));
+    const primaryList = build.f.filter(isPrimaryForDev);
+    const extraList = build.f.filter((f) => !isPrimaryForDev(f));
     const filesNodes = [];
     if (primaryList.length > 0) {
       primaryList.forEach((f) => filesNodes.push(makeFileRow(f)));
@@ -481,11 +595,13 @@
     const kernels = Array.from(new Set(dev.builds.map((b) => groups[b.g] && groups[b.g].kernel).filter(Boolean)));
     const totalFiles = showBuilds.reduce((acc, b) => acc + b.f.length, 0);
 
+    const hasCritical = Boolean(dev.flash && dev.flash.c);
     const metaBadges = [
       el("span", { class: "badge", text: dev.vendor }),
       ...kernels.map((k) => el("span", { class: k === "6.12" ? "badge badge-k612" : "badge badge-k618", text: "K" + k })),
       hasClean ? el("span", { class: "badge badge-clean", text: "Thuần" }) : null,
       hasPw ? el("span", { class: "badge badge-pw", text: "PassWall 2" }) : null,
+      hasCritical ? el("span", { class: "badge badge-critical", text: "🚨 Lưu ý Layout / Phần cứng" }) : null,
       el("span", { class: "badge", text: showBuilds.length + " phiên bản · " + totalFiles + " tệp" }),
     ];
 
@@ -538,13 +654,29 @@
         ]),
       ];
 
-      if (dev.warnings && dev.warnings.length) {
+      const critText = (dev.flash && dev.flash.c) ? String(dev.flash.c) : "";
+      const warnItems = Array.isArray(dev.warnings) ? dev.warnings : [];
+      if (critText || warnItems.length) {
+        const noticeChildren = [
+          el("div", { class: "critical-notice-head" }, [
+            el("span", { class: "critical-pill", text: critText ? "🚨 LƯU Ý ĐẶC BIỆT BẮT BUỘC ĐỌC" : "⚠️ LƯU Ý KỸ THUẬT & MODEM" }),
+            el("strong", { text: critText ? "Cảnh báo chống Brick & Phân vùng riêng cho " + dev.name : "Lưu ý khi nâng cấp & hỗ trợ Modem 4G/5G" }),
+          ]),
+        ];
+        if (critText) {
+          noticeChildren.push(el("p", { class: "critical-lead", text: critText }));
+        }
+        if (warnItems.length) {
+          noticeChildren.push(el("ul", { class: "critical-list" }, warnItems.map((w) => el("li", { text: w }))));
+        }
         bodyChildren.push(
-          el("div", { class: "warning-box" }, [
-            el("strong", { text: "⚠️ Lưu ý nạp firmware an toàn:" }),
-            el("ul", null, dev.warnings.map((w) => el("li", { text: w }))),
-          ])
+          el("div", { class: "critical-notice-box" + (critText ? " is-danger" : "") }, noticeChildren)
         );
+      }
+
+      const guideNode = renderFlashGuideSection(dev, showBuilds);
+      if (guideNode) {
+        bodyChildren.push(guideNode);
       }
 
       bodyChildren.push(
@@ -871,6 +1003,29 @@
       btn.addEventListener("click", () => switchTab(btn.dataset.tab || "devices", true));
     });
 
+    const safetyToggleBtn = document.getElementById("safety-toggle-btn");
+    const safetyBody = document.getElementById("safety-callout-body");
+    if (safetyToggleBtn && safetyBody) {
+      function applySafetyState(collapsed) {
+        safetyBody.classList.toggle("hidden", collapsed);
+        safetyToggleBtn.setAttribute("aria-expanded", collapsed ? "false" : "true");
+        safetyToggleBtn.textContent = collapsed ? "Xem 4 quy tắc ▼" : "Thu gọn ▲";
+      }
+      let savedCollapsed = false;
+      try {
+        savedCollapsed = localStorage.getItem("duydoan-safety-collapsed") === "1";
+      } catch (_) {}
+      applySafetyState(savedCollapsed);
+      safetyToggleBtn.addEventListener("click", () => {
+        const nextCollapsed = !safetyBody.classList.contains("hidden");
+        applySafetyState(nextCollapsed);
+        try {
+          if (nextCollapsed) localStorage.setItem("duydoan-safety-collapsed", "1");
+          else localStorage.removeItem("duydoan-safety-collapsed");
+        } catch (_) {}
+      });
+    }
+
     // Apply URL deep-link params (?q=, ?family=, ?pw=, ?vendor=, ?tab=)
     try {
       const params = new URLSearchParams(window.location.search);
@@ -994,3 +1149,4 @@
 
   document.addEventListener("DOMContentLoaded", boot);
 })();
+/* [/VERIFIED-GOLDEN] */
