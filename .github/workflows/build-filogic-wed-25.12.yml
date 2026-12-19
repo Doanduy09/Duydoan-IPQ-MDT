@@ -29,7 +29,7 @@ on:
       - '.github/scripts/build-firmware-portal.py'
       - '.github/workflows/build-*.yml'
       - '!.github/workflows/build-filogic-wed-25.12.yml'
-  # Driven nightly by Debian VM wave orchestrator (/usr/local/bin/daily_github_firmware_trigger.sh) with -r master -f release=true.
+  # Driven nightly by .github/workflows/nightly-orchestrator.yml (18/20 slot-packed controller, release=true).
   workflow_dispatch:
     inputs:
       target:
@@ -506,7 +506,7 @@ jobs:
         id: compile
         env:
           CCACHE_DIR: /mnt/build_wrt/.ccache
-          CCACHE_MAXSIZE: 1500M
+          CCACHE_MAXSIZE: 750M
           CCACHE_COMPRESS: 1
           CMAKE_POLICY_VERSION_MINIMUM: "3.5"
         run: |
@@ -518,7 +518,7 @@ jobs:
             "${{ matrix.tag_prefix }}" "filogic-wed-25.12" "${{ env.EXPECTED_BUILD_STACK }}" "${{ matrix.passwall }}" \
             "${{ env.RELEASE_SOURCE_SHA }}" "${BUILD_DATE}-r${{ github.run_id }}-a${{ github.run_attempt }}" > files/etc/doanduy_ota
           make -j$(nproc) || make -j1 V=s
-          ccache -M 1500M -c || true
+          ccache -M 750M -c || true
           ccache -s || true
           echo "status=success" >> "$GITHUB_OUTPUT"
 
@@ -547,12 +547,14 @@ jobs:
         id: organize
         if: steps.compile.outputs.status == 'success'
         run: |
+          rm -rf /mnt/build_wrt/build_dir /mnt/build_wrt/dl /mnt/build_wrt/tmp \
+                 /mnt/build_wrt/staging_dir/target-* /mnt/build_wrt/staging_dir/packages "$GITHUB_WORKSPACE/tmp"
           cd "${{ matrix.target_dir }}"
           rm -rf packages kernel-debug.tar.zst
           if [ "${{ matrix.copy_itb_to_bin }}" = "true" ]; then
             for itb in *sysupgrade.itb; do
               case "$itb" in
-                *viettel_32x6*|*viettel_nr3053*|*-ubootmod*) continue ;;
+                *initramfs*|*viettel_32x6*|*viettel_nr3053*|*-ubootmod*) continue ;;
               esac
               [ -f "$itb" ] && [ ! -f "${itb%.itb}.bin" ] && cp -f "$itb" "${itb%.itb}.bin"
             done
@@ -635,7 +637,7 @@ jobs:
               f"#### 🔍 Tìm Nhanh Thiết Bị Phổ Biến & Tên File Chuẩn (`Ctrl+F`):",
               "- **Viettel / SDMC NR3053 & Viettel 32X6**: U-Boot gốc NR3053 dùng **`sdmc_mt3053`** (bản **NoPassWall** có đủ `-factory.ubi` & `-squashfs-sysupgrade.bin`; bản **PassWall** nạp `-squashfs-sysupgrade.bin`); U-BootMod NR3053 dùng **`viettel_nr3053`** (`.itb`); **Viettel 32X6 (256MB/128MB, 1W+2L)** chỉ dùng **`viettel_32x6`** (`.itb`) — TUYỆT ĐỐI KHÔNG flash chéo ảnh/FIP giữa NR3053 và 32X6.",
               "- **ASUS TUF-AX4200 / AX4200Q / AX6000**: nằm trong bản phát hành **`MT7986-HNAT-WED`** (đã tích hợp sẵn HNAT + WED + TurboACC).",
-              "- **Ngoại lệ Flash Guard (`MT7981 PassWall2`)**: tự động loại 7 máy bộ nhớ flash nhỏ (`cetron_ct3003`, `gatonetworks_gdsp`, `iptime_ax3000m`, `iptime_ax3000q`, `iptime_ax3000se`, `iptime_ax3000sm`, `tplink_fr365-v1`) — các máy này dùng bản **NoPassWall**.",
+              "- **Ngoại lệ Flash Guard (`MT7981 PassWall2`)**: tự động loại 10 máy bộ nhớ flash nhỏ (`cetron_ct3003`, `elecom_wrc-x3000gs3`, `gatonetworks_gdsp`, `iptime_ax3000m`, `iptime_ax3000q`, `iptime_ax3000se`, `iptime_ax3000sm`, `mercusys_mr80x-v3`, `mercusys_mr85x`, `tplink_fr365-v1`) — các máy này dùng bản **NoPassWall**.",
               "",
               f"#### 📱 Bảng Chi Tiết {len(profiles)} Thiết Bị (Hãng / Tên Máy / Profile ID / Tên File):",
               "| Thiết bị (Model) | Profile ID | Các định dạng sẵn có |",

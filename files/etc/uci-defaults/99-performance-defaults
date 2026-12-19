@@ -26,7 +26,7 @@ if grep -qiE "mediatek|mt798" /proc/cpuinfo /sys/firmware/devicetree/base/compat
             fi
         fi
     fi
-elif grep -qiE "ipq95|ipq53|ipq807|ipq60|ipq40|qualcomm" /proc/cpuinfo /sys/firmware/devicetree/base/compatible 2>/dev/null; then
+elif grep -qiE "ipq95|ipq53|ipq807|ipq60|ipq50|ipq40|qualcomm|qcom" /proc/cpuinfo /sys/firmware/devicetree/base/compatible 2>/dev/null; then
     if [ -x /etc/init.d/qca-nss-ecm ] || [ -d /sys/module/qca_nss_drv ] || ls /etc/modules.d/*qca-nss* >/dev/null 2>&1; then
         # Qualcomm IPQ Full-NSS: BAT BUOC tat fw4 nf_flow_table & packet_steering de qca-nss-ecm doc quyen tang toc phan cung
         uci -q set network.globals.packet_steering='0'
