@@ -3951,6 +3951,7 @@ define Device/zbtlink_zbt-wg2626
 endef
 TARGET_DEVICES += zbtlink_zbt-wg2626
 
+# [VERIFIED-GOLDEN: wg3526-16m-lean-apk-profile | 2026-12-19 | DO NOT MODIFY UNLESS TARGETED]
 define Device/zbtlink_zbt-wg3526-16m
   $(Device/dsa-migration)
   $(Device/uimage-lzma-loader)
@@ -3958,11 +3959,19 @@ define Device/zbtlink_zbt-wg3526-16m
   DEVICE_VENDOR := Zbtlink
   DEVICE_MODEL := ZBT-WG3526
   DEVICE_VARIANT := 16M
-  DEVICE_PACKAGES := kmod-ata-ahci kmod-mmc-mtk kmod-mt7603 kmod-mt76x2 \
-	kmod-usb3 kmod-usb-ledtrig-usbport -uboot-envtools
+  DEVICE_PACKAGES := kmod-mmc-mtk kmod-mt7603 kmod-mt76x2 \
+	kmod-usb3 kmod-usb-ledtrig-usbport -uboot-envtools \
+	-block-mount -e2fsprogs -libext2fs -libe2p -libss -libcomerr \
+	-mkf2fs -f2fsck -libf2fs -kmod-fs-ext4 -kmod-fs-exfat -kmod-fs-f2fs \
+	-kmod-usb-storage-uas -kmod-usb-storage \
+	-luci-i18n-ttyd-vi -luci-app-ttyd -ttyd -libwebsockets-full -libuv \
+	-iperf3 -libiperf3 -htop -nano \
+	-usbmuxd -libimobiledevice -libimobiledevice-glue -libusbmuxd -libplist -libxml2 \
+	-kmod-usb-net-ipheth -kmod-usb-hid -kmod-usb-net-rtl8152 -r8152-firmware
   SUPPORTED_DEVICES += zbt-wg3526 zbt-wg3526-16M
 endef
 TARGET_DEVICES += zbtlink_zbt-wg3526-16m
+# [/VERIFIED-GOLDEN]
 
 define Device/zbtlink_zbt-wg3526-32m
   $(Device/dsa-migration)
