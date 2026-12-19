@@ -16,6 +16,7 @@ import datetime
 import hashlib
 import json
 import os
+import random
 import re
 import shutil
 import subprocess
@@ -526,11 +527,14 @@ def is_retryable(stderr_text: str) -> bool:
     )
     if any(m in s for m in non_retryable):
         return False
+    if "http 422" in s and "already_exists" in s:
+        return True
     markers = (
         "secondary rate limit",
         "abuse detection",
         "rate limit",
         "http 403",
+        "http 409",
         "http 429",
         "http 500",
         "http 502",
@@ -563,10 +567,10 @@ def run_with_backoff(desc: str, args, timeout=300) -> None:
             err = (res.stderr or res.stdout or "").strip()
 
         if attempt < max_attempts and (res is None or is_retryable(err)):
-            wait_s = BACKOFF_SCHEDULE[attempt - 1]
+            wait_s = BACKOFF_SCHEDULE[attempt - 1] + random.uniform(1.0, 6.0)
             print(
                 f"[WARN] {desc} failed (attempt {attempt}/{max_attempts}): {err[:240]} "
-                f"-> sleeping {wait_s}s before retry...",
+                f"-> sleeping {wait_s:.1f}s before retry...",
                 flush=True,
             )
             time.sleep(wait_s)
