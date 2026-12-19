@@ -1,4 +1,5 @@
 <!DOCTYPE html>
+<!-- [VERIFIED-GOLDEN: firmware-finder-portal-html-v3 | 2026-12-19 | DO NOT MODIFY UNLESS TARGETED] -->
 <html lang="vi">
 <head>
   <meta charset="utf-8">
@@ -67,6 +68,36 @@
       </div>
     </section>
 
+    <section id="flash-safety-callout" class="safety-callout" aria-label="Lưu ý quan trọng trước khi flash ROM">
+      <div class="safety-callout-head">
+        <div class="safety-title-wrap">
+          <span class="safety-badge-pill">🚨 LƯU Ý BẮT BUỘC</span>
+          <strong class="safety-heading">4 Quy Tắc Chống Brick Trước Khi Nạp Firmware (Đọc Kỹ Từng Máy Bên Dưới)</strong>
+        </div>
+        <button type="button" id="safety-toggle-btn" class="btn-ghost safety-toggle-btn" aria-expanded="true" aria-controls="safety-callout-body">
+          Thu gọn ▲
+        </button>
+      </div>
+      <div id="safety-callout-body" class="safety-rules-grid">
+        <div class="safety-rule-card rule-danger">
+          <strong>1. Tắt “Keep settings” khi đổi nhánh</strong>
+          <p>Bắt buộc bỏ tích <em>Giữ lại cấu hình</em> (hoặc dùng <code>sysupgrade -n</code>) khi chuyển giữa <code>mt_wifi (25.12)</code> ↔ <code>mt76 (K6.18)</code>, <code>Non-NSS</code> ↔ <code>Full-NSS 12.5</code>, hoặc từ ROM gốc sang Doanduy ROM.</p>
+        </div>
+        <div class="safety-rule-card rule-amber">
+          <strong>2. Chọn đúng Factory vs Sysupgrade</strong>
+          <p>Máy đang ở <strong>ROM gốc / U-Boot Recovery</strong> dùng tệp <code>Factory</code> hoặc <code>Initramfs</code>. Máy <strong>đã chạy OpenWrt cùng layout</strong> dùng tệp <code>Sysupgrade</code> (<code>.bin</code> / <code>.itb</code> / <code>.img.gz</code>).</p>
+        </div>
+        <div class="safety-rule-card rule-danger">
+          <strong>3. Đúng Layout U-Boot &amp; Biến Thể Máy</strong>
+          <p>Đối chiếu kỹ đáy máy (<code>v1/v2</code>, Flash <code>16M/32M</code>, <code>64M/128M</code>, <code>Stock</code> vs <code>U-BootMod / UBI</code>, <code>NR3053</code> vs <code>32X6</code>) và kiểm tra mã <code>SHA-256</code> khớp 100% trước khi nạp.</p>
+        </div>
+        <div class="safety-rule-card rule-info">
+          <strong>4. Cắm dây LAN &amp; Chờ 2–4 phút đầu</strong>
+          <p>Không rút nguồn khi đèn đang nháy ghi Flash. Cắm dây LAN vào <code>http://192.168.1.1</code> (<code>root</code> / không mật khẩu); bấm mở từng máy bên dưới để xem hướng dẫn flash riêng.</p>
+        </div>
+      </div>
+    </section>
+
     <div id="rebuild-banner" class="rebuild-banner hidden" role="status" aria-live="polite"></div>
 
     <nav class="tabs" role="tablist" aria-label="Mục hiển thị">
@@ -121,3 +152,4 @@
   <script src="app.js" defer></script>
 </body>
 </html>
+<!-- [/VERIFIED-GOLDEN] -->
