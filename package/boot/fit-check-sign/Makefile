@@ -21,6 +21,13 @@ define Package/fit-check-sign
   TITLE:=Verify U-Boot FIT images
 endef
 
+define Package/dumpimage
+  SECTION:=utils
+  CATEGORY:=Utilities
+  SUBMENU:=Boot Loaders
+  TITLE:=U-Boot dumpimage utility for FIT upgrade
+endef
+
 define Build/Configure
 	$(call Build/Compile/Default,tools-only_defconfig)
 	$(PKG_BUILD_DIR)/scripts/config --file $(PKG_BUILD_DIR)/.config \
@@ -43,4 +50,10 @@ define Package/fit-check-sign/install
 	$(INSTALL_BIN) $(PKG_BUILD_DIR)/tools/fit_check_sign $(1)/usr/bin/
 endef
 
+define Package/dumpimage/install
+	$(INSTALL_DIR) $(1)/usr/bin
+	$(INSTALL_BIN) $(PKG_BUILD_DIR)/tools/dumpimage $(1)/usr/bin/
+endef
+
 $(eval $(call BuildPackage,fit-check-sign))
+$(eval $(call BuildPackage,dumpimage))

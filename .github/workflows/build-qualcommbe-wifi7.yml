@@ -29,7 +29,7 @@ on:
       - '.github/scripts/build-firmware-portal.py'
       - '.github/workflows/build-*.yml'
       - '!.github/workflows/build-qualcommbe-wifi7.yml'
-  # Driven nightly by Debian VM wave orchestrator (/usr/local/bin/daily_github_firmware_trigger.sh) with -r master -f release=true.
+  # Driven nightly by .github/workflows/nightly-orchestrator.yml (18/20 slot-packed controller, release=true).
   workflow_dispatch:
     inputs:
       target:
@@ -153,7 +153,7 @@ jobs:
                   "target_dir": "bin/targets/qualcommbe/ipq53xx",
                   "base_title": "Qualcomm Wi-Fi 7 IPQ53xx (Flint 3 / GL-BE6500 / Xiaomi BE6500 / JDCloud BE6500 & ER2 | K6.18 PPE)",
                   "short_release": "[Wi-Fi 7 · IPQ53xx] Flint 3 / GL-BE6500 / Xiaomi BE6500 / JDCloud BE6500 & ER2 · K6.18 PPE",
-                  "short_release_pw": "[Wi-Fi 7 · IPQ53xx] Flint 3 / GL-BE6500 / Xiaomi BE6500 / JDCloud BE6500 & ER2 · K6.18 PPE",
+                  "short_release_pw": "[Wi-Fi 7 · IPQ53xx] Flint 3 / GL-BE6500 / JDCloud BE6500 & ER2 · K6.18 PPE",
                   "tag_base": "Duydoan-WiFi7-QualcommBE-IPQ53xx",
                   "copy_itb_to_bin": False,
               },
@@ -218,7 +218,7 @@ jobs:
     env:
       EXPECTED_BUILD_TARGET: ${{ matrix.target_dir }}
       EXPECTED_BUILD_STACK: ppe
-      REQUIRED_DEVICE_PROFILE: ${{ matrix.id == 'qualcommbe-ipq95xx' && 'xiaomi_be10000,xiaomi_be10000-pro,8devices_kiwi-dvk,askey_sbe1v1k,linksys_ln6001' || (matrix.id == 'qualcommbe-ipq53xx' && 'glinet_gl-be9300,glinet_gl-be6500,xiaomi_be6500,jdcloud_re-cs-06,jdcloud_re-cs-08' || '') }}
+      REQUIRED_DEVICE_PROFILE: ${{ matrix.id == 'qualcommbe-ipq95xx' && 'xiaomi_be10000,xiaomi_be10000-pro,8devices_kiwi-dvk,askey_sbe1v1k,linksys_ln6001' || (matrix.id == 'qualcommbe-ipq53xx' && ((matrix.passwall != true && matrix.passwall != 'true') && 'glinet_gl-be9300,glinet_gl-be6500,xiaomi_be6500,jdcloud_re-cs-06,jdcloud_re-cs-08' || 'glinet_gl-be9300,glinet_gl-be6500,jdcloud_re-cs-06,jdcloud_re-cs-08') || '') }}
 
     steps:
       - name: Checkout Branch (qualcommbe-wifi7)
@@ -480,9 +480,15 @@ jobs:
               fi
               ;;
             qualcommbe-ipq53xx)
-              for p in glinet_gl-be9300 glinet_gl-be6500 xiaomi_be6500 jdcloud_re-cs-06 jdcloud_re-cs-08; do
+              for p in glinet_gl-be9300 glinet_gl-be6500 jdcloud_re-cs-06 jdcloud_re-cs-08; do
                 grep -Fxq "$p" /tmp/final_profiles.txt || { echo "::error::qualcommbe-ipq53xx missing $p" >&2; exit 1; }
               done
+              if [ "${{ matrix.passwall }}" = "true" ]; then
+                grep -Fxq "xiaomi_be6500" /tmp/fg_excluded.txt || { echo "::error::qualcommbe-ipq53xx PW2 expected xiaomi_be6500 in Flash Guard exclusions" >&2; exit 1; }
+                ! grep -Fxq "xiaomi_be6500" /tmp/final_profiles.txt || { echo "::error::qualcommbe-ipq53xx PW2 MUST exclude xiaomi_be6500 (40 MiB SMEM)" >&2; exit 1; }
+              else
+                grep -Fxq "xiaomi_be6500" /tmp/final_profiles.txt || { echo "::error::qualcommbe-ipq53xx NoPW missing xiaomi_be6500" >&2; exit 1; }
+              fi
               ;;
           esac
           if grep -q '^CONFIG_USE_LLVM_BUILD=y$' .config; then
@@ -524,7 +530,7 @@ jobs:
         id: compile
         env:
           CCACHE_DIR: /mnt/build_wrt/.ccache
-          CCACHE_MAXSIZE: 1500M
+          CCACHE_MAXSIZE: 750M
           CCACHE_COMPRESS: 1
           CMAKE_POLICY_VERSION_MINIMUM: "3.5"
         run: |
@@ -536,7 +542,7 @@ jobs:
             "${{ matrix.tag_prefix }}" "qualcommbe-wifi7" "${{ env.EXPECTED_BUILD_STACK }}" "${{ matrix.passwall }}" \
             "${{ env.RELEASE_SOURCE_SHA }}" "${BUILD_DATE}-r${{ github.run_id }}-a${{ github.run_attempt }}" > files/etc/doanduy_ota
           make -j$(nproc) || make -j1 V=s
-          ccache -M 1500M -c || true
+          ccache -M 750M -c || true
           ccache -s || true
           echo "status=success" >> "$GITHUB_OUTPUT"
 
@@ -565,10 +571,13 @@ jobs:
         id: organize
         if: steps.compile.outputs.status == 'success'
         run: |
+          rm -rf /mnt/build_wrt/build_dir /mnt/build_wrt/dl /mnt/build_wrt/tmp \
+                 /mnt/build_wrt/staging_dir/target-* /mnt/build_wrt/staging_dir/packages "$GITHUB_WORKSPACE/tmp"
           cd "${{ matrix.target_dir }}"
           rm -rf packages kernel-debug.tar.zst
           if [ "${{ matrix.copy_itb_to_bin }}" = "true" ]; then
             for itb in *sysupgrade.itb; do
+              case "$itb" in *initramfs*) continue ;; esac
               [ -f "$itb" ] && [ ! -f "${itb%.itb}.bin" ] && cp -f "$itb" "${itb%.itb}.bin"
             done
           fi
@@ -644,7 +653,7 @@ jobs:
               f"* **Compilation Mode**: Unified Multi-Device Build (**{len(profiles)} thiết bị**)",
               "",
               "#### 🔍 Tìm Nhanh Thiết Bị Phổ Biến (`Ctrl+F`):",
-              "- **Xiaomi BE7000 (`xiaomi_be7000`)**: chỉ build ở bản **NoPassWall** (giới hạn 40 MiB SMEM; PassWall2 tự động loại bỏ bởi Flash Guard).",
+              "- **Xiaomi BE7000 / BE7000 Pro / BE6500 (`xiaomi_be7000`, `xiaomi_be7000-pro`, `xiaomi_be6500`)**: chỉ build ở bản **NoPassWall** (giới hạn 40 MiB SMEM; PassWall2 tự động loại bỏ bởi Flash Guard).",
               "- **GL.iNet Flint 3 (`glinet_gl-be9300`) & JDCloud BE6500/ER2 (`jdcloud_re-cs-06`/`08`)**: hỗ trợ cả NoPassWall & PassWall 2 trên `IPQ53xx`.",
               "",
               f"#### 📱 Bảng Chi Tiết {len(profiles)} Thiết Bị (Hãng / Tên Máy / Profile ID / Tên File):",

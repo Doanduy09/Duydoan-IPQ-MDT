@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # [VERIFIED-GOLDEN: board-catalog-branch-passwall-fix | 2026-12-17 | DO NOT MODIFY UNLESS TARGETED]
-"""Build unified searchable 300+ Board Catalog (ota-manifest/catalog.json + .sig) from the 22 published ota-manifest/*.json files."""
+"""Build unified searchable 560+ Board Catalog (ota-manifest/catalog.json + .sig) from the 26 published ota-manifest/*.json files."""
 import base64
 import datetime
 import json

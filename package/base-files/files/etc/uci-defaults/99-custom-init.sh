@@ -135,6 +135,10 @@ if [ -f /etc/init.d/irqbalance ] && [ "$(uname -m 2>/dev/null)" != "x86_64" ]; t
     /etc/init.d/irqbalance disable 2>/dev/null || true
     /etc/init.d/irqbalance stop 2>/dev/null || true
 fi
+if [ -x /usr/bin/device_opt.sh ] && [ -x /etc/init.d/mtk_smp ]; then
+    /etc/init.d/mtk_smp disable 2>/dev/null || true
+    /etc/init.d/mtk_smp stop 2>/dev/null || true
+fi
 
 # 8. Safe read-only auto-mount for ALREADY-formatted internal eMMC data partitions (>= 4 GiB, NO auto-format/resize)
 if [ "$(uname -m 2>/dev/null)" != "x86_64" ] && ! grep -qi rockchip /proc/device-tree/compatible /sys/firmware/devicetree/base/compatible 2>/dev/null; then

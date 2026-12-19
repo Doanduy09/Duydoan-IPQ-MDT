@@ -149,6 +149,9 @@ define Device/xiaomi_be6500
 	BLOCKSIZE := 128k
 	PAGESIZE := 2048
 	SOC := ipq5312
+	IMAGE_SIZE := 36864k
+	IMAGE/factory.ubi := append-ubi | check-size
+	IMAGE/sysupgrade.bin := sysupgrade-tar | append-metadata | check-size 34816k
 	SUPPORTED_DEVICES += xiaomi,be6500
 	DEVICE_PACKAGES := kmod-ath12k ath12k-firmware-ipq5332-ddwrt \
 		ath12k-firmware-qcn9274-ddwrt ipq-wifi-xiaomi_be6500
