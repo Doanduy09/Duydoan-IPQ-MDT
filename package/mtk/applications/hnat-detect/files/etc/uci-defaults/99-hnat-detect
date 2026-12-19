@@ -4,3 +4,6 @@
 uci set firewall.hnat_detect=include || exit 1
 uci set firewall.hnat_detect.type=script || exit 1
 uci set firewall.hnat_detect.path='/usr/share/hnat-detect/firewall.sh'
+uci commit firewall
+
+exit 0

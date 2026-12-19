@@ -73,7 +73,7 @@ GROUP_SPECS: dict[str, dict] = {
         "kernel": "6.18",
         "accel": "Qualcomm PPE + ath12k Wi-Fi 7",
         "passwall": True,
-        "title_base": "[Wi-Fi 7 · IPQ53xx] Flint 3 / GL-BE6500 / Xiaomi BE6500 / JDCloud BE6500 & ER2 · K6.18 PPE · PassWall2",
+        "title_base": "[Wi-Fi 7 · IPQ53xx] Flint 3 / GL-BE6500 / JDCloud BE6500 & ER2 · K6.18 PPE · PassWall2",
     },
     "Duydoan-6.12-Filogic-MT7981-HNAT-WED": {
         "order": 5,
@@ -1327,7 +1327,7 @@ def sync_releases_clean(
                 kind = "title+body" if (not title_same and not body_same) else ("body" if not body_same else "title")
                 print(f"  [SYNC {kind}] {tag} -> {target_title}", flush=True)
 
-    # Update ota-manifest release title + clean directory body (NEVER touches its 24 JSON/sig assets)
+    # Update ota-manifest release title + clean directory body (NEVER touches its 54 JSON/sig assets)
     chk_ota = subprocess.run(
         ["gh", "release", "view", "ota-manifest", "--repo", repo],
         stdout=subprocess.DEVNULL,

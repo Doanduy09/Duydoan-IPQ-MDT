@@ -196,6 +196,7 @@ jobs:
               "NOTICE"
               "SECURITY.md"
               "package/luci-app-turboacc"
+              "package/luci-app-openfi"
             )
             if [ "$BRANCH" = "rockchip" ]; then
               PROTECTED_PATHS+=(
@@ -221,6 +222,7 @@ jobs:
                 "package/boot/uboot-rockchip/patches/002-04-v2027.04-rockchip-rk3528-Split-out-common-NanoPi-u-boot.dtsi.patch"
                 "package/boot/uboot-rockchip/patches/002-05-v2027.04-board-rockchip-Add-common-NanoPi-RK3528-board-target.patch"
                 "package/boot/uboot-rockchip/patches/002-06-v2027.04-board-rockchip-Add-FriendlyElec-NanoPi-R28S.patch"
+                "package/boot/uboot-rockchip/patches/101-nanopc-t4-fix-memory-unstability.patch"
                 "package/boot/uboot-rockchip/patches/104-nanopc-t4-fix-memory-unstability.patch"
                 "package/boot/uboot-rockchip/patches/106-board-rockchip-add-HINLINK-H66K-H68K.patch"
                 "package/boot/uboot-rockchip/patches/107-board-rockchip-add-HINLINK-H28K.patch"

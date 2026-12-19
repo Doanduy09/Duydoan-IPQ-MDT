@@ -1729,6 +1729,7 @@ define Device/elecom_wrc-x3000gs3
   DEVICE_MODEL := WRC-X3000GS3
   DEVICE_DTS := mt7981b-elecom-wrc-x3000gs3
   DEVICE_DTS_DIR := ../dts
+  IMAGE_SIZE := 46080k
   IMAGES += factory.bin
   IMAGE/sysupgrade.bin := sysupgrade-tar | append-metadata
   IMAGE/factory.bin := sysupgrade-tar | mstc-header 5.04(XZQ.0)b90 COMD | \
@@ -2669,6 +2670,7 @@ define Device/mercusys_mr80x-v3
   UBINIZE_OPTS := -E 5
   BLOCKSIZE := 128k
   PAGESIZE := 2048
+  IMAGE_SIZE := 46080k
   IMAGE/sysupgrade.bin := sysupgrade-tar | append-metadata
 endef
 TARGET_DEVICES += mercusys_mr80x-v3
@@ -2682,6 +2684,7 @@ define Device/mercusys_mr85x
   UBINIZE_OPTS := -E 5
   BLOCKSIZE := 128k
   PAGESIZE := 2048
+  IMAGE_SIZE := 46080k
   IMAGE/sysupgrade.bin := sysupgrade-tar | append-metadata
 endef
 TARGET_DEVICES += mercusys_mr85x

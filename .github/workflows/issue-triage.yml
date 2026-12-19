@@ -37,7 +37,7 @@ jobs:
           if re.search(r"rockchip|nanopi|orangepi|opi5|r4s|r5s|r6s|x86", text):
               hints.append("🔧 **Gợi ý Rockchip / x86-64:** Giải nén `.img.gz` khi ghi thẻ TF/eMMC lần đầu, hoặc nạp trực tiếp `.img.gz` trong LuCI khi nâng cấp.")
           if re.search(r"l860|l850|xmm|8087|fm350|em9190|rm520|rm502", text):
-              hints.append("📡 **Gợi ý Modem 4G/5G (XMM / MBIM / QMI):** Nâng cấp `luci-app-doanduy-modem >= v2.9.0-r201` (hỗ trợ gốc Intel XMM `ttyACM2`+`cdc_ncm` cho Fibocom L860-GL/L850-GL, MBIM cho Sierra EM9190/Quectel RM502Q/RM520N và NCM/RNDIS cho FM350-GL).")
+              hints.append("📡 **Gợi ý Modem 4G/5G (XMM / MBIM / QMI):** Nâng cấp `luci-app-doanduy-modem >= v2.9.0-r215` (hỗ trợ gốc Intel XMM `ttyACM2`+`cdc_ncm` cho Fibocom L860-GL/L850-GL, MBIM cho Sierra EM9190/Quectel RM502Q/RM520N và NCM/RNDIS cho FM350-GL).")
           if hints:
               body = "Chào bạn, cảm ơn đã báo lỗi cho **Duydoan-IPQ-MDT**!\n\n" + "\n\n".join(hints)
               subprocess.run(["gh", "issue", "comment", num, "--repo", repo, "--body", body], check=False)
