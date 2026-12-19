@@ -16,6 +16,11 @@ PKG_FLAGS:=nonshared
 
 include $(INCLUDE_DIR)/package.mk
 
+define Build/Prepare
+	$(call Build/Prepare/Default)
+	[ ! -d ./files/ ] || $(CP) ./files/. $(PKG_BUILD_DIR)/
+endef
+
 define Build/Compile
 endef
 
@@ -31,7 +36,11 @@ endef
 
 ALLWIFIBOARDS:= \
 	xiaomi_be10000 \
+	xiaomi_be10000-pro \
 	xiaomi_be7000 \
+	xiaomi_be7000-pro \
+	xiaomi_be6500 \
+	glinet_gl-be6500 \
 	jdcloud_re-cs-06 \
 	ubnt_utr \
 	tplink_deco-m5 \
@@ -360,5 +369,9 @@ $(eval $(call generate-ipq-wifi-package,jdcloud_re-cs-06,JDCloud RE-CS-06))
 $(eval $(call generate-ipq-wifi-package,xiaomi_be7000,Xiaomi BE7000))
 
 $(eval $(call generate-ipq-wifi-package,xiaomi_be10000,Xiaomi BE10000))
+$(eval $(call generate-ipq-wifi-package,xiaomi_be10000-pro,Xiaomi BE10000 Pro))
+$(eval $(call generate-ipq-wifi-package,xiaomi_be7000-pro,Xiaomi BE7000 Pro))
+$(eval $(call generate-ipq-wifi-package,xiaomi_be6500,Xiaomi BE6500))
+$(eval $(call generate-ipq-wifi-package,glinet_gl-be6500,GL.iNet GL-BE6500))
 
 $(foreach PACKAGE,$(ALLWIFIPACKAGES),$(eval $(call BuildPackage,$(PACKAGE))))

@@ -82,6 +82,18 @@ define Device/xiaomi_be7000
 endef
 TARGET_DEVICES += xiaomi_be7000
 
+define Device/xiaomi_be7000-pro
+	$(call Device/xiaomi_be7000-common)
+	DEVICE_MODEL := BE7000 Pro
+	SOC := ipq9574
+	IMAGE_SIZE := 36864k
+	IMAGE/factory.ubi := append-ubi | check-size
+	IMAGE/sysupgrade.bin := sysupgrade-tar | append-metadata | check-size 34816k
+	DEVICE_PACKAGES += ipq-wifi-xiaomi_be7000-pro
+	SUPPORTED_DEVICES += xiaomi,be7000-pro
+endef
+TARGET_DEVICES += xiaomi_be7000-pro
+
 define Device/xiaomi_be10000-common
 	$(call Device/FitImage)
 	$(call Device/UbiFit)
@@ -100,3 +112,12 @@ define Device/xiaomi_be10000
 	DEVICE_PACKAGES += ipq-wifi-xiaomi_be10000
 endef
 TARGET_DEVICES += xiaomi_be10000
+
+define Device/xiaomi_be10000-pro
+	$(call Device/xiaomi_be10000-common)
+	DEVICE_MODEL := BE10000 Pro
+	SOC := ipq9574
+	DEVICE_PACKAGES += ipq-wifi-xiaomi_be10000-pro
+	SUPPORTED_DEVICES += xiaomi,be10000-pro
+endef
+TARGET_DEVICES += xiaomi_be10000-pro

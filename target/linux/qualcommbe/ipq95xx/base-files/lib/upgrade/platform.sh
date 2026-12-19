@@ -135,7 +135,9 @@ platform_check_image() {
 		return 0
 		;;
 	xiaomi,be7000|\
-	xiaomi,be10000)
+	xiaomi,be7000-pro|\
+	xiaomi,be10000|\
+	xiaomi,be10000-pro)
 		nand_do_platform_check "$(board_name)" "$1" || return 74
 		nand_tar_capacity_preflight "$(board_name)" "$1" "${CI_UBIPART:-ubi}" || return 74
 		return 0
@@ -160,7 +162,9 @@ platform_do_upgrade() {
 		emmc_do_upgrade "$1"
 		;;
 	xiaomi,be7000|\
-	xiaomi,be10000)
+	xiaomi,be7000-pro|\
+	xiaomi,be10000|\
+	xiaomi,be10000-pro)
 		nand_tar_capacity_preflight "$(board_name)" "$1" "${CI_UBIPART:-ubi}" || return 74
 		nand_do_upgrade "$1"
 		;;

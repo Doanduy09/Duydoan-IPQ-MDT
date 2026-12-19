@@ -1,8 +1,42 @@
 REQUIRE_IMAGE_METADATA=1
 RAMFS_COPY_BIN='dumpimage'
 
+remove_oem_ubi_rootfs() {
+	local mtdnum
+	local ubidev
+	local ubivol
+
+	mtdnum=$(find_mtd_index "$CI_UBIPART")
+	if [ -z "$mtdnum" ]; then
+		echo "Unable to find UBI MTD partition $CI_UBIPART"
+		return 1
+	fi
+
+	ubidev=$(nand_find_ubi "$CI_UBIPART")
+	if [ -z "$ubidev" ]; then
+		ubiattach --mtdn="$mtdnum" || return 1
+		ubidev=$(nand_find_ubi "$CI_UBIPART")
+	fi
+
+	[ -n "$ubidev" ] || return 1
+
+	ubivol=$(nand_find_volume "$ubidev" ubi_rootfs)
+	[ -z "$ubivol" ] || {
+		echo "Removing legacy ubi_rootfs volume"
+		ubirmvol "/dev/$ubidev" --name=ubi_rootfs || return 1
+	}
+}
+
 platform_do_upgrade() {
 	case "$(board_name)" in
+	gl.inet,gl-be6500)
+		CI_UBIPART="rootfs"
+		remove_oem_ubi_rootfs || return 1
+		nand_do_upgrade "$1"
+		;;
+	xiaomi,be6500)
+		nand_do_upgrade "$1"
+		;;
 	jdcloud,re-cs-06|\
 	jdcloud,re-cs-08)
 		CI_KERNPART="0:HLOS"
@@ -25,8 +59,10 @@ platform_check_image() {
 	[ "$#" -gt 1 ] && return 1
 
 	case "$(board_name)" in
+	gl.inet,gl-be6500|\
 	jdcloud,re-cs-06|\
-	jdcloud,re-cs-08)
+	jdcloud,re-cs-08|\
+	xiaomi,be6500)
 		return 0
 		;;
 	gl.inet,gl-be9300)

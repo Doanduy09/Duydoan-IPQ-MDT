@@ -17,7 +17,7 @@
 . /lib/functions/system.sh
 
 case "$(board_name)" in
-gl.inet,gl-be9300) ;;
+gl.inet,gl-be9300|gl.inet,gl-be6500) ;;
 *) exit 0 ;;
 esac
 

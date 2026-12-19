@@ -11,12 +11,14 @@ ipq53xx_setup_interfaces()
 	local board="$1"
 
 	case "$board" in
-	jdcloud,re-cs-06)
+	jdcloud,re-cs-06|\
+	xiaomi,be6500)
 		ucidef_set_interfaces_lan_wan "lan1 lan2 lan3" "wan"
 		;;
 	jdcloud,re-cs-08)
 		ucidef_set_interfaces_lan_wan "lan1 lan2 lan3 sfp" "wan"
 		;;
+	gl.inet,gl-be6500|\
 	gl.inet,gl-be9300)
 		ucidef_set_interfaces_lan_wan "lan1 lan2 lan3 lan4" "wan"
 		;;

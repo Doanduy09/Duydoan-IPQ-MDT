@@ -1,5 +1,7 @@
 DTS_DIR := $(DTS_DIR)/qcom
 
+DEVICE_VARS += BOOT_SCRIPT
+
 metadata_gl_json = \
 	'{ $(if $(IMAGE_METADATA),$(IMAGE_METADATA)$(comma)) \
 		"metadata_version": "1.1", \
@@ -29,6 +31,18 @@ define Build/append-gl-metadata
 		ucert -A -c "$@.ucert" -x "$@.sig" ;\
 		fwtool -S "$@.ucert" "$@" ;\
 	})
+endef
+
+define Build/gl-ipq-factory-nand
+	$(CP) $(BOOT_SCRIPT) $(KDIR_TMP)/
+	$(TOPDIR)/scripts/mkits-qsdk-ipq-image.sh \
+		$@.its \
+		$(KDIR_TMP)/$(notdir $(BOOT_SCRIPT)) \
+		ubi \
+		$@
+	PATH=$(LINUX_DIR)/scripts/dtc:$(PATH) mkimage -f $@.its $@.new
+	@mv $@.new $@
+	$(RM) $@.its $(KDIR_TMP)/$(notdir $(BOOT_SCRIPT))
 endef
 
 define Build/gl-be9300-factory
@@ -105,3 +119,38 @@ define Device/jdcloud_re-cs-08
 	IMAGE/factory.bin := append-kernel | pad-to $$(KERNEL_SIZE) | append-rootfs | append-metadata
 endef
 TARGET_DEVICES += jdcloud_re-cs-08
+
+define Device/glinet_gl-be6500
+	$(call Device/FitImage)
+	$(call Device/UbiFit)
+	DEVICE_VENDOR := GL.iNet
+	DEVICE_MODEL := GL-BE6500
+	DEVICE_DTS_CONFIG := config@mi01.2
+	KERNEL_INSTALL := 1
+	BLOCKSIZE := 256k
+	PAGESIZE := 4096
+	SOC := ipq5322
+	BOOT_SCRIPT := glinet_gl-be6500.bootscript
+	SUPPORTED_DEVICES += gl.inet,gl-be6500
+	IMAGES += factory.bin
+	IMAGE/factory.bin := append-ubi | gl-ipq-factory-nand
+	DEVICE_PACKAGES := kmod-ath12k ath12k-firmware-ipq5332-ddwrt \
+		ath12k-firmware-qcn9274-ddwrt ipq-wifi-glinet_gl-be6500 \
+		kmod-hwmon-pwmfan kmod-dsa-rtl837x
+endef
+TARGET_DEVICES += glinet_gl-be6500
+
+define Device/xiaomi_be6500
+	$(call Device/FitImage)
+	$(call Device/UbiFit)
+	DEVICE_VENDOR := Xiaomi
+	DEVICE_MODEL := BE6500
+	DEVICE_DTS_CONFIG := config@mi01.2
+	BLOCKSIZE := 128k
+	PAGESIZE := 2048
+	SOC := ipq5312
+	SUPPORTED_DEVICES += xiaomi,be6500
+	DEVICE_PACKAGES := kmod-ath12k ath12k-firmware-ipq5332-ddwrt \
+		ath12k-firmware-qcn9274-ddwrt ipq-wifi-xiaomi_be6500
+endef
+TARGET_DEVICES += xiaomi_be6500

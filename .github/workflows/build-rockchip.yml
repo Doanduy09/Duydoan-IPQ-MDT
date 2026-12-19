@@ -1,6 +1,6 @@
-name: "[1-Build] 06 - Rockchip ARMv8 (70 Boards | K6.18)"
+name: "[1-Build] 06 - Rockchip ARMv8 (71 Boards | K6.18)"
 
-run-name: "[1-Build] Rockchip ARMv8 · 70 Boards (K6.18 | PassWall=${{ inputs.passwall || 'both' }})"
+run-name: "[1-Build] Rockchip ARMv8 · 71 Boards (K6.18 | PassWall=${{ inputs.passwall || 'both' }})"
 
 on:
   push:
@@ -131,10 +131,10 @@ jobs:
                   "config": "rockchip_armv8_all.config",
                   "target_dir": "bin/targets/rockchip/armv8",
                   "passwall": pw,
-                  "title": f"Rockchip ARMv8 (K6.18 | mac80211 | 70 Boards: R2S..R6S, R66S/R68S, T68M, OPi5+, Radxa) {badge}",
+                  "title": f"Rockchip ARMv8 (K6.18 | mac80211 | 71 Boards: R2S..R6S/R28S/R76S, R66S/R68S, T68M, OPi5+, Radxa) {badge}",
                   "job_title": f"[rockchip] Rockchip ARMv8 (K6.18) {badge}",
                   "tag_prefix": tag_prefix,
-                  "release_title": f"[K6.18 · Rockchip] ARMv8 70 Boards (R2S..R6S, OPi5+, Radxa) · {short_pw}",
+                  "release_title": f"[K6.18 · Rockchip] ARMv8 71 Boards (R2S..R6S/R28S/R76S, OPi5+, Radxa) · {short_pw}",
               })
           print(json.dumps({"include": include}))
           PYEOF

@@ -44,8 +44,9 @@ done
 [ "$needs_country" = 1 ] || exit 0
 
 art=$(find_mmc_part "0:ART")
+[ -n "$art" ] || art=$(find_mtd_part "0:art")
 [ -n "$art" ] || {
-	logger -t "$LOG_TAG" -p daemon.warn "ART partition (0:ART) not found; cannot set country automatically"
+	logger -t "$LOG_TAG" -p daemon.warn "ART partition (0:ART / 0:art) not found; cannot set country automatically"
 	exit 0
 }
 

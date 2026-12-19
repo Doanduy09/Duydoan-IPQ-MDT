@@ -29,10 +29,14 @@ GENERATED_TAG_RE = re.compile(r"(.+-)\d{4}\.\d{2}\.\d{2}-\d{4}(?:-r\d+-a\d+)?")
 ACTIVE_CACHE_PREFIXES = sorted(
     [
         "wrt-master-mediatek-filogic-",
+        "wrt-master-mediatek-mt7622-",
+        "wrt-master-qualcommax-ipq50xx-",
         "wrt-master-ramips-mt7621-",
         "wrt-master-ipq40xx-generic-",
         "wrt-master-x86-64-",
         "wrt-master-passwall-mediatek-filogic-",
+        "wrt-master-passwall-mediatek-mt7622-",
+        "wrt-master-passwall-qualcommax-ipq50xx-",
         "wrt-master-passwall-ramips-mt7621-",
         "wrt-master-passwall-ipq40xx-generic-",
         "wrt-master-passwall-x86-64-",
