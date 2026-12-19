@@ -1,5 +1,5 @@
 #!/bin/sh
-# [VERIFIED-GOLDEN: unified-ipq-mtk-kmod-master | 2026-12-05 | SINGLE SOURCE OF TRUTH ACROSS ALL 6 BRANCHES]
+# [VERIFIED-GOLDEN: unified-ipq-mtk-kmod-master-v26g | 2026-12-19 | SINGLE SOURCE OF TRUTH ACROSS ALL 6 BRANCHES]
 # Unified Master Kmod, Firmware & Userspace Standard for ALL Qualcomm IPQ/QualcommBE, MediaTek, Rockchip & x86 Routers
 # Audited across all 6 branches (master, master-passwall, filogic-wed-25.12, qualcomm-nss-25.12, rockchip, qualcommbe-wifi7)
 set -e
@@ -49,6 +49,9 @@ if [ "$MODE" = "check" ]; then
     fi
 
     req="kmod-usb-net kmod-usb-net-qmi-wwan kmod-usb-net-cdc-mbim kmod-usb-net-cdc-ncm kmod-usb-net-huawei-cdc-ncm kmod-usb-serial-option kmod-nft-offload kmod-nf-flow usb-modeswitch uqmi umbim atinout"
+    if [ "$STACK" != "ppe" ]; then
+        req="$req bcp38 luci-app-bcp38"
+    fi
     case "$STACK" in
         lean)
             req="$req bridger luci-app-turboacc"
@@ -163,6 +166,8 @@ CONFIG_PACKAGE_bridger=y
 CONFIG_PACKAGE_luci-app-turboacc=y
 CONFIG_PACKAGE_luci-i18n-turboacc-vi=y
 CONFIG_PACKAGE_atinout=y
+CONFIG_PACKAGE_bcp38=y
+CONFIG_PACKAGE_luci-app-bcp38=y
 CONFIG_PACKAGE_umbim=y
 CONFIG_PACKAGE_uqmi=y
 CONFIG_PACKAGE_sms-tool=y
@@ -294,6 +299,8 @@ CONFIG_PACKAGE_bridger=y
 CONFIG_PACKAGE_luci-app-turboacc=y
 CONFIG_PACKAGE_luci-i18n-turboacc-vi=y
 CONFIG_PACKAGE_atinout=y
+CONFIG_PACKAGE_bcp38=y
+CONFIG_PACKAGE_luci-app-bcp38=y
 CONFIG_PACKAGE_umbim=y
 CONFIG_PACKAGE_uqmi=y
 CONFIG_PACKAGE_sms-tool=y
@@ -551,6 +558,8 @@ CONFIG_PACKAGE_kmod-usbmon=y
 
 # --- 8. DoanDuy 5G (uqmi + umbim + atinout), Auto-Mesh Tools & LuCI VI ---
 CONFIG_PACKAGE_atinout=y
+CONFIG_PACKAGE_bcp38=y
+CONFIG_PACKAGE_luci-app-bcp38=y
 CONFIG_PACKAGE_umbim=y
 CONFIG_PACKAGE_uqmi=y
 CONFIG_PACKAGE_sms-tool=y
@@ -615,7 +624,7 @@ CONFIG_PACKAGE_coreutils-stty=y
 CONFIG_PACKAGE_usign=y
 CONFIG_VERSION_DIST="Doanduy"
 EOF
-  if grep -qE '^CONFIG_TARGET_(x86_64|rockchip|mediatek_filogic|qualcommax|qualcommbe)=y$' "$CFG"; then
+  if grep -qE '^CONFIG_TARGET_(x86_64|rockchip|mediatek_filogic|mediatek_mt7622|qualcommax|qualcommbe)=y$' "$CFG"; then
     echo "CONFIG_PACKAGE_kmod-iosm=y" >> "$CFG"
   fi
   if grep -q '^define KernelPackage/nf-conntrack6$' package/kernel/linux/modules/netfilter.mk 2>/dev/null; then
@@ -638,7 +647,7 @@ else
 fi
 
 # Enable lightweight SFTP server for WinSCP/MobaXterm file management on spacious-flash targets
-if grep -qE '^CONFIG_TARGET_(qualcommax|qualcommbe|rockchip|x86)=y$' "$CFG"; then
+if grep -qE '^CONFIG_TARGET_(qualcommax|qualcommbe|mediatek_mt7622|rockchip|x86)=y$' "$CFG"; then
   echo "CONFIG_PACKAGE_openssh-sftp-server=y" >> "$CFG"
 fi
 
@@ -679,8 +688,6 @@ EOF
 if grep -q '^CONFIG_TARGET_qualcommax=y$' "$CFG"; then
   cat << 'EOF' >> "$CFG"
 CONFIG_PACKAGE_iwinfo=y
-CONFIG_PACKAGE_kmod-qca-nss-dp=y
-CONFIG_PACKAGE_kmod-qca-ssdk=y
 CONFIG_PACKAGE_kmod-dsa=y
 CONFIG_PACKAGE_kmod-dsa-qca8k=y
 CONFIG_PACKAGE_kmod-phy-qca83xx=y
@@ -698,9 +705,11 @@ CONFIG_PACKAGE_cpufreq=y
 CONFIG_PACKAGE_luci-app-cpufreq=y
 EOF
 
-  # Full-NSS 12.5 Hardware Offload Suite (qualcomm-nss-25.12)
+  # Full-NSS 12.5 Hardware Offload Suite (qualcomm-nss-25.12) vs Upstream K6.18 Non-NSS (qualcommax/ipq50xx)
   if grep -q '^CONFIG_ATH11K_NSS_SUPPORT=y$' "$CFG"; then
     cat << 'EOF' >> "$CFG"
+CONFIG_PACKAGE_kmod-qca-nss-dp=y
+CONFIG_PACKAGE_kmod-qca-ssdk=y
 CONFIG_PACKAGE_kmod-qca-nss-drv=y
 CONFIG_PACKAGE_kmod-qca-nss-ecm=y
 CONFIG_PACKAGE_kmod-qca-nss-crypto=y
@@ -724,6 +733,12 @@ CONFIG_PACKAGE_kmod-qca-nss-drv-mirror=y
 CONFIG_PACKAGE_kmod-qca-nss-drv-lag-mgr=y
 CONFIG_PACKAGE_kmod-qca-nss-drv-netlink=y
 EOF
+  else
+    cat << 'EOF' >> "$CFG"
+CONFIG_PACKAGE_bridger=y
+CONFIG_PACKAGE_luci-app-turboacc=y
+CONFIG_PACKAGE_luci-i18n-turboacc-vi=y
+EOF
   fi
 fi
 
@@ -731,11 +746,13 @@ fi
 # [B2] QUALCOMMBE (IPQ95xx / IPQ53xx) WI-FI 7 & PPE HARDWARE KMODS (qualcommbe-wifi7)
 # ==============================================================================
 if grep -q '^CONFIG_TARGET_qualcommbe=y$' "$CFG"; then
-  # On LEDE-derived qualcommbe-wifi7, package/lean/default-settings is Chinese-only, firewall4 is pure nftables,
-  # and IPQ53xx 0:HLOS physical eMMC partition is 7 MiB (7168k): disable DWARF/BTF/BPF_EVENTS kernel bloat.
-  sed -i '/^CONFIG_PACKAGE_default-settings=/d; /^CONFIG_PACKAGE_iptables-nft=/d; /^CONFIG_PACKAGE_ip6tables-nft=/d; /^CONFIG_PACKAGE_iptables-mod-ipopt=/d; /^CONFIG_PACKAGE_kmod-ipt-ipopt=/d; /^CONFIG_KERNEL_DEBUG_INFO/d; /^CONFIG_KERNEL_BPF_EVENTS=/d; /^CONFIG_KERNEL_KPROBES=/d; /^CONFIG_KERNEL_BPF_STREAM_PARSER=/d; /^CONFIG_COLLECT_KERNEL_DEBUG=/d' "$CFG"
+  # On LEDE-derived qualcommbe-wifi7, package/lean/default-settings is Chinese-only, firewall4 is pure nftables
+  # (coolsnowwolf bcp38 r6 depends on legacy +ipset/fw3), and IPQ53xx 0:HLOS eMMC partition is 7 MiB (7168k).
+  sed -i '/^CONFIG_PACKAGE_default-settings=/d; /^CONFIG_PACKAGE_bcp38=/d; /^CONFIG_PACKAGE_luci-app-bcp38=/d; /^CONFIG_PACKAGE_iptables-nft=/d; /^CONFIG_PACKAGE_ip6tables-nft=/d; /^CONFIG_PACKAGE_iptables-mod-ipopt=/d; /^CONFIG_PACKAGE_kmod-ipt-ipopt=/d; /^CONFIG_KERNEL_DEBUG_INFO/d; /^CONFIG_KERNEL_BPF_EVENTS=/d; /^CONFIG_KERNEL_KPROBES=/d; /^CONFIG_KERNEL_BPF_STREAM_PARSER=/d; /^CONFIG_COLLECT_KERNEL_DEBUG=/d' "$CFG"
   cat << 'EOF' >> "$CFG"
 # CONFIG_PACKAGE_default-settings is not set
+# CONFIG_PACKAGE_bcp38 is not set
+# CONFIG_PACKAGE_luci-app-bcp38 is not set
 # CONFIG_PACKAGE_iptables-nft is not set
 # CONFIG_PACKAGE_ip6tables-nft is not set
 # CONFIG_PACKAGE_iptables-mod-ipopt is not set
@@ -746,6 +763,7 @@ if grep -q '^CONFIG_TARGET_qualcommbe=y$' "$CFG"; then
 # CONFIG_KERNEL_BPF_EVENTS is not set
 # CONFIG_KERNEL_KPROBES is not set
 # CONFIG_KERNEL_BPF_STREAM_PARSER is not set
+CONFIG_PACKAGE_wpad-mbedtls=y
 CONFIG_PACKAGE_iwinfo=y
 CONFIG_PACKAGE_kmod-qcom-ppe=y
 CONFIG_PACKAGE_kmod-qrtr-smd=y
@@ -809,6 +827,23 @@ CONFIG_PACKAGE_kmod-phy-mediatek-2p5g=y
 CONFIG_PACKAGE_kmod-phy-mtk-tphy=y
 EOF
   fi
+fi
+
+# ==============================================================================
+# [C2] MEDIATEK MT7622 (E8450 / RT3200 / Redmi AX6S / BPi-R64) HNAT & WED KMODS
+# ==============================================================================
+if grep -q '^CONFIG_TARGET_mediatek_mt7622=y$' "$CFG"; then
+  cat << 'EOF' >> "$CFG"
+CONFIG_PACKAGE_fitblk=y
+CONFIG_PACKAGE_kmod-crypto-hw-eip93=y
+CONFIG_PACKAGE_kmod-usb-xhci-hcd=y
+CONFIG_PACKAGE_kmod-usb-xhci-mtk=y
+CONFIG_PACKAGE_kmod-phy-realtek=y
+CONFIG_PACKAGE_iwinfo=y
+CONFIG_PACKAGE_bridger=y
+CONFIG_PACKAGE_luci-app-turboacc=y
+CONFIG_PACKAGE_luci-i18n-turboacc-vi=y
+EOF
 fi
 
 # --- Build-time Source Branding Guard (guarantees DOANDUY SSID/Hostname/Dist even after upstream sync) ---
@@ -990,6 +1025,11 @@ if os.path.isfile(cfg_path):
     if re.search(r"^(?:CONFIG_TARGET_DEVICE_[^=]+_DEVICE_glinet_gl-be10000-ubootmod=y|CONFIG_TARGET_PROFILE=\"DEVICE_glinet_gl-be10000-ubootmod\")$", cfg_txt, re.M):
         if not re.search(r"^CONFIG_PACKAGE_u-boot-mt7987_glinet_gl-be10000=y$", cfg_txt, re.M):
             cfg_txt = cfg_txt.rstrip("\n") + "\nCONFIG_PACKAGE_u-boot-mt7987_glinet_gl-be10000=y\n"
+            with open(cfg_path, "w", encoding="utf-8", newline="\n") as f:
+                f.write(cfg_txt)
+    if re.search(r"^(?:CONFIG_TARGET_DEVICE_[^=]+_DEVICE_xiaomi_redmi-router-ax6s=y|CONFIG_TARGET_PROFILE=\"DEVICE_xiaomi_redmi-router-ax6s\")$", cfg_txt, re.M):
+        if not re.search(r"^CONFIG_PACKAGE_u-boot-mt7622_xiaomi_redmi-router-ax6s-ubi-loader=y$", cfg_txt, re.M):
+            cfg_txt = cfg_txt.rstrip("\n") + "\nCONFIG_PACKAGE_u-boot-mt7622_xiaomi_redmi-router-ax6s-ubi-loader=y\n"
             with open(cfg_path, "w", encoding="utf-8", newline="\n") as f:
                 f.write(cfg_txt)
 

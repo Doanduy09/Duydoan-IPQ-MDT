@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MIT
-# [VERIFIED-GOLDEN: github-native-nightly-orchestrator-v2 | 2026-12-13 | DO NOT MODIFY UNLESS TARGETED]
+# [VERIFIED-GOLDEN: github-native-nightly-orchestrator-v3-26groups | 2026-12-19 | DO NOT MODIFY UNLESS TARGETED]
 name: "[2-System] 01 - Lịch Build Tự Động Hằng Đêm (Nightly Orchestrator)"
 run-name: "[2-System] Nightly Orchestrator (${{ inputs.dry_run && 'DRY-RUN' || 'MAX 18/20 SLOTS' }})"
 
@@ -174,7 +174,7 @@ jobs:
     permissions:
       actions: write
       contents: write
-    name: "Phase 2: Dynamic 18/20 Slot-Packed Build, Verify 22 Groups & Auto-Clean"
+    name: "Phase 2: Dynamic 18/20 Slot-Packed Build, Verify 26 Groups & Auto-Clean"
     needs: [dedup_gate, trial_sync]
     if: ${{ !cancelled() && needs.dedup_gate.outputs.should_run == 'true' }}
     runs-on: ubuntu-latest
@@ -187,7 +187,7 @@ jobs:
             .github/scripts/build-board-catalog.py
           sparse-checkout-cone-mode: false
 
-      - name: Run Single-Deadline Controller (18/20 Slots, Exact Dispatch ID, 22-Group Gate)
+      - name: Run Single-Deadline Controller (18/20 Slots, Exact Dispatch ID, 26-Group Gate)
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           OTA_USIGN_SECKEY: ${{ secrets.OTA_USIGN_SECKEY }}
@@ -219,19 +219,23 @@ jobs:
 
           QUEUE = [
               ("build-qualcommbe-wifi7.yml", 4, {"target": "all", "passwall": "both", "release": "true"}),
-              ("build-master-passwall.yml", 4, {"target": "all", "release": "true"}),
+              ("build-master-passwall.yml", 6, {"target": "all", "release": "true"}),
               ("build-filogic-wed-25.12.yml", 4, {"target": "all", "passwall": "both", "release": "true"}),
-              ("build-rockchip.yml", 2, {"passwall": "both", "release": "true"}),
-              ("build-master.yml", 4, {"target": "all", "release": "true"}),
               ("build-qualcomm-nss-25.12.yml", 4, {"target": "all", "passwall": "both", "release": "true"}),
+              ("build-master.yml", 6, {"target": "all", "release": "true"}),
+              ("build-rockchip.yml", 2, {"passwall": "both", "release": "true"}),
           ]
 
           EXPECTED_RELEASE_GROUPS = [
               "Duydoan-Master-MediaTek-Filogic-All-",
+              "Duydoan-Master-MediaTek-MT7622-",
+              "Duydoan-Master-Qualcommax-IPQ50xx-",
               "Duydoan-Master-Ramips-MT7621-",
               "Duydoan-Master-IPQ40xx-",
               "Duydoan-Master-x86-64-",
               "Duydoan-Master-Passwall-MediaTek-Filogic-All-",
+              "Duydoan-Master-Passwall-MediaTek-MT7622-",
+              "Duydoan-Master-Passwall-Qualcommax-IPQ50xx-",
               "Duydoan-Master-Passwall-Ramips-MT7621-",
               "Duydoan-Master-Passwall-IPQ40xx-",
               "Duydoan-Master-Passwall-x86-64-",
@@ -397,8 +401,8 @@ jobs:
               wf_raw = gh_cmd(["workflow", "list", "-R", REPO, "-a", "--json", "name,state"])
               wf_cnt = len(json.loads(wf_raw)) if wf_raw else 0
               present_g, missing_g, g_err = verify_release_groups(tracked_rids=None)
-              log(f"[DRY-RUN OK] workflows={wf_cnt} tracked_active={ta} effective_child_jobs={eff}/{MAX_CHILD_JOBS} release_groups={len(present_g)}/22 api_errs={errs}")
-              summary(f"### Dry-Run Verified\n- Workflows visible: `{wf_cnt}`\n- Tracked active runs: `{ta}`, effective child jobs: `{eff}/{MAX_CHILD_JOBS}`\n- Current published groups: `{len(present_g)}/22` (missing: `{missing_g}`)\n- API errors: `{errs}`")
+              log(f"[DRY-RUN OK] workflows={wf_cnt} tracked_active={ta} effective_child_jobs={eff}/{MAX_CHILD_JOBS} release_groups={len(present_g)}/{len(EXPECTED_RELEASE_GROUPS)} api_errs={errs}")
+              summary(f"### Dry-Run Verified\n- Workflows visible: `{wf_cnt}`\n- Tracked active runs: `{ta}`, effective child jobs: `{eff}/{MAX_CHILD_JOBS}`\n- Current published groups: `{len(present_g)}/{len(EXPECTED_RELEASE_GROUPS)}` (missing: `{missing_g}`)\n- API errors: `{errs}`")
               sys.exit(0 if errs == 0 and g_err == "ok" and wf_cnt >= 8 else 1)
 
           log(f">>> [PHASE 2 START] Sync={SYNC_CONC}, MAX_CHILD_JOBS={MAX_CHILD_JOBS}, BUILD_BUDGET={(BUILD_DEADLINE - JOB_START_MONO)/60:.0f}m, GLOBAL_CAP=320m")
@@ -490,22 +494,23 @@ jobs:
               lines.append(f"❌ {wf}: <b>not_dispatched (deadline)</b>")
 
           present_g, missing_g, g_err = verify_release_groups(tracked_rids=set(tracked.keys()))
+          total_exp_g = len(EXPECTED_RELEASE_GROUPS)
           if g_err != "ok":
               failed += 1
-              lines.append(f"❌ Kiểm tra 22 nhóm release thất bại: <b>{g_err}</b>")
+              lines.append(f"❌ Kiểm tra {total_exp_g} nhóm release thất bại: <b>{g_err}</b>")
           elif missing_g:
               failed += len(missing_g)
-              lines.append(f"❌ Thiếu {len(missing_g)}/22 nhóm release: <code>{', '.join(missing_g)}</code>")
+              lines.append(f"❌ Thiếu {len(missing_g)}/{total_exp_g} nhóm release: <code>{', '.join(missing_g)}</code>")
           else:
-              lines.append(f"✅ Đã phát hành đủ <b>22/22</b> nhóm firmware có asset hợp lệ.")
+              lines.append(f"✅ Đã phát hành đủ <b>{total_exp_g}/{total_exp_g}</b> nhóm firmware có asset hợp lệ.")
 
           if failed == 0 and len(tracked) == len(QUEUE) and not missing_g and fb_conc in ("not_needed", "success"):
               if os.path.isfile(".github/scripts/build-board-catalog.py"):
-                  log(">>> [STEP 3.5/4] Updating unified 300+ board catalog (ota-manifest/catalog.json)...")
+                  log(">>> [STEP 3.5/4] Updating unified 500+ board catalog (ota-manifest/catalog.json)...")
                   subprocess.run(["python3", ".github/scripts/build-board-catalog.py"], check=False)
-              log(">>> [STEP 4/4] All 6/6 builds & 22/22 release groups verified -> Dispatching Auto-Clean.yml...")
+              log(f">>> [STEP 4/4] All 6/6 builds & {total_exp_g}/{total_exp_g} release groups verified -> Dispatching Auto-Clean.yml...")
               ac_id = dispatch_exact("Auto-Clean.yml", {})
-              clean_note = f"Triggered (22/22 verified, run={ac_id})"
+              clean_note = f"Triggered ({total_exp_g}/{total_exp_g} verified, run={ac_id})"
           else:
               log(f">>> [STEP 4/4] Skipping Auto-Clean.yml (failed={failed}, tracked={len(tracked)}/{len(QUEUE)}, missing_groups={len(missing_g)}, fallback={fb_conc})")
               clean_note = "Skipped to preserve rollback"
@@ -532,10 +537,10 @@ jobs:
                       log(f"[WARN] Could not dispatch firmware-finder-pages.yml after partial wave: {exc}")
 
           body = "\n".join(lines) if lines else "(no tracked builds)"
-          summary(f"### GitHub Nightly Orchestrator Report\n- Sync: `{SYNC_CONC}`\n- Fallback: `{fb_conc}`\n- Release Groups: `{len(present_g)}/22`\n- Auto-Clean: `{clean_note}`\n\n" + "\n".join(f"- {l}" for l in lines))
+          summary(f"### GitHub Nightly Orchestrator Report\n- Sync: `{SYNC_CONC}`\n- Fallback: `{fb_conc}`\n- Release Groups: `{len(present_g)}/{total_exp_g}`\n- Auto-Clean: `{clean_note}`\n\n" + "\n".join(f"- {l}" for l in lines))
           send_tg(
               f"🏁 <b>[Hoàn Tất Lịch Build Đêm GitHub Native]</b>\n"
-              f"Trial Sync: <code>{SYNC_CONC}</code> | Fallback: <code>{fb_conc}</code> | Nhóm ROM: <code>{len(present_g)}/22</code> | Auto-Clean: <code>{clean_note}</code>\n"
+              f"Trial Sync: <code>{SYNC_CONC}</code> | Fallback: <code>{fb_conc}</code> | Nhóm ROM: <code>{len(present_g)}/{total_exp_g}</code> | Auto-Clean: <code>{clean_note}</code>\n"
               f"{body}"
           )
           if failed > 0 or len(tracked) != len(QUEUE) or missing_g:

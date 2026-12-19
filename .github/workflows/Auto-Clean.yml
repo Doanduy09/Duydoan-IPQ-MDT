@@ -278,10 +278,14 @@ jobs:
           ))
           prefixes = [
               "Duydoan-Master-MediaTek-Filogic-All-",
+              "Duydoan-Master-MediaTek-MT7622-",
+              "Duydoan-Master-Qualcommax-IPQ50xx-",
               "Duydoan-Master-Ramips-MT7621-",
               "Duydoan-Master-IPQ40xx-",
               "Duydoan-Master-x86-64-",
               "Duydoan-Master-Passwall-MediaTek-Filogic-All-",
+              "Duydoan-Master-Passwall-MediaTek-MT7622-",
+              "Duydoan-Master-Passwall-Qualcommax-IPQ50xx-",
               "Duydoan-Master-Passwall-Ramips-MT7621-",
               "Duydoan-Master-Passwall-IPQ40xx-",
               "Duydoan-Master-Passwall-x86-64-",
@@ -433,10 +437,14 @@ jobs:
 
           active_prefixes = [
               "wrt-master-mediatek-filogic-",
+              "wrt-master-mediatek-mt7622-",
+              "wrt-master-qualcommax-ipq50xx-",
               "wrt-master-ramips-mt7621-",
               "wrt-master-ipq40xx-generic-",
               "wrt-master-x86-64-",
               "wrt-master-passwall-mediatek-filogic-",
+              "wrt-master-passwall-mediatek-mt7622-",
+              "wrt-master-passwall-qualcommax-ipq50xx-",
               "wrt-master-passwall-ramips-mt7621-",
               "wrt-master-passwall-ipq40xx-generic-",
               "wrt-master-passwall-x86-64-",
@@ -606,7 +614,7 @@ jobs:
           print(f"Hoàn tất dọn Artifacts! Đã xóa: {deleted} artifact.")
           PYEOF
 
-      - name: Refresh Firmware Finder Portal & 22-Group Directory (Non-Blocking)
+      - name: Refresh Firmware Finder Portal & 26-Group Directory (Non-Blocking)
         if: always()
         continue-on-error: true
         timeout-minutes: 2
