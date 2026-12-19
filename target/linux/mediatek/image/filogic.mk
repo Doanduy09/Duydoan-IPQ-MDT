@@ -1978,6 +1978,7 @@ define Device/elecom_wrc-x3000gs3
   DEVICE_MODEL := WRC-X3000GS3
   DEVICE_DTS := mt7981b-elecom-wrc-x3000gs3
   DEVICE_DTS_DIR := ../dts
+  IMAGE_SIZE := 46080k
   IMAGES += factory.bin
   IMAGE/sysupgrade.bin := sysupgrade-tar | append-metadata
   IMAGE/factory.bin := sysupgrade-tar | mstc-header 5.04(XZQ.0)b90 COMD | \
@@ -1992,6 +1993,7 @@ define Device/elecom_wrc-x6000gsd
   DEVICE_DTS := mt7986b-elecom-wrc-x6000gsd
   DEVICE_DTS_DIR := ../dts
   DEVICE_DTS_LOADADDR := 0x47000000
+  IMAGE_SIZE := 46080k
   IMAGES += factory.bin
   IMAGE/factory.bin := sysupgrade-tar | mstc-header 5.04(XZR.0)b90 YTC@ | \
 	elecom-product-header WRC-X6000GS
@@ -2006,6 +2008,7 @@ define Device/elecom_wrc-x6000qs
   DEVICE_DTS := mt7986b-elecom-wrc-x6000qs
   DEVICE_DTS_DIR := ../dts
   DEVICE_DTS_LOADADDR := 0x47000000
+  IMAGE_SIZE := 46080k
   IMAGES += factory.bin
   IMAGE/factory.bin := sysupgrade-tar | mstc-header 5.04(XZL.0)b90 COMD | \
 	elecom-product-header WRC-X6000QS
@@ -3189,6 +3192,7 @@ define Device/mercusys_mr80x-v3
   UBINIZE_OPTS := -E 5
   BLOCKSIZE := 128k
   PAGESIZE := 2048
+  IMAGE_SIZE := 46080k
   IMAGE/sysupgrade.bin := sysupgrade-tar | append-metadata
 endef
 TARGET_DEVICES += mercusys_mr80x-v3
@@ -3207,6 +3211,7 @@ endef
 define Device/mercusys_mr85x
   DEVICE_DTS := mt7981b-mercusys-mr85x
   $(call Device/mercusys_mr85x-common)
+  IMAGE_SIZE := 46080k
   IMAGE/sysupgrade.bin := sysupgrade-tar | append-metadata
   DEVICE_COMPAT_VERSION := 1.1
   DEVICE_COMPAT_MESSAGE := Ethernet port names have been updated due to \
@@ -3609,7 +3614,7 @@ define Device/openfi_6c
   DEVICE_MODEL := 6C
   DEVICE_DTS := mt7981b-openfi-6c
   DEVICE_DTS_DIR := ../dts
-  DEVICE_PACKAGES := kmod-mt7915e kmod-mt7981-firmware mt7981-wo-firmware kmod-usb3 automount
+  DEVICE_PACKAGES := kmod-mt7915e kmod-mt7981-firmware mt7981-wo-firmware kmod-usb3 automount luci-app-openfi
   KERNEL_INITRAMFS := kernel-bin | lzma | \
 	fit lzma $$(KDIR)/image-$$(firstword $$(DEVICE_DTS)).dtb with-initrd | pad-to 64k
   IMAGE/sysupgrade.bin := sysupgrade-tar | append-metadata

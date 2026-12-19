@@ -317,6 +317,20 @@ def verify_rom_release_gate(
             elif smem40_id in profiles:
                 raise RuntimeError(f"[ROM GATE] qualcommbe/ipq95xx PassWall2 MUST exclude {smem40_id} (40 MiB SMEM overflow guard)")
 
+    if target_name == "qualcommbe/ipq53xx":
+        for smem40_id in ("xiaomi_be6500",):
+            if not has_pw:
+                be65 = profiles.get(smem40_id)
+                if not be65:
+                    raise RuntimeError(f"[ROM GATE] qualcommbe/ipq53xx NoPassWall missing {smem40_id} profile")
+                be65_names = [img["name"] for img in (be65.get("images") or [])]
+                if not any(n.endswith(f"-{smem40_id}-squashfs-factory.ubi") and os.path.getsize(files.get(n, "")) > 0 for n in be65_names if n in files):
+                    raise RuntimeError(f"[ROM GATE] {smem40_id} NoPassWall missing non-empty factory.ubi")
+                if not any(n.endswith(f"-{smem40_id}-squashfs-sysupgrade.bin") and os.path.getsize(files.get(n, "")) > 0 for n in be65_names if n in files):
+                    raise RuntimeError(f"[ROM GATE] {smem40_id} NoPassWall missing non-empty sysupgrade.bin")
+            elif smem40_id in profiles:
+                raise RuntimeError(f"[ROM GATE] qualcommbe/ipq53xx PassWall2 MUST exclude {smem40_id} (40 MiB SMEM overflow guard)")
+
     expected_modem = os.environ.get("EXPECTED_MODEM_VERSION", "")
     target = target_name.replace("/", "-")
     manifests = {}

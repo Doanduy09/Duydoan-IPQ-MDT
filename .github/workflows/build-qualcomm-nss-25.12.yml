@@ -29,7 +29,7 @@ on:
       - '.github/scripts/build-firmware-portal.py'
       - '.github/workflows/build-*.yml'
       - '!.github/workflows/build-qualcomm-nss-25.12.yml'
-  # Driven nightly by Debian VM wave orchestrator (/usr/local/bin/daily_github_firmware_trigger.sh) with -r master -f release=true.
+  # Driven nightly by .github/workflows/nightly-orchestrator.yml (18/20 slot-packed controller, release=true).
   workflow_dispatch:
     inputs:
       target:
@@ -463,14 +463,28 @@ jobs:
             qualcomm-ipq60xx)
               grep -Fxq 'jdcloud_re-cs-02' /tmp/final_profiles.txt || { echo "::error::ipq60xx NSS missing jdcloud_re-cs-02" >&2; exit 1; }
               if [ "${{ matrix.passwall }}" = "true" ]; then
-                grep -Fxq '8devices_mango-dvk' /tmp/fg_excluded.txt || { echo "::error::ipq60xx PW2 expected 8devices_mango-dvk in Flash Guard exclusions" >&2; exit 1; }
-                ! grep -Fxq '8devices_mango-dvk' /tmp/final_profiles.txt || { echo "::error::ipq60xx PW2 MUST exclude 8devices_mango-dvk" >&2; exit 1; }
+                for smem_p in 8devices_mango-dvk redmi_ax5 xiaomi_ax1800 cmiot_ax18 zn_m2 qihoo_360v6; do
+                  grep -Fxq "$smem_p" /tmp/fg_excluded.txt || { echo "::error::ipq60xx PW2 expected $smem_p in Flash Guard exclusions" >&2; exit 1; }
+                  ! grep -Fxq "$smem_p" /tmp/final_profiles.txt || { echo "::error::ipq60xx PW2 MUST exclude $smem_p" >&2; exit 1; }
+                done
               else
-                grep -Fxq '8devices_mango-dvk' /tmp/final_profiles.txt || { echo "::error::ipq60xx NoPW missing 8devices_mango-dvk" >&2; exit 1; }
+                for smem_p in 8devices_mango-dvk redmi_ax5 xiaomi_ax1800 cmiot_ax18 zn_m2 qihoo_360v6; do
+                  grep -Fxq "$smem_p" /tmp/final_profiles.txt || { echo "::error::ipq60xx NoPW missing $smem_p" >&2; exit 1; }
+                done
               fi
               ;;
             qualcomm-ipq807x)
               grep -Fxq 'xiaomi_ax3600' /tmp/final_profiles.txt || { echo "::error::ipq807x NSS missing xiaomi_ax3600" >&2; exit 1; }
+              if [ "${{ matrix.passwall }}" = "true" ]; then
+                for smem_p in cmcc_rm2-6 redmi_ax6-stock xiaomi_ax3600-stock; do
+                  grep -Fxq "$smem_p" /tmp/fg_excluded.txt || { echo "::error::ipq807x PW2 expected $smem_p in Flash Guard exclusions" >&2; exit 1; }
+                  ! grep -Fxq "$smem_p" /tmp/final_profiles.txt || { echo "::error::ipq807x PW2 MUST exclude $smem_p" >&2; exit 1; }
+                done
+              else
+                for smem_p in cmcc_rm2-6 redmi_ax6-stock xiaomi_ax3600-stock; do
+                  grep -Fxq "$smem_p" /tmp/final_profiles.txt || { echo "::error::ipq807x NoPW missing $smem_p" >&2; exit 1; }
+                done
+              fi
               ;;
           esac
           if grep -q '^CONFIG_USE_LLVM_BUILD=y$' .config; then
@@ -507,7 +521,7 @@ jobs:
         id: compile
         env:
           CCACHE_DIR: /mnt/build_wrt/.ccache
-          CCACHE_MAXSIZE: 1500M
+          CCACHE_MAXSIZE: 750M
           CCACHE_COMPRESS: 1
           CMAKE_POLICY_VERSION_MINIMUM: "3.5"
         run: |
@@ -519,7 +533,7 @@ jobs:
             "${{ matrix.tag_prefix }}" "qualcomm-nss-25.12" "${{ env.EXPECTED_BUILD_STACK }}" "${{ matrix.passwall }}" \
             "${{ env.RELEASE_SOURCE_SHA }}" "${BUILD_DATE}-r${{ github.run_id }}-a${{ github.run_attempt }}" > files/etc/doanduy_ota
           make -j$(nproc) || make -j1 V=s
-          ccache -M 1500M -c || true
+          ccache -M 750M -c || true
           ccache -s || true
           echo "status=success" >> "$GITHUB_OUTPUT"
 
@@ -548,10 +562,13 @@ jobs:
         id: organize
         if: steps.compile.outputs.status == 'success'
         run: |
+          rm -rf /mnt/build_wrt/build_dir /mnt/build_wrt/dl /mnt/build_wrt/tmp \
+                 /mnt/build_wrt/staging_dir/target-* /mnt/build_wrt/staging_dir/packages "$GITHUB_WORKSPACE/tmp"
           cd "${{ matrix.target_dir }}"
           rm -rf packages kernel-debug.tar.zst
           if [ "${{ matrix.copy_itb_to_bin }}" = "true" ]; then
             for itb in *sysupgrade.itb; do
+              case "$itb" in *initramfs*) continue ;; esac
               [ -f "$itb" ] && [ ! -f "${itb%.itb}.bin" ] && cp -f "$itb" "${itb%.itb}.bin"
             done
           fi

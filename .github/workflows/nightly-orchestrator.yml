@@ -178,7 +178,7 @@ jobs:
     needs: [dedup_gate, trial_sync]
     if: ${{ !cancelled() && needs.dedup_gate.outputs.should_run == 'true' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 340
+    timeout-minutes: 350
     steps:
       - name: Checkout Scripts (for Board Catalog Builder)
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2 (Node 24)
@@ -210,20 +210,20 @@ jobs:
           STEP_SUMMARY = os.environ.get("GITHUB_STEP_SUMMARY", "")
           MAX_CHILD_JOBS = 18
 
-          # Single monotonic budget for this 340m job:
-          # Global cap = 320m (20m safety buffer), reserve >=35m after build loop for fallback + 22-group gate + Auto-Clean.
+          # Single monotonic budget for this 350m job:
+          # Global cap = 345m (5m safety buffer), build budget = 315m (350m - 35m reserve for fallback + 26-group gate + Auto-Clean).
           JOB_START_MONO = time.monotonic()
-          GLOBAL_DEADLINE = JOB_START_MONO + 320 * 60
-          BUILD_DEADLINE = GLOBAL_DEADLINE - 35 * 60
+          GLOBAL_DEADLINE = JOB_START_MONO + 345 * 60
+          BUILD_DEADLINE = JOB_START_MONO + 315 * 60
           FALLBACK_DEADLINE = GLOBAL_DEADLINE - 10 * 60
 
           QUEUE = [
-              ("build-qualcommbe-wifi7.yml", 4, {"target": "all", "passwall": "both", "release": "true"}),
+              ("build-master.yml", 6, {"target": "all", "release": "true"}),
               ("build-master-passwall.yml", 6, {"target": "all", "release": "true"}),
               ("build-filogic-wed-25.12.yml", 4, {"target": "all", "passwall": "both", "release": "true"}),
-              ("build-qualcomm-nss-25.12.yml", 4, {"target": "all", "passwall": "both", "release": "true"}),
-              ("build-master.yml", 6, {"target": "all", "release": "true"}),
               ("build-rockchip.yml", 2, {"passwall": "both", "release": "true"}),
+              ("build-qualcomm-nss-25.12.yml", 4, {"target": "all", "passwall": "both", "release": "true"}),
+              ("build-qualcommbe-wifi7.yml", 4, {"target": "all", "passwall": "both", "release": "true"}),
           ]
 
           EXPECTED_RELEASE_GROUPS = [
@@ -405,7 +405,7 @@ jobs:
               summary(f"### Dry-Run Verified\n- Workflows visible: `{wf_cnt}`\n- Tracked active runs: `{ta}`, effective child jobs: `{eff}/{MAX_CHILD_JOBS}`\n- Current published groups: `{len(present_g)}/{len(EXPECTED_RELEASE_GROUPS)}` (missing: `{missing_g}`)\n- API errors: `{errs}`")
               sys.exit(0 if errs == 0 and g_err == "ok" and wf_cnt >= 8 else 1)
 
-          log(f">>> [PHASE 2 START] Sync={SYNC_CONC}, MAX_CHILD_JOBS={MAX_CHILD_JOBS}, BUILD_BUDGET={(BUILD_DEADLINE - JOB_START_MONO)/60:.0f}m, GLOBAL_CAP=320m")
+          log(f">>> [PHASE 2 START] Sync={SYNC_CONC}, MAX_CHILD_JOBS={MAX_CHILD_JOBS}, BUILD_BUDGET={(BUILD_DEADLINE - JOB_START_MONO)/60:.0f}m, GLOBAL_CAP=345m")
           tracked = {}
           pending = list(QUEUE)
           build_timed_out = False
@@ -506,7 +506,7 @@ jobs:
 
           if failed == 0 and len(tracked) == len(QUEUE) and not missing_g and fb_conc in ("not_needed", "success"):
               if os.path.isfile(".github/scripts/build-board-catalog.py"):
-                  log(">>> [STEP 3.5/4] Updating unified 500+ board catalog (ota-manifest/catalog.json)...")
+                  log(">>> [STEP 3.5/4] Updating unified 560+ board catalog (ota-manifest/catalog.json)...")
                   subprocess.run(["python3", ".github/scripts/build-board-catalog.py"], check=False)
               log(f">>> [STEP 4/4] All 6/6 builds & {total_exp_g}/{total_exp_g} release groups verified -> Dispatching Auto-Clean.yml...")
               ac_id = dispatch_exact("Auto-Clean.yml", {})
