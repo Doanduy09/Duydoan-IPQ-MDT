@@ -28,7 +28,7 @@ on:
       - '.github/scripts/build-firmware-portal.py'
       - '.github/workflows/build-*.yml'
       - '!.github/workflows/build-rockchip.yml'
-  # Driven nightly by Debian VM wave orchestrator (/usr/local/bin/daily_github_firmware_trigger.sh) with -r master -f release=true.
+  # Driven nightly by .github/workflows/nightly-orchestrator.yml (18/20 slot-packed controller, release=true).
   workflow_dispatch:
     inputs:
       passwall:
@@ -467,7 +467,7 @@ jobs:
         id: compile
         env:
           CCACHE_DIR: /mnt/build_wrt/.ccache
-          CCACHE_MAXSIZE: 1500M
+          CCACHE_MAXSIZE: 450M
           CCACHE_COMPRESS: 1
           CMAKE_POLICY_VERSION_MINIMUM: "3.5"
         run: |
@@ -479,7 +479,7 @@ jobs:
             "${{ matrix.tag_prefix }}" "rockchip" "${{ env.EXPECTED_BUILD_STACK }}" "${{ matrix.passwall }}" \
             "${{ env.RELEASE_SOURCE_SHA }}" "${BUILD_DATE}-r${{ github.run_id }}-a${{ github.run_attempt }}" > files/etc/doanduy_ota
           make -j$(nproc) || make -j1 V=s
-          ccache -M 1500M -c || true
+          ccache -M 450M -c || true
           ccache -s || true
           echo "status=success" >> "$GITHUB_OUTPUT"
 
@@ -508,6 +508,8 @@ jobs:
         id: organize
         if: steps.compile.outputs.status == 'success'
         run: |
+          rm -rf /mnt/build_wrt/build_dir /mnt/build_wrt/dl /mnt/build_wrt/tmp \
+                 /mnt/build_wrt/staging_dir/target-* /mnt/build_wrt/staging_dir/packages "$GITHUB_WORKSPACE/tmp"
           cd "${{ matrix.target_dir }}"
           rm -rf packages kernel-debug.tar.zst
           echo "FIRMWARE=$PWD" >> "$GITHUB_ENV"
