@@ -1037,14 +1037,17 @@ if os.path.isfile(cfg_path):
         parents = "\n".join(resolve_block(p, next_seen) for p in parent_re.findall(blk))
         return f"{parents}\n{blk}" if parents else blk
 
+    # [VERIFIED-GOLDEN: wg3526-16m-flash-guard-allow | 2026-12-19 | DO NOT MODIFY UNLESS TARGETED]
+    lean_16m_allow = {"zbtlink_zbt-wg3526-16m"} if (not has_pw1 and not has_pw2) else set()
     too_small = set()
     for dev in blocks:
         merged = resolve_block(dev)
         msz = re.findall(r"^\s*IMAGE_SIZE\s*:=\s*([^\n]+)", merged, re.M)
         if msz:
             kb = parse_kb(msz[-1])
-            if kb is not None and kb < min_kb:
+            if kb is not None and kb < min_kb and not (dev in lean_16m_allow and kb >= 15360):
                 too_small.add(dev)
+    # [/VERIFIED-GOLDEN]
 
     dev_sizes = {}
     for dev in blocks:

@@ -260,7 +260,7 @@ GROUP_SPECS: dict[str, dict] = {
         "kernel": "6.18",
         "accel": "NFTables Flow Offload + Bridger + BBR",
         "passwall": False,
-        "title_base": "[K6.18 · MT7621] Linksys EA/E + Xiaomi 3G/3 Pro/AC2100 + Zyxel NR7101 + vAP-120WD · Thuần",
+        "title_base": "[K6.18 · MT7621] ZBT-WG3526 (16M/32M) + Linksys EA/E + Xiaomi 3G/3 Pro/AC2100 + Zyxel NR7101 + vAP-120WD · Thuần",
     },
     "Duydoan-Master-Passwall-Ramips-MT7621": {
         "order": 22,
@@ -419,6 +419,8 @@ DEVICE_ALIASES: dict[str, list[str]] = {
     "netgear_rbr350": ["Orbi RBR350", "Orbi RBK350 Router", "Orbi AX1800"],
     "netgear_rbs350": ["Orbi RBS350", "Orbi RBK350 Satellite", "Orbi AX1800"],
     "zyxel_nr7101": ["Zyxel NR7101", "NR7101 5G Outdoor", "5G CPE NR7101"],
+    "zbtlink_zbt-wg3526-16m": ["WG3526", "ZBT-WG3526", "ZBT WG3526", "WG3526 16M", "ZBT-WG3526 16M", "Router 4G/5G WG3526"],
+    "zbtlink_zbt-wg3526-32m": ["WG3526", "ZBT-WG3526", "ZBT WG3526", "WG3526 32M", "ZBT-WG3526 32M", "AC1200Pro", "Router 4G/5G WG3526"],
     "huasifei_wh3000-emmc": ["Huasifei WH3000", "Fudy MT3000", "5G CPE WH3000"],
     "huasifei_wh3000-pro-emmc": ["Huasifei WH3000 Pro", "5G CPE WH3000 Pro"],
     "xiaomi_mi-router-ax3000t": ["Xiaomi AX3000T", "AX3000", "RD03", "RD23"],
@@ -591,6 +593,8 @@ VENDOR_CANONICAL: dict[str, str] = {
     "armsom": "ArmSoM",
     "huawei": "Huawei",
     "zte": "ZTE",
+    "zbtlink": "Zbtlink (ZBT)",
+    "zbt": "Zbtlink (ZBT)",
     "acer": "Acer",
     "asrock": "ASRock",
     "avm": "AVM (FRITZ!Box)",
@@ -690,6 +694,10 @@ def build_warnings(pid: str, families: set[str], dev_id: str = "") -> list[str]:
         w.append("Bản R619AC 64M chỉ build bản Thuần (No-PassWall) để bảo toàn dung lượng overlay.")
     if pid == "viettel_vap-120wd":
         w.append("Viettel vAP-120WD (RAM 128MB) chỉ có bản Thuần (No-PassWall) để tránh tràn RAM/OOM.")
+    if pid in ("zbtlink_zbt-wg3526-16m", "zbtlink_zbt-wg3526-32m"):
+        w.append(
+            "Zbtlink ZBT-WG3526 có 2 biến thể Flash SPI-NOR (16MB vs 32MB, khe Mini-PCIe USB + SIM 4G/5G cấp nguồn cứng 3.3V sẵn) — kiểm tra đúng dung lượng chip Flash 16M hay 32M trước khi nạp; chỉ build bản Thuần (No-PassWall) do giới hạn SPI-NOR 16MB/32MB."
+        )
     if "filogic-wed" in families and "filogic-k618" in families:
         w.append("KHÔNG tích 'Keep settings' khi chuyển giữa bản 25.12 (mt_wifi + HNAT/WED, K6.12) và bản SNAPSHOT (mt76 + PPE, K6.18).")
     elif "qualcomm-nss" in families:
