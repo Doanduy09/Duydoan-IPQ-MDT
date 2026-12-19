@@ -20,6 +20,9 @@
     reyee: "Ruijie / Reyee",
     ubnt: "Ubiquiti",
     bananapi: "Banana Pi",
+    zbt: "Zbtlink (ZBT)",
+    zbtlink: "Zbtlink (ZBT)",
+    "zbtlink (zbt)": "Zbtlink (ZBT)",
   };
 
   const FAMILIES = [
@@ -45,6 +48,7 @@
     "Linksys",
     "E8450",
     "NanoPi R4S",
+    "WG3526",
     "G-Dock",
     "Xiaomi 3G",
     "x86-64",
