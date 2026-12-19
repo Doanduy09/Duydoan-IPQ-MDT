@@ -1,3 +1,4 @@
+/* [VERIFIED-GOLDEN: firmware-finder-portal-css-v3 | 2026-12-19 | DO NOT MODIFY UNLESS TARGETED] */
 :root {
   --bg: #f6f8fb;
   --surface: #ffffff;
@@ -23,6 +24,8 @@
   --danger-bg: #fef2f2;
   --danger-text: #b91c1c;
   --danger-border: #fecaca;
+  --danger-solid: #dc2626;
+  --amber-solid: #b45309;
   --shadow: 0 2px 8px rgba(15, 23, 42, 0.06);
   --radius: 12px;
 }
@@ -52,6 +55,8 @@
   --danger-bg: rgba(239, 68, 68, 0.14);
   --danger-text: #fca5a5;
   --danger-border: rgba(239, 68, 68, 0.35);
+  --danger-solid: #dc2626;
+  --amber-solid: #b45309;
   --shadow: 0 2px 12px rgba(0, 0, 0, 0.35);
 }
 
@@ -81,6 +86,8 @@
     --danger-bg: rgba(239, 68, 68, 0.14);
     --danger-text: #fca5a5;
     --danger-border: rgba(239, 68, 68, 0.35);
+    --danger-solid: #dc2626;
+    --amber-solid: #b45309;
     --shadow: 0 2px 12px rgba(0, 0, 0, 0.35);
   }
 }
@@ -343,6 +350,110 @@ body {
   font-size: 0.84rem;
 }
 
+/* Prominent Top-Level Flash Safety Callout */
+.safety-callout {
+  background: var(--surface);
+  border: 2px solid var(--danger-border);
+  border-left: 6px solid var(--danger-text);
+  border-radius: var(--radius);
+  padding: 14px 16px;
+  margin-bottom: 16px;
+  box-shadow: var(--shadow);
+}
+
+.safety-callout-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.safety-title-wrap {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.safety-badge-pill {
+  display: inline-flex;
+  align-items: center;
+  background: var(--danger-solid);
+  color: #ffffff;
+  font-size: 0.76rem;
+  font-weight: 800;
+  letter-spacing: 0.03em;
+  padding: 4px 10px;
+  border-radius: 999px;
+  white-space: nowrap;
+}
+
+.safety-heading {
+  font-size: 0.95rem;
+  color: var(--text);
+}
+
+.safety-toggle-btn {
+  white-space: nowrap;
+  padding: 5px 10px;
+}
+
+.safety-rules-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 10px;
+  margin-top: 12px;
+}
+
+.safety-rule-card {
+  border-radius: 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  font-size: 0.82rem;
+  min-width: 0;
+}
+
+.safety-rule-card strong {
+  display: block;
+  font-size: 0.86rem;
+  margin-bottom: 4px;
+}
+
+.safety-rule-card p {
+  margin: 0;
+  color: var(--text);
+  line-height: 1.45;
+}
+
+.safety-rule-card.rule-danger {
+  background: var(--danger-bg);
+  border-color: var(--danger-border);
+}
+
+.safety-rule-card.rule-danger strong {
+  color: var(--danger-text);
+}
+
+.safety-rule-card.rule-amber {
+  background: var(--amber-bg);
+  border-color: var(--amber-border);
+}
+
+.safety-rule-card.rule-amber strong {
+  color: var(--amber-text);
+}
+
+.safety-rule-card.rule-info {
+  background: var(--primary-soft);
+  border-color: var(--border);
+}
+
+.safety-rule-card.rule-info strong {
+  color: var(--primary);
+}
+
 /* Rebuild Status Banner */
 .rebuild-banner {
   background: var(--amber-bg);
@@ -560,6 +671,8 @@ body {
 .badge-wifi7 { background: var(--purple-bg); color: var(--purple-text); border-color: var(--purple-border); }
 .badge-k612 { background: var(--teal-bg); color: var(--teal-text); border-color: var(--teal-border); }
 .badge-k618 { background: var(--primary-soft); color: var(--primary); border-color: var(--primary); }
+.badge-critical { background: var(--danger-bg); color: var(--danger-text); border-color: var(--danger-border); font-weight: 700; }
+.badge-method { background: var(--purple-bg); color: var(--purple-text); border-color: var(--purple-border); font-weight: 700; }
 
 /* Device Body */
 .device-body {
@@ -579,19 +692,192 @@ body {
   color: var(--text-muted);
 }
 
-.warning-box {
-  background: var(--danger-bg);
-  border: 1px solid var(--danger-border);
-  color: var(--danger-text);
-  border-radius: 8px;
-  padding: 10px 12px;
+.critical-notice-box {
+  background: var(--amber-bg);
+  border: 1.5px solid var(--amber-border);
+  border-left: 5px solid var(--amber-text);
+  color: var(--text);
+  border-radius: 10px;
+  padding: 12px 14px;
   margin-bottom: 12px;
-  font-size: 0.84rem;
+  font-size: 0.85rem;
 }
 
-.warning-box ul {
+.critical-notice-box.is-danger {
+  background: var(--danger-bg);
+  border-color: var(--danger-border);
+  border-left-color: var(--danger-text);
+}
+
+.critical-notice-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 6px;
+}
+
+.critical-pill {
+  display: inline-flex;
+  align-items: center;
+  font-size: 0.72rem;
+  font-weight: 800;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--amber-solid);
+  color: #ffffff;
+}
+
+.critical-notice-box.is-danger .critical-pill {
+  background: var(--danger-solid);
+}
+
+.critical-notice-box.is-danger .critical-notice-head strong {
+  color: var(--danger-text);
+}
+
+.critical-lead {
+  margin: 4px 0 6px;
+  font-size: 0.9rem;
+  font-weight: 700;
+  color: var(--danger-text);
+  line-height: 1.48;
+}
+
+.critical-list {
   margin: 4px 0 0 18px;
   padding: 0;
+  color: var(--text);
+}
+
+.critical-list li {
+  margin-bottom: 3px;
+}
+
+/* Per-Device ROM Flash Guide Card */
+.flash-guide-box {
+  background: var(--surface);
+  border: 1.5px solid var(--primary);
+  border-radius: 10px;
+  padding: 12px 14px;
+  margin-bottom: 14px;
+  box-shadow: var(--shadow);
+}
+
+.flash-guide-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding-bottom: 10px;
+  margin-bottom: 10px;
+  border-bottom: 1px solid var(--border);
+}
+
+.flash-guide-title {
+  font-size: 0.93rem;
+  color: var(--primary);
+}
+
+.flash-steps-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(290px, 1fr));
+  gap: 10px;
+}
+
+.flash-step {
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  min-width: 0;
+}
+
+.flash-step-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.flash-step-title {
+  font-size: 0.85rem;
+  color: var(--text);
+}
+
+.flash-file-pill {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.73rem;
+  font-weight: 700;
+  padding: 2px 8px;
+  border-radius: 6px;
+  word-break: break-all;
+}
+
+.pill-stock {
+  background: var(--primary-soft);
+  color: var(--primary);
+  border: 1px solid var(--primary);
+}
+
+.pill-upg {
+  background: var(--green-bg);
+  color: var(--green-text);
+  border: 1px solid var(--green-border);
+}
+
+.flash-step-desc {
+  margin: 0;
+  font-size: 0.83rem;
+  color: var(--text);
+  line-height: 1.5;
+}
+
+.flash-step-note {
+  font-size: 0.79rem;
+  background: var(--amber-bg);
+  color: var(--amber-text);
+  border: 1px solid var(--amber-border);
+  border-radius: 6px;
+  padding: 6px 8px;
+}
+
+.flash-cli-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: auto;
+  padding-top: 4px;
+}
+
+.flash-cli-code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.75rem;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 4px 8px;
+  color: var(--text);
+  word-break: break-all;
+  flex: 1 1 180px;
+}
+
+.flash-access-bar {
+  margin-top: 10px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: var(--teal-bg);
+  border: 1px solid var(--teal-border);
+  color: var(--teal-text);
+  font-size: 0.81rem;
+  line-height: 1.45;
 }
 
 .variants-grid {
@@ -723,7 +1009,7 @@ body {
 }
 
 .ft-sysupgrade { background: var(--green-bg); color: var(--green-text); border: 1px solid var(--green-border); }
-.ft-factory { background: var(--primary-soft); color: var(--primary); border: 1px solid var(--primary); }
+.ft-factory, .ft-sdcard { background: var(--primary-soft); color: var(--primary); border: 1px solid var(--primary); }
 .ft-combined-efi, .ft-combined { background: var(--purple-bg); color: var(--purple-text); border: 1px solid var(--purple-border); }
 .ft-initramfs, .ft-recovery, .ft-kernel { background: var(--amber-bg); color: var(--amber-text); border: 1px solid var(--amber-border); }
 .ft-other, .ft-uboot, .ft-fip, .ft-preloader, .ft-rootfs { background: var(--surface); color: var(--text-muted); border: 1px solid var(--border); }
@@ -885,8 +1171,11 @@ td a:hover { text-decoration: underline; }
   .tab-count { font-size: 0.7rem; padding: 1px 5px; }
   .table-scroll-hint { display: block; }
   table { min-width: 560px; }
-  .variants-grid { grid-template-columns: 1fr; }
+  .variants-grid,
+  .safety-rules-grid,
+  .flash-steps-grid { grid-template-columns: 1fr; }
   .search-input { font-size: 0.92rem; padding: 11px 42px 11px 38px; }
   .clear-btn { right: 10px; }
   .kbd-hint { display: none; }
 }
+/* [/VERIFIED-GOLDEN] */
