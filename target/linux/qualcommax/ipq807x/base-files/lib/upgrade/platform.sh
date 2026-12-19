@@ -57,12 +57,19 @@ platform_do_upgrade() {
 	dynalink,dl-wrx36|\
 	edimax,cax1800|\
 	netgear,rax120v2|\
+	netgear,rbr750|\
+	netgear,rbs750|\
 	netgear,sxr80|\
 	netgear,sxs80|\
 	netgear,wax218|\
 	netgear,wax620|\
 	netgear,wax630|\
+	zyxel,nwa110ax|\
 	zyxel,nwa210ax)
+		nand_do_upgrade "$1"
+		;;
+	tcl,linkhub-hh500v)
+		tcl_upgrade_prepare
 		nand_do_upgrade "$1"
 		;;
 	asus,rt-ax89x)

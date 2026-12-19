@@ -6,9 +6,9 @@ PKG_RELEASE:=1
 
 PKG_SOURCE_PROTO:=git
 PKG_SOURCE_URL=$(PROJECT_GIT)/project/firmware/qca-wireless.git
-PKG_SOURCE_DATE:=2026-11-12
-PKG_SOURCE_VERSION:=e1c4cbaf43917e19779dbf9f8e276e31116bcaef
-PKG_MIRROR_HASH:=2d525d7af66de1dc947aff2653669265ccad678424e7fdfe71aebc6c55692437
+PKG_SOURCE_DATE:=2026-12-12
+PKG_SOURCE_VERSION:=54a48d9628206d41496a09dc935b56c34dd775ea
+PKG_MIRROR_HASH:=9b73577cfd309e056a0f1177e595ca92a40781459726a06f8856d4411c9322dc
 PKG_FLAGS:=nonshared
 
 include $(INCLUDE_DIR)/package.mk
@@ -27,6 +27,11 @@ endef
 # <https://wireless.wiki.kernel.org/en/users/drivers/ath10k/boardfiles>
 
 ALLWIFIBOARDS:= \
+	zyxel_nwa110ax \
+	tplink_eap620-hd-v3 \
+	tcl_linkhub-hh500v \
+	netgear_rbk750 \
+	netgear_rbk350 \
 	8devices_kiwi \
 	8devices_mango \
 	alfa-network_ap120c-ax \
@@ -334,4 +339,9 @@ $(eval $(call generate-ipq-wifi-package,zyxel_scr50axe,Zyxel SCR50AXE))
 $(eval $(call generate-ipq-wifi-package,philips_ly1800,Philips LY1800))
 $(eval $(call generate-ipq-wifi-package,sy_y6010,SY Y6010))
 
+$(eval $(call generate-ipq-wifi-package,netgear_rbk350,Netgear RBK350))
+$(eval $(call generate-ipq-wifi-package,netgear_rbk750,Netgear RBK750))
+$(eval $(call generate-ipq-wifi-package,tcl_linkhub-hh500v,TCL LINKHUB HH500V))
+$(eval $(call generate-ipq-wifi-package,tplink_eap620-hd-v3,TP-Link EAP620 HD v3))
+$(eval $(call generate-ipq-wifi-package,zyxel_nwa110ax,Zyxel NWA110AX))
 $(foreach PACKAGE,$(ALLWIFIPACKAGES),$(eval $(call BuildPackage,$(PACKAGE))))
