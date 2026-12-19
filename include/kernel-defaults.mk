@@ -181,9 +181,10 @@ endif
 # $2: Per Device Rootfs ID
 define Kernel/CopyImage
 	cmp -s $(LINUX_DIR)$(2)/vmlinux $(KERNEL_BUILD_DIR)/vmlinux$(1).debug$(2) || { \
+		set -e; \
 		$(KERNEL_CROSS)objcopy -O binary $(OBJCOPY_STRIP) -S $(LINUX_DIR)$(2)/vmlinux $(LINUX_KERNEL)$(1)$(2); \
 		$(KERNEL_CROSS)objcopy $(OBJCOPY_STRIP) -S $(LINUX_DIR)$(2)/vmlinux $(KERNEL_BUILD_DIR)/vmlinux$(1).elf$(2); \
-		$(CP) $(LINUX_DIR)$(2)/vmlinux $(KERNEL_BUILD_DIR)/vmlinux$(1).debug$(2); \
+		$(if $(2),,$(CP) $(LINUX_DIR)$(2)/vmlinux $(KERNEL_BUILD_DIR)/vmlinux$(1).debug$(2);) \
 		$(foreach k, \
 			$(if $(KERNEL_IMAGES),$(KERNEL_IMAGES),$(filter-out vmlinux dtbs,$(KERNELNAME))), \
 			$(CP) $(LINUX_DIR)$(2)/arch/$(LINUX_KARCH)/boot/$(IMAGES_DIR)/$(k) $(KERNEL_BUILD_DIR)/$(k)$(1)$(2); \
@@ -231,12 +232,15 @@ endef
 # already has the ramdisk support (see Kernel/SetNoInitramfs)
 define Kernel/CompileImage/Initramfs
 	$(call locked,{ \
+		set -e; \
+		if [ -n "$(2)" ] && [ -f "$(KERNEL_BUILD_DIR)/.initramfs_done$(2)" ]; then exit 0; fi; \
 		$(if $(2),$(call Kernel/PrepareConfigPerRootfs,$(LINUX_DIR)$(2));) \
 		$(if $(CONFIG_TARGET_ROOTFS_INITRAMFS_SEPARATE),, \
 			$(call Kernel/Configure/Initramfs,$(if $(1),$(1),$(TARGET_DIR)),$(LINUX_DIR)$(2)); \
 			rm -rf $(LINUX_DIR)$(2)/usr/initramfs_data.cpio*;) \
 		$(if $(CONFIG_TARGET_ROOTFS_INITRAMFS_SEPARATE), \
 			$(call locked,{ \
+				set -e; \
 				$(if $(call qstrip,$(CONFIG_EXTERNAL_CPIO)), \
 					$(CP) $(CONFIG_EXTERNAL_CPIO) $(KERNEL_BUILD_DIR)/initrd$(2).cpio;,\
 					( cd $(if $(1),$(1),$(TARGET_DIR)); find . | LC_ALL=C sort | $(STAGING_DIR_HOST)/bin/cpio --reproducible -o -H newc -R 0:0 > $(KERNEL_BUILD_DIR)/initrd$(2).cpio ); \
@@ -262,10 +266,12 @@ define Kernel/CompileImage/Initramfs
 				$(if $(CONFIG_TARGET_INITRAMFS_COMPRESSION_ZSTD), \
 					$(call Kernel/CacheInitrd,$(2),zstd) \
 					$(STAGING_DIR_HOST)/bin/zstd -T0 -f -o $(KERNEL_BUILD_DIR)/initrd$(2).cpio.zstd $(KERNEL_BUILD_DIR)/initrd$(2).cpio;) \
+				$(if $(2),rm -rf $(if $(CONFIG_TARGET_INITRAMFS_COMPRESSION_NONE),,$(KERNEL_BUILD_DIR)/initrd$(2).cpio) $(KERNEL_BUILD_DIR)/initrd-init$(2) $(KERNEL_BUILD_DIR)/cache/initrd$(2).cpio.*;) \
 			}, gen-cpio$(2));,\
 			$(KERNEL_MAKE) $(if $(2),-C $(LINUX_DIR)$(2)) $(KERNEL_MAKEOPTS_IMAGE) $(if $(KERNELNAME),$(KERNELNAME),all);) \
 		$(call Kernel/CopyImage,-initramfs,$(2)); \
 		$(if $(2),rm -rf $(LINUX_DIR)$(2);) \
+		$(if $(2),touch $(KERNEL_BUILD_DIR)/.initramfs_done$(2);) \
 	}, gen-initramfs$(2));
 endef
 else
