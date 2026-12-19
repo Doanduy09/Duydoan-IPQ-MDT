@@ -132,6 +132,7 @@ define Device/cmcc_rm2-6
 	DEVICE_MODEL := RM2-6
 	BLOCKSIZE := 128k
 	PAGESIZE := 2048
+	IMAGE_SIZE := 33792k
 	DEVICE_DTS_CONFIG := config@ac02
 	SOC := ipq8070
 	IMAGES += factory.bin
@@ -415,6 +416,7 @@ define Device/redmi_ax6-stock
 	DEVICE_ALT0_VENDOR := Redmi
 	DEVICE_ALT0_MODEL := AX6
 	DEVICE_ALT0_VARIANT := (custom U-Boot layout)
+	IMAGE_SIZE := 33792k
 	KERNEL_SIZE :=
 	ARTIFACTS :=
 endef
@@ -507,6 +509,7 @@ define Device/xiaomi_ax3600-stock
 	DEVICE_ALT0_VENDOR := Xiaomi
 	DEVICE_ALT0_MODEL := AX3600
 	DEVICE_ALT0_VARIANT := (custom U-Boot layout)
+	IMAGE_SIZE := 33792k
 	KERNEL_SIZE :=
 	ARTIFACTS :=
 endef

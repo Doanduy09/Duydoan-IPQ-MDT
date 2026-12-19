@@ -164,6 +164,7 @@ define Device/qihoo_360v6
 	DEVICE_MODEL := 360V6
 	BLOCKSIZE := 128k
 	PAGESIZE := 2048
+	IMAGE_SIZE := 44032k
 	SOC := ipq6000
 	DEVICE_DTS_CONFIG := config@cp03-c1
 	DEVICE_PACKAGES := ipq-wifi-qihoo_360v6
@@ -286,6 +287,7 @@ define Device/cmiot_ax18
 	DEVICE_MODEL := AX18
 	BLOCKSIZE := 128k
 	PAGESIZE := 2048
+	IMAGE_SIZE := 44032k
 	SOC := ipq6000
 	DEVICE_DTS_CONFIG := config@cp03-c1
 	DEVICE_PACKAGES := ipq-wifi-cmiot_ax18
@@ -299,6 +301,7 @@ define Device/redmi_ax5
 	DEVICE_MODEL := AX5
 	BLOCKSIZE := 128k
 	PAGESIZE := 2048
+	IMAGE_SIZE := 33792k
 	SOC := ipq6000
 	DEVICE_DTS_CONFIG := config@cp03-c1
 	DEVICE_PACKAGES := ipq-wifi-redmi_ax5
@@ -312,6 +315,7 @@ define Device/xiaomi_ax1800
 	DEVICE_MODEL := AX1800
 	BLOCKSIZE := 128k
 	PAGESIZE := 2048
+	IMAGE_SIZE := 33792k
 	SOC := ipq6000
 	DEVICE_DTS_CONFIG := config@cp03-c1
 	DEVICE_PACKAGES := ipq-wifi-xiaomi_ax1800
@@ -325,6 +329,7 @@ define Device/zn_m2
 	DEVICE_MODEL := M2
 	BLOCKSIZE := 128k
 	PAGESIZE := 2048
+	IMAGE_SIZE := 44032k
 	SOC := ipq6000
 	DEVICE_DTS_CONFIG := config@cp03-c1
 	DEVICE_PACKAGES := ipq-wifi-zn_m2

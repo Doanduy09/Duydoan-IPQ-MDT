@@ -4,7 +4,7 @@ name: "[1-Build] 05 - Master PassWall2 (Filogic + MT7622 + IPQ50xx + MT7621 + IP
 run-name: "[1-Build] Master PassWall2 · ${{ inputs.target || 'all' }} (K6.18)"
 
 on:
-  # Driven nightly by Debian VM wave orchestrator (/usr/local/bin/daily_github_firmware_trigger.sh) with -r master -f release=true.
+  # Driven nightly by .github/workflows/nightly-orchestrator.yml (18/20 slot-packed controller, release=true).
   workflow_dispatch:
     inputs:
       target:
@@ -210,7 +210,7 @@ jobs:
     name: "Build [${{ matrix.tag_prefix }}] ${{ matrix.job_title }}"
     needs: plan
     runs-on: ubuntu-latest
-    timeout-minutes: 240
+    timeout-minutes: 300
     strategy:
       fail-fast: false
       matrix: ${{ fromJson(needs.plan.outputs.matrix) }}
@@ -581,7 +581,7 @@ jobs:
         id: compile
         env:
           CCACHE_DIR: /mnt/build_wrt/.ccache
-          CCACHE_MAXSIZE: 1500M
+          CCACHE_MAXSIZE: ${{ (matrix.id == 'mediatek-filogic' || matrix.id == 'qualcommax-ipq50xx') && '750M' || '450M' }}
           CCACHE_COMPRESS: 1
           CMAKE_POLICY_VERSION_MINIMUM: "3.5"
         run: |
@@ -593,7 +593,7 @@ jobs:
             "${{ matrix.tag_prefix }}" "master-passwall" "${{ env.EXPECTED_BUILD_STACK }}" "true" \
             "${{ env.RELEASE_SOURCE_SHA }}" "${BUILD_DATE}-r${{ github.run_id }}-a${{ github.run_attempt }}" > files/etc/doanduy_ota
           make -j$(nproc) || make -j1 V=s
-          ccache -M 1500M -c || true
+          ccache -M "$CCACHE_MAXSIZE" -c || true
           ccache -s || true
           echo "status=success" >> "$GITHUB_OUTPUT"
 
@@ -622,12 +622,14 @@ jobs:
         id: organize
         if: steps.compile.outputs.status == 'success'
         run: |
+          rm -rf /mnt/build_wrt/build_dir /mnt/build_wrt/dl /mnt/build_wrt/tmp \
+                 /mnt/build_wrt/staging_dir/target-* /mnt/build_wrt/staging_dir/packages "$GITHUB_WORKSPACE/tmp"
           cd "${{ matrix.target_dir }}"
           rm -rf packages kernel-debug.tar.zst
           if [ "${{ matrix.copy_itb_to_bin }}" = "true" ]; then
             for itb in *sysupgrade.itb; do
               case "$itb" in
-                *viettel_nr3053*|*viettel_32x6*|*-ubootmod*) continue ;;
+                *initramfs*|*viettel_nr3053*|*viettel_32x6*|*-ubootmod*) continue ;;
               esac
               [ -f "$itb" ] && [ ! -f "${itb%.itb}.bin" ] && cp -f "$itb" "${itb%.itb}.bin"
             done
@@ -736,6 +738,16 @@ jobs:
                   "- **ASUS TUF-AX4200 / AX6000**: Tìm **`asus_tuf-ax4200`** / **`asus_tuf-ax6000`**.",
                   "",
               ]
+          elif mid_q == "mediatek-mt7622":
+              quick_pick = [
+                  "#### 🔍 Tìm Nhanh Thiết Bị (`Ctrl+F`): `linksys_e8450-ubi` (yêu cầu UBI layout), `xiaomi_redmi-router-ax6s`, `bananapi_bpi-r64` *(bản stock non-UBI chỉ build ở `master` Không PassWall)*.",
+                  "",
+              ]
+          elif mid_q == "qualcommax-ipq50xx":
+              quick_pick = [
+                  "#### 🔍 Tìm Nhanh Thiết Bị (`Ctrl+F`): `linksys_mx2000` / `mx5500` / `mr5500` / `spnmx56`, `glinet_gl-b3000` / `gl-x2000`, `xiaomi_ax3000` / `ax6000` / `cr880x`.",
+                  "",
+              ]
           elif mid_q == "ramips-mt7621":
               quick_pick = [
                   "#### 🔍 Tìm Nhanh Thiết Bị (`Ctrl+F`): `viettel_vap-120wd` (chỉ NoPassWall), `xiaomi_mi-router-3g`, `xiaomi_mi-router-3-pro`.",
@@ -765,6 +777,10 @@ jobs:
           if mid == "mediatek-filogic":
               lines.append("- **Viettel / SDMC NR3053 & Viettel 32X6**: Bản U-Boot gốc chọn `sdmc_mt3053` (`sysupgrade.bin`); bản U-BootMod chọn `viettel_nr3053` (`.itb`). **Viettel 32X6 (256MB/128MB, 1W+2L)** chỉ dùng `viettel_32x6` (`.itb`) — TUYỆT ĐỐI KHÔNG flash chéo ảnh/FIP với NR3053.")
               lines.append("- **U-Boot Khuyến Nghị cho MT798x (`ubootmod` / NR3053 / 32X6)**: Dùng [VIKINGYFY/bl-mt798x-dhcpd](https://github.com/VIKINGYFY/bl-mt798x-dhcpd) (bản từ `2026-12-12` trở đi đã vá `saveenv` sau khi chuyển NMBM → raw NAND, có sẵn DHCPD + WebUI 2025).")
+          elif mid == "mediatek-mt7622":
+              lines.append("- **Linksys E8450 / Belkin RT3200 UBI, Redmi AX6S & BPi-R64 (`mediatek-mt7622`)**: Bản PassWall 2 yêu cầu **Linksys E8450 / Belkin RT3200 đã chuyển UBI layout** (`linksys_e8450-ubi`, nạp `sysupgrade.itb`, cứu hộ dùng `preloader.bin` / `bl31-uboot.fip` của UBI installer) — **TUYỆT ĐỐI KHÔNG nạp lên máy đang chạy stock non-UBI** (stock non-UBI 32MB chỉ dùng nhánh `master` Không PassWall). Redmi AX6S dùng `xiaomi_redmi-router-ax6s` (`sysupgrade.itb`), BPi-R64 dùng `bananapi_bpi-r64` (`sysupgrade.itb`).")
+          elif mid == "qualcommax-ipq50xx":
+              lines.append("- **Linksys MX2000/MX5500/MR5500/SPNMX56, GL.iNet GL-B3000 & Xiaomi AX3000/AX6000/CR880x (`qualcommax-ipq50xx`)**: Cài mới từ firmware gốc (OEM) dùng `factory.bin` (hoặc `factory.ubi` theo hướng dẫn U-Boot/SSH của từng model); khi đã chạy OpenWrt/ImmortalWrt nâng cấp trực tiếp bằng `sysupgrade.bin`.")
           elif mid == "ramips-mt7621":
               lines.append("- **Xiaomi Mi Router 3G (256MB) & 3 Pro (512MB) (`ramips-mt7621`)**: Cài mới Mi 3G dùng `kernel1.bin` + `rootfs0.bin`, Mi 3 Pro dùng `factory.bin`; nâng cấp dùng `sysupgrade.bin`. *(Viettel vAP-120WD RAM 128MB chỉ build ở nhánh `master` Không PassWall để tránh OOM).*")
           elif mid == "ipq40xx-generic":
@@ -819,7 +835,7 @@ jobs:
       group: duydoan-release-mutation
       cancel-in-progress: false
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 120
     permissions:
       contents: write
       actions: write
@@ -1146,7 +1162,7 @@ jobs:
           import json, os, subprocess, sys
 
           repo = os.environ["GH_REPO"]
-          prefixes = "for prefix in wrt-master-passwall-mediatek-filogic- wrt-master-passwall-ramips-mt7621- wrt-master-passwall-ipq40xx-generic- wrt-master-passwall-x86-64-;".replace("for prefix in ", "").rstrip(";").split()
+          prefixes = "for prefix in wrt-master-passwall-mediatek-filogic- wrt-master-passwall-mediatek-mt7622- wrt-master-passwall-qualcommax-ipq50xx- wrt-master-passwall-ramips-mt7621- wrt-master-passwall-ipq40xx-generic- wrt-master-passwall-x86-64-;".replace("for prefix in ", "").rstrip(";").split()
 
           raw = subprocess.check_output(
               ["gh", "api", f"repos/{repo}/actions/caches?per_page=100", "--paginate"],

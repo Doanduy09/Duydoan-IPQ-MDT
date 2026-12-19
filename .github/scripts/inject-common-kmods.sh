@@ -234,11 +234,18 @@ CONFIG_PACKAGE_usign=y
 CONFIG_VERSION_DIST="Doanduy"
 EOF
 elif grep -q '^CONFIG_TARGET_ipq40xx=y$' "$CFG"; then
+  sed -i '/^CONFIG_KERNEL_XZ=/d; /^CONFIG_KERNEL_GZIP=/d; /^CONFIG_KERNEL_KALLSYMS=/d; /^CONFIG_KERNEL_DEBUG_INFO/d' "$CFG"
   cat << 'EOF' >> "$CFG"
 # ==============================================================================
 # [A-IPQ40XX] LEAN QUALCOMM IPQ40xx (P&W R619AC) USB 4G/5G MODEM & LUCI VI STANDARD
 # (Omits PCIe MHI/T7xx/QRTR/NTFS3/batman-adv/vxlan/adb bloat to preserve flash & RAM headroom)
 # ==============================================================================
+CONFIG_KERNEL_XZ=y
+# CONFIG_KERNEL_GZIP is not set
+# CONFIG_KERNEL_KALLSYMS is not set
+# CONFIG_KERNEL_DEBUG_INFO is not set
+# CONFIG_KERNEL_DEBUG_INFO_BTF is not set
+# CONFIG_KERNEL_DEBUG_INFO_REDUCED is not set
 CONFIG_PACKAGE_kmod-usb2=y
 CONFIG_PACKAGE_kmod-usb3=y
 CONFIG_PACKAGE_kmod-usb-dwc3=y
@@ -773,6 +780,19 @@ CONFIG_PACKAGE_kmod-phy-aquantia=y
 CONFIG_PACKAGE_kmod-sfp=y
 CONFIG_PACKAGE_cpufreq=y
 CONFIG_PACKAGE_luci-app-cpufreq=y
+CONFIG_PACKAGE_dumpimage=m
+CONFIG_PACKAGE_bluetooth-uart=m
+EOF
+fi
+
+# Shrink qualcommax FIT kernel image (~300 KiB extra headroom inside 6144k partition for jdcloud_re-cs-02 & linksys_mx*)
+if grep -q '^CONFIG_TARGET_qualcommax=y' "$CFG"; then
+  sed -i '/^CONFIG_KERNEL_KALLSYMS=/d; /^CONFIG_KERNEL_DEBUG_INFO/d' "$CFG"
+  cat << 'EOF' >> "$CFG"
+# CONFIG_KERNEL_KALLSYMS is not set
+# CONFIG_KERNEL_DEBUG_INFO is not set
+# CONFIG_KERNEL_DEBUG_INFO_BTF is not set
+# CONFIG_KERNEL_DEBUG_INFO_REDUCED is not set
 EOF
 fi
 
@@ -826,6 +846,9 @@ CONFIG_PACKAGE_luci-i18n-turboacc-vi=y
 CONFIG_PACKAGE_kmod-phy-mediatek-2p5g=y
 CONFIG_PACKAGE_kmod-phy-mtk-tphy=y
 EOF
+  fi
+  if [ -f package/luci-app-openfi/Makefile ] || [ -f package/mtk/applications/luci-app-openfi/Makefile ]; then
+    echo "CONFIG_PACKAGE_luci-app-openfi=m" >> "$CFG"
   fi
 fi
 
@@ -934,8 +957,19 @@ if os.path.isfile(cfg_path):
     else:
         min_kb, tier = 16384, "NoPassWall (>=16MB)"
 
+    m_part = re.search(r"^CONFIG_TARGET_ROOTFS_PARTSIZE=(\d+)$", cfg_txt, re.M)
+    rootfs_part_mb = int(m_part.group(1)) if m_part else 160
+
     def parse_kb(raw: str):
-        s = raw.strip().lower()
+        s = raw.strip()
+        if "CONFIG_TARGET_ROOTFS_PARTSIZE" in s:
+            s = re.sub(r"\$+\(CONFIG_TARGET_ROOTFS_PARTSIZE\)", str(rootfs_part_mb), s)
+            s = re.sub(
+                r"\$+\(shell\s+expr\s+(\d+)\s*\+\s*(\d+)\s*\)",
+                lambda m_ex: str(int(m_ex.group(1)) + int(m_ex.group(2))),
+                s,
+            )
+        s = s.strip().lower()
         m = re.match(r"^(\d+)\s*([km]?)$", s)
         if not m:
             return None

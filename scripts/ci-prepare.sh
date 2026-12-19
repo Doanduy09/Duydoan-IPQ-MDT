@@ -7,8 +7,8 @@ echo "=========================================================="
 echo ">> [1/4] Embedding DoanDuy Modem Suite & atinout..."
 echo "=========================================================="
 # 1. Embed DoanDuy Modem, Auto-Mesh & SmartHome Suite directly into package/
-DEFAULT_MODEM_SHA="2562366a23e9e6cba20cf7590a3b0a752fb93721"
-DEFAULT_MODEM_VERSION="2.9.0-r214"
+DEFAULT_MODEM_SHA="9b48ea697ac71ec14a906c0927a8216602f6c9ae"
+DEFAULT_MODEM_VERSION="2.9.0-r215"
 modem_sha="${DOANDUY_MODEM_REVISION:-$DEFAULT_MODEM_SHA}"
 if [[ ! "$modem_sha" =~ ^[0-9a-f]{40}$ ]]; then
     echo "::error::DoanDuy modem revision must be a full lowercase Git SHA" >&2
@@ -40,6 +40,10 @@ if [[ -n "${GITHUB_ENV:-}" ]]; then
         printf 'EXPECTED_MODEM_VERSION=%s\n' "$actual_modem_version"
     } >> "$GITHUB_ENV"
 fi
+if [ -f "$modem_tmp/atinout/Makefile" ]; then
+    mkdir -p package/utils/atinout
+    cp -f "$modem_tmp/atinout/Makefile" package/utils/atinout/Makefile
+fi
 rm -rf "$modem_tmp"
 
 # 2. Ensure atinout exists in package/utils/atinout across all branches (master & 25.12)
@@ -51,14 +55,16 @@ include $(TOPDIR)/rules.mk
 PKG_NAME:=atinout
 PKG_VERSION:=0.9.1
 PKG_RELEASE:=1
-PKG_LICENSE:=GPLv2
-PKG_SOURCE_PROTO:=git
-PKG_SOURCE_URL:=https://github.com/beralt/atinout.git
+
+PKG_MAINTAINER:=Konstantine Shevlakov <shevlakov@132lan.ru>
+PKG_LICENSE:=GPL-2.0-or-later
+PKG_LICENSE_FILES:=LICENSE
+
 PKG_SOURCE_VERSION:=4013e8db4cd140c1df24bb90f929efeb9b61b238
-PKG_MIRROR_HASH:=skip
-PKG_SOURCE_SUBDIR:=$(PKG_NAME)
-PKG_SOURCE:=$(PKG_NAME)-$(PKG_VERSION).tar.gz
-PKG_BUILD_DIR:=$(BUILD_DIR)/$(PKG_SOURCE_SUBDIR)
+PKG_SOURCE:=$(PKG_NAME)-$(PKG_VERSION)-$(PKG_SOURCE_VERSION).tar.gz
+PKG_SOURCE_URL:=https://codeload.github.com/beralt/atinout/tar.gz/$(PKG_SOURCE_VERSION)?
+PKG_HASH:=0cf45c3f92aff0928a46909ab41f223356e744d4d1bbbe54ebca5dd1fabb021e
+PKG_BUILD_DIR:=$(BUILD_DIR)/atinout-$(PKG_SOURCE_VERSION)
 
 include $(INCLUDE_DIR)/package.mk
 
@@ -67,19 +73,20 @@ define Package/$(PKG_NAME)
 	CATEGORY:=Network
 	SUBMENU:=Telephony
 	TITLE:=Send AT commands to a modem
+	URL:=http://atinout.sourceforge.net/
 endef
 
-CONFIGURE_VARS += \
-  CC="$(TARGET_CC)" \
-  CFLAGS="$(TARGET_CFLAGS) -Wall -DVERSION=\"\\\"$(PKG_VERSION)\\\"\"" \
-  LDFLAGS="$(TARGET_LDFLAGS)"
-
-define Build/Configure
-	true
+define Package/$(PKG_NAME)/description
+	Atinout is a program that will execute AT commands in sequence and
+	capture the response from the modem.
 endef
 
 define Build/Compile
-	$(CONFIGURE_VARS) $(MAKE) -C $(PKG_BUILD_DIR) all
+	$(MAKE) -C $(PKG_BUILD_DIR) \
+		CC="$(TARGET_CC)" \
+		CFLAGS="$(TARGET_CFLAGS) -Wall -DVERSION=\\\"$(PKG_VERSION)\\\" $(EXTRA_CFLAGS)" \
+		LDFLAGS="$(TARGET_LDFLAGS)" \
+		all
 endef
 
 define Package/$(PKG_NAME)/install
@@ -89,6 +96,30 @@ endef
 
 $(eval $(call BuildPackage,$(PKG_NAME)))
 AT_EOF
+fi
+
+# 3. Idempotent KernelPackage/iosm guard (restores Intel XMM7560 L860-GL PCIe WWAN kmod if upstream sync overwrites netdevices.mk)
+NETDEV_MK="package/kernel/linux/modules/netdevices.mk"
+if [ -f "$NETDEV_MK" ] && ! grep -q '^define KernelPackage/iosm$' "$NETDEV_MK"; then
+  cat << 'IOSM_EOF' >> "$NETDEV_MK"
+
+define KernelPackage/iosm
+  SUBMENU:=$(NETWORK_DEVICES_MENU)
+  TITLE:=Intel XMM7560 IOSM PCIe WWAN driver (Fibocom L860-GL)
+  DEPENDS:=@PCI_SUPPORT @(x86_64||aarch64) +kmod-wwan
+  KCONFIG:=CONFIG_IOSM
+  FILES:=$(LINUX_DIR)/drivers/net/wwan/iosm/iosm.ko
+  AUTOLOAD:=$(call AutoProbe,iosm)
+endef
+
+define KernelPackage/iosm/description
+  Enables Intel XMM7360/XMM7560 IOSM M.2 PCIe WWAN modem (Fibocom L860-GL).
+  Adapts WWAN framework and provides network and MBIM/AT control interfaces.
+endef
+
+$(eval $(call KernelPackage,iosm))
+IOSM_EOF
+  echo "  [FIXED] Restored missing KernelPackage/iosm definition in $NETDEV_MK."
 fi
 
 # Purge any legacy /etc/init.d/all or all.enc (replaced 100% by duydoan5g dialer + auto_mesh)
@@ -428,7 +459,7 @@ fi
 # Prevent MULTI_PROFILE MediaTek image assembly failures by filtering only preloader/fip ARTIFACTS while preserving factory.ubi & other factory images
 python3 - << 'PYEOF'
 import os, re
-drop_art_re = re.compile(r"(?:^|-)(?:preloader\.bin|bl31-uboot\.fip|sdcard\.img\.gz)$")
+drop_art_re = re.compile(r"(?:^|[-_])(?:preloader(?:[-_]8g)?\.bin|bl31-uboot\.fip|sdcard(?:[-_]8g)?\.img\.gz)$")
 for mk in ("target/linux/mediatek/image/filogic.mk", "target/linux/mediatek/image/filogic-ext.mk", "target/linux/mediatek/image/mt7622.mk"):
     if not os.path.isfile(mk):
         continue
@@ -444,7 +475,7 @@ for mk in ("target/linux/mediatek/image/filogic.mk", "target/linux/mediatek/imag
     i = 0
     while i < len(lines):
         ln = lines[i]
-        m_list = re.match(r"^(\s*ARTIFACTS\s*:=\s*)(.*)$", ln)
+        m_list = re.match(r"^(\s*ARTIFACTS\s*[+:]=\s*)(.*)$", ln)
         if m_list:
             buf = [ln]
             while buf[-1].rstrip("\r\n").endswith("\\") and i + 1 < len(lines):
@@ -456,7 +487,7 @@ for mk in ("target/linux/mediatek/image/filogic.mk", "target/linux/mediatek/imag
                 out.append(f"{m_list.group(1)}{' '.join(toks)}\n")
             i += 1
             continue
-        if re.match(r"^\s*ARTIFACT/(?:[^\s:=]+-)?(?:preloader\.bin|bl31-uboot\.fip|sdcard\.img\.gz)\s*:=", ln):
+        if re.match(r"^\s*ARTIFACT/(?:[^\s:+]+[-_])?(?:preloader(?:[-_]8g)?\.bin|bl31-uboot\.fip|sdcard(?:[-_]8g)?\.img\.gz)\s*[+:]=.*", ln):
             while lines[i].rstrip("\r\n").endswith("\\") and i + 1 < len(lines):
                 i += 1
             i += 1

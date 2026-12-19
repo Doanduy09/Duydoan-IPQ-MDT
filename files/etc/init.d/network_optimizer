@@ -9,6 +9,10 @@ start_service() {
 
     local devopt_ok=0 sysctl_ok=0 _rc
     # Single Source of Truth: delegate sysctl + IRQ/RPS + ZRAM tuning to device_opt.sh apply_boot when installed
+    if [ -x /usr/bin/device_opt.sh ] && [ -x /etc/init.d/mtk_smp ]; then
+        /etc/init.d/mtk_smp disable 2>/dev/null || true
+        /etc/init.d/mtk_smp stop 2>/dev/null || true
+    fi
     if [ -x /usr/bin/device_opt.sh ]; then
         /usr/bin/device_opt.sh apply_boot >/dev/null 2>&1
         _rc=$?
