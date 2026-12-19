@@ -485,8 +485,8 @@ def main() -> int:
                 repo, active_ids, run_cache, fallback_pub_active=fallback_pub_active, superseded_run_ids=superseded_ids
             )
             if art_ok:
-                # cur_run_id itself is still in_progress during --post-publish and supersedes all older completed runs (keep_success=0)
-                purge_old_workflow_runs(repo, wf_name, cur_run_id, keep_success=0, protected_run_ids=protected_runs)
+                # Keep 1 completed success run alongside in-progress cur_run_id (total 2, matching Auto-Clean.yml and protecting subset runs)
+                purge_old_workflow_runs(repo, wf_name, cur_run_id, keep_success=1, protected_run_ids=protected_runs)
     return 0
 
 
