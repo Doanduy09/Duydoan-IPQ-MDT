@@ -141,9 +141,9 @@ jobs:
                   "id": "qualcommbe-ipq95xx",
                   "config": "qualcommbe_ipq95xx_all.config",
                   "target_dir": "bin/targets/qualcommbe/ipq95xx",
-                  "base_title": "Qualcomm Wi-Fi 7 IPQ95xx (BE7000/BE10000/SBE1V1K/LN6001/Kiwi | K6.18 PPE)",
-                  "short_release": "[Wi-Fi 7 · IPQ95xx] BE7000/BE10000/SBE1V1K/LN6001 · K6.18 PPE",
-                  "short_release_pw": "[Wi-Fi 7 · IPQ95xx] BE10000/SBE1V1K/LN6001/Kiwi · K6.18 PPE",
+                  "base_title": "Qualcomm Wi-Fi 7 IPQ95xx (BE7000/BE7000 Pro/BE10000/BE10000 Pro/SBE1V1K/LN6001/Kiwi | K6.18 PPE)",
+                  "short_release": "[Wi-Fi 7 · IPQ95xx] BE7000/BE7000 Pro/BE10000/BE10000 Pro/LN6001 · K6.18 PPE",
+                  "short_release_pw": "[Wi-Fi 7 · IPQ95xx] BE10000/BE10000 Pro/SBE1V1K/LN6001/Kiwi · K6.18 PPE",
                   "tag_base": "Duydoan-WiFi7-QualcommBE-IPQ95xx",
                   "copy_itb_to_bin": False,
               },
@@ -151,9 +151,9 @@ jobs:
                   "id": "qualcommbe-ipq53xx",
                   "config": "qualcommbe_ipq53xx_all.config",
                   "target_dir": "bin/targets/qualcommbe/ipq53xx",
-                  "base_title": "Qualcomm Wi-Fi 7 IPQ53xx (Flint 3 GL-BE9300 / JDCloud BE6500 & ER2 | K6.18 PPE)",
-                  "short_release": "[Wi-Fi 7 · IPQ53xx] Flint 3 / JDCloud BE6500 & ER2 · K6.18 PPE",
-                  "short_release_pw": "[Wi-Fi 7 · IPQ53xx] Flint 3 / JDCloud BE6500 & ER2 · K6.18 PPE",
+                  "base_title": "Qualcomm Wi-Fi 7 IPQ53xx (Flint 3 / GL-BE6500 / Xiaomi BE6500 / JDCloud BE6500 & ER2 | K6.18 PPE)",
+                  "short_release": "[Wi-Fi 7 · IPQ53xx] Flint 3 / GL-BE6500 / Xiaomi BE6500 / JDCloud BE6500 & ER2 · K6.18 PPE",
+                  "short_release_pw": "[Wi-Fi 7 · IPQ53xx] Flint 3 / GL-BE6500 / Xiaomi BE6500 / JDCloud BE6500 & ER2 · K6.18 PPE",
                   "tag_base": "Duydoan-WiFi7-QualcommBE-IPQ53xx",
                   "copy_itb_to_bin": False,
               },
@@ -218,7 +218,7 @@ jobs:
     env:
       EXPECTED_BUILD_TARGET: ${{ matrix.target_dir }}
       EXPECTED_BUILD_STACK: ppe
-      REQUIRED_DEVICE_PROFILE: ${{ matrix.id == 'qualcommbe-ipq95xx' && 'xiaomi_be7000,xiaomi_be10000,8devices_kiwi-dvk,askey_sbe1v1k,linksys_ln6001' || (matrix.id == 'qualcommbe-ipq53xx' && 'glinet_gl-be9300,jdcloud_re-cs-06,jdcloud_re-cs-08' || '') }}
+      REQUIRED_DEVICE_PROFILE: ${{ matrix.id == 'qualcommbe-ipq95xx' && 'xiaomi_be10000,xiaomi_be10000-pro,8devices_kiwi-dvk,askey_sbe1v1k,linksys_ln6001' || (matrix.id == 'qualcommbe-ipq53xx' && 'glinet_gl-be9300,glinet_gl-be6500,xiaomi_be6500,jdcloud_re-cs-06,jdcloud_re-cs-08' || '') }}
 
     steps:
       - name: Checkout Branch (qualcommbe-wifi7)
@@ -465,18 +465,22 @@ jobs:
           echo ">> [PROFILE GATE] Enforcing $(wc -l < /tmp/final_profiles.txt) profile(s): $REQ_CSV"
           case "${{ matrix.id }}" in
             qualcommbe-ipq95xx)
-              for p in xiaomi_be10000 8devices_kiwi-dvk askey_sbe1v1k linksys_ln6001; do
+              for p in xiaomi_be10000 xiaomi_be10000-pro 8devices_kiwi-dvk askey_sbe1v1k linksys_ln6001; do
                 grep -Fxq "$p" /tmp/final_profiles.txt || { echo "::error::qualcommbe-ipq95xx missing $p" >&2; exit 1; }
               done
               if [ "${{ matrix.passwall }}" = "true" ]; then
-                grep -Fxq 'xiaomi_be7000' /tmp/fg_excluded.txt || { echo "::error::qualcommbe-ipq95xx PW2 expected xiaomi_be7000 in Flash Guard exclusions" >&2; exit 1; }
-                ! grep -Fxq 'xiaomi_be7000' /tmp/final_profiles.txt || { echo "::error::qualcommbe-ipq95xx PW2 MUST exclude xiaomi_be7000 (40 MiB SMEM)" >&2; exit 1; }
+                for smem_p in xiaomi_be7000 xiaomi_be7000-pro; do
+                  grep -Fxq "$smem_p" /tmp/fg_excluded.txt || { echo "::error::qualcommbe-ipq95xx PW2 expected $smem_p in Flash Guard exclusions" >&2; exit 1; }
+                  ! grep -Fxq "$smem_p" /tmp/final_profiles.txt || { echo "::error::qualcommbe-ipq95xx PW2 MUST exclude $smem_p (40 MiB SMEM)" >&2; exit 1; }
+                done
               else
-                grep -Fxq 'xiaomi_be7000' /tmp/final_profiles.txt || { echo "::error::qualcommbe-ipq95xx NoPW missing xiaomi_be7000" >&2; exit 1; }
+                for smem_p in xiaomi_be7000 xiaomi_be7000-pro; do
+                  grep -Fxq "$smem_p" /tmp/final_profiles.txt || { echo "::error::qualcommbe-ipq95xx NoPW missing $smem_p" >&2; exit 1; }
+                done
               fi
               ;;
             qualcommbe-ipq53xx)
-              for p in glinet_gl-be9300 jdcloud_re-cs-06 jdcloud_re-cs-08; do
+              for p in glinet_gl-be9300 glinet_gl-be6500 xiaomi_be6500 jdcloud_re-cs-06 jdcloud_re-cs-08; do
                 grep -Fxq "$p" /tmp/final_profiles.txt || { echo "::error::qualcommbe-ipq53xx missing $p" >&2; exit 1; }
               done
               ;;

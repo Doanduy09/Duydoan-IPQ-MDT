@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# [VERIFIED-GOLDEN: ci-prepare-v4-passwall2-lean-vi-and-mt3053-guard | 2026-11-27 | DO NOT MODIFY UNLESS TARGETED]
+# [VERIFIED-GOLDEN: ci-prepare-v5-26groups-initramfs-guard | 2026-12-19 | DO NOT MODIFY UNLESS TARGETED]
 # Unified Pre-Build Preparation, 5G Package Embedding & NAND Partition Gate (Duydoan-IPQ-MDT)
 set -euo pipefail
 
@@ -188,6 +188,16 @@ if os.path.isfile(filogic_mk):
         if oblk_new != oblk:
             mk_txt = mk_txt[:m_ow1.start()] + oblk_new + mk_txt[m_ow1.end():]
             print("  [FIXED] Guarded initramfs-dependent ARTIFACTS with CONFIG_TARGET_ROOTFS_INITRAMFS on Device/openwrt_one.")
+
+    # Guard unguarded initramfs-kernel.bin in IMAGES := (e.g. wavlink_wl-wn586x3b) when CONFIG_TARGET_ROOTFS_INITRAMFS is disabled
+    mk_txt_wl = re.sub(
+        r"(IMAGES\s*:=\s*[^\n]*?)\binitramfs-kernel\.bin\b",
+        r"\1$(if $(CONFIG_TARGET_ROOTFS_INITRAMFS),initramfs-kernel.bin)",
+        mk_txt,
+    )
+    if mk_txt_wl != mk_txt:
+        mk_txt = mk_txt_wl
+        print("  [FIXED] Guarded initramfs-kernel.bin in IMAGES with CONFIG_TARGET_ROOTFS_INITRAMFS in filogic.mk.")
 
     # Guard IMAGE/factory.bin blocks that pack $(KERNEL_INITRAMFS_IMAGE) (e.g. tplink_tl-7dr7230-v1) so disabled initramfs never emits 10KB empty factory.bin
     def _guard_initramfs_factory(m_blk):
@@ -418,12 +428,18 @@ fi
 # Prevent MULTI_PROFILE MediaTek image assembly failures by filtering only preloader/fip ARTIFACTS while preserving factory.ubi & other factory images
 python3 - << 'PYEOF'
 import os, re
-drop_art_re = re.compile(r"(?:^|-)(?:preloader\.bin|bl31-uboot\.fip)$")
-for mk in ("target/linux/mediatek/image/filogic.mk", "target/linux/mediatek/image/filogic-ext.mk"):
+drop_art_re = re.compile(r"(?:^|-)(?:preloader\.bin|bl31-uboot\.fip|sdcard\.img\.gz)$")
+for mk in ("target/linux/mediatek/image/filogic.mk", "target/linux/mediatek/image/filogic-ext.mk", "target/linux/mediatek/image/mt7622.mk"):
     if not os.path.isfile(mk):
         continue
     with open(mk, "r", encoding="utf-8") as f:
-        lines = f.readlines()
+        mk_raw = f.read()
+    mk_raw = re.sub(
+        r"\|\s*(check-size(?:\s+\$\$+\(IMAGE_SIZE\))?)\s*\|\s*((?:iptime-crc32|zyimage|zyxel-nwa-fit-filogic|netgear-encrypted-factory)[^\n|\\]*)",
+        lambda m: f"| {m.group(2).strip()} | {m.group(1).strip()}",
+        mk_raw,
+    )
+    lines = mk_raw.splitlines(keepends=True)
     out = []
     i = 0
     while i < len(lines):
@@ -440,7 +456,7 @@ for mk in ("target/linux/mediatek/image/filogic.mk", "target/linux/mediatek/imag
                 out.append(f"{m_list.group(1)}{' '.join(toks)}\n")
             i += 1
             continue
-        if re.match(r"^\s*ARTIFACT/(?:[^\s:=]+-)?(?:preloader\.bin|bl31-uboot\.fip)\s*:=", ln):
+        if re.match(r"^\s*ARTIFACT/(?:[^\s:=]+-)?(?:preloader\.bin|bl31-uboot\.fip|sdcard\.img\.gz)\s*:=", ln):
             while lines[i].rstrip("\r\n").endswith("\\") and i + 1 < len(lines):
                 i += 1
             i += 1
@@ -449,6 +465,35 @@ for mk in ("target/linux/mediatek/image/filogic.mk", "target/linux/mediatek/imag
         i += 1
     with open(mk, "w", encoding="utf-8", newline="\n") as f:
         f.writelines(out)
+
+# Guard initramfs-dependent recovery.bin (ipq40xx ZTE MF28x) & initramfs-factory.bin (ramips mt7621) when CONFIG_TARGET_ROOTFS_INITRAMFS is disabled
+ipq40_mk = "target/linux/ipq40xx/image/generic.mk"
+if os.path.isfile(ipq40_mk):
+    with open(ipq40_mk, "r", encoding="utf-8") as f:
+        s40 = f.read()
+    s40_new = re.sub(
+        r"(IMAGES\s*\+=\s*factory\.bin)\s+recovery\.bin\b",
+        r"\1 $(if $(CONFIG_TARGET_ROOTFS_INITRAMFS),recovery.bin)",
+        s40,
+    )
+    if s40_new != s40:
+        with open(ipq40_mk, "w", encoding="utf-8", newline="\n") as f:
+            f.write(s40_new)
+        print("  [FIXED] Guarded ZTE MF28x recovery.bin with CONFIG_TARGET_ROOTFS_INITRAMFS in ipq40xx/image/generic.mk.")
+
+mt7621_mk = "target/linux/ramips/image/mt7621.mk"
+if os.path.isfile(mt7621_mk):
+    with open(mt7621_mk, "r", encoding="utf-8") as f:
+        s21 = f.read()
+    s21_new = re.sub(
+        r"(ifeq \(\$\(IB\),\)\n)([ \t]*ARTIFACTS\s*:=\s*initramfs-factory\.bin\n(?:[ \t]*[^\n]+\n)+?)(endif)",
+        r"\1ifneq ($(CONFIG_TARGET_ROOTFS_INITRAMFS),)\n\2endif\n\3",
+        s21,
+    )
+    if s21_new != s21:
+        with open(mt7621_mk, "w", encoding="utf-8", newline="\n") as f:
+            f.write(s21_new)
+        print("  [FIXED] Guarded ARTIFACTS := initramfs-factory.bin with CONFIG_TARGET_ROOTFS_INITRAMFS in ramips/image/mt7621.mk.")
 PYEOF
 
 ./scripts/feeds install -a
@@ -471,7 +516,8 @@ for xd in files/etc/init.d files/etc/uci-defaults files/usr/bin files/etc/hotplu
 done
 for d in files/etc files/usr package/base-files/files/etc/uci-defaults package/base-files/files/usr/bin \
          package/luci-app-doanduy-modem/root target/linux/mediatek/filogic/base-files/lib/upgrade \
-         target/linux/mediatek/filogic/base-files/etc target/linux/ipq40xx/base-files/lib/upgrade \
+         target/linux/mediatek/filogic/base-files/etc target/linux/mediatek/mt7622/base-files \
+         target/linux/ipq40xx/base-files/lib/upgrade target/linux/qualcommax/ipq50xx/base-files \
          target/linux/ramips/mt7621/base-files/lib/upgrade target/linux/qualcommax/base-files \
          target/linux/rockchip/armv8/base-files/etc/init.d target/linux/rockchip/armv8/base-files/etc/hotplug.d \
          target/linux/rockchip/armv8/base-files/etc/uci-defaults \

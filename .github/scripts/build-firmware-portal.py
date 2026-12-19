@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
-# [VERIFIED-GOLDEN: firmware-finder-portal-builder-v2 | 2026-12-17 | DO NOT MODIFY UNLESS TARGETED]
+# [VERIFIED-GOLDEN: firmware-finder-portal-builder-v3-26groups | 2026-12-19 | DO NOT MODIFY UNLESS TARGETED]
 """
 Build the Duydoan Firmware Finder static portal dataset (devices.json) from live
-GitHub Releases across all 22 firmware groups, and optionally synchronize clean
-Release titles, idempotent Rollback prefixes, and the ota-manifest 22-group directory.
+GitHub Releases across all 26 firmware groups, and optionally synchronize clean
+Release titles, idempotent Rollback prefixes, and the ota-manifest 26-group directory.
 """
 from __future__ import annotations
 
@@ -29,7 +29,7 @@ ROLLBACK_PREFIX = "⏪ [Rollback] "
 TAG_RE = re.compile(r"^(.+?)-(\d{4}\.\d{2}\.\d{2}-\d{4})(?:-r(\d+)(?:-a(\d+))?)?$")
 CHECKSUM_RE = re.compile(r"^([0-9a-fA-F]{64})\s+\*?(.+)$")
 
-# Canonical metadata for all 22 release groups (order = visual hierarchy)
+# Canonical metadata for all 26 release groups (order = visual hierarchy)
 GROUP_SPECS: dict[str, dict] = {
     "Duydoan-WiFi7-QualcommBE-IPQ95xx": {
         "order": 1,
@@ -40,7 +40,7 @@ GROUP_SPECS: dict[str, dict] = {
         "kernel": "6.18",
         "accel": "Qualcomm PPE + ath12k Wi-Fi 7",
         "passwall": False,
-        "title_base": "[Wi-Fi 7 · IPQ95xx] BE7000/BE10000/SBE1V1K/LN6001 · K6.18 PPE · Thuần",
+        "title_base": "[Wi-Fi 7 · IPQ95xx] BE7000/BE7000 Pro/BE10000/BE10000 Pro/LN6001 · K6.18 PPE · Thuần",
     },
     "Duydoan-WiFi7-QualcommBE-IPQ95xx-Passwall": {
         "order": 2,
@@ -51,7 +51,7 @@ GROUP_SPECS: dict[str, dict] = {
         "kernel": "6.18",
         "accel": "Qualcomm PPE + ath12k Wi-Fi 7",
         "passwall": True,
-        "title_base": "[Wi-Fi 7 · IPQ95xx] BE10000/SBE1V1K/LN6001/Kiwi · K6.18 PPE · PassWall2",
+        "title_base": "[Wi-Fi 7 · IPQ95xx] BE10000/BE10000 Pro/SBE1V1K/LN6001/Kiwi · K6.18 PPE · PassWall2",
     },
     "Duydoan-WiFi7-QualcommBE-IPQ53xx": {
         "order": 3,
@@ -62,7 +62,7 @@ GROUP_SPECS: dict[str, dict] = {
         "kernel": "6.18",
         "accel": "Qualcomm PPE + ath12k Wi-Fi 7",
         "passwall": False,
-        "title_base": "[Wi-Fi 7 · IPQ53xx] Flint 3 / JDCloud BE6500 & ER2 · K6.18 PPE · Thuần",
+        "title_base": "[Wi-Fi 7 · IPQ53xx] Flint 3 / GL-BE6500 / Xiaomi BE6500 / JDCloud BE6500 & ER2 · K6.18 PPE · Thuần",
     },
     "Duydoan-WiFi7-QualcommBE-IPQ53xx-Passwall": {
         "order": 4,
@@ -73,7 +73,7 @@ GROUP_SPECS: dict[str, dict] = {
         "kernel": "6.18",
         "accel": "Qualcomm PPE + ath12k Wi-Fi 7",
         "passwall": True,
-        "title_base": "[Wi-Fi 7 · IPQ53xx] Flint 3 / JDCloud BE6500 & ER2 · K6.18 PPE · PassWall2",
+        "title_base": "[Wi-Fi 7 · IPQ53xx] Flint 3 / GL-BE6500 / Xiaomi BE6500 / JDCloud BE6500 & ER2 · K6.18 PPE · PassWall2",
     },
     "Duydoan-6.12-Filogic-MT7981-HNAT-WED": {
         "order": 5,
@@ -163,10 +163,32 @@ GROUP_SPECS: dict[str, dict] = {
         "passwall": True,
         "title_base": "[25.12 · IPQ807x] Qualcomm Full-NSS 12.5 · K6.12 · PassWall2",
     },
-    "Duydoan-Master-MediaTek-Filogic-All": {
+    "Duydoan-Master-Qualcommax-IPQ50xx": {
         "order": 13,
+        "family": "qualcomm-k618",
+        "family_label": "Qualcomm IPQ50xx SNAPSHOT (K6.18 ath11k + Bridger)",
+        "short_label": "K6.18 · IPQ50xx",
+        "branch": "master",
+        "kernel": "6.18",
+        "accel": "NFTables Flow Offload + Bridger + BBR",
+        "passwall": False,
+        "title_base": "[K6.18 · IPQ50xx] Linksys MX/MR + GL-B3000/X2000 + Xiaomi AX6000/AX5400 · Thuần",
+    },
+    "Duydoan-Master-Passwall-Qualcommax-IPQ50xx": {
+        "order": 14,
+        "family": "qualcomm-k618",
+        "family_label": "Qualcomm IPQ50xx SNAPSHOT (K6.18 ath11k + Bridger)",
+        "short_label": "K6.18 · IPQ50xx",
+        "branch": "master-passwall",
+        "kernel": "6.18",
+        "accel": "NFTables Flow Offload + Bridger + BBR",
+        "passwall": True,
+        "title_base": "[K6.18 · IPQ50xx] Linksys MX/MR + GL-B3000/X2000 + Xiaomi AX6000/AX5400 · PassWall2",
+    },
+    "Duydoan-Master-MediaTek-Filogic-All": {
+        "order": 15,
         "family": "filogic-k618",
-        "family_label": "MediaTek Filogic SNAPSHOT (K6.18 mt76 + PPE)",
+        "family_label": "MediaTek Filogic & MT7622 SNAPSHOT (K6.18 mt76 + PPE)",
         "short_label": "K6.18 · Filogic mt76",
         "branch": "master",
         "kernel": "6.18",
@@ -175,9 +197,9 @@ GROUP_SPECS: dict[str, dict] = {
         "title_base": "[K6.18 · Filogic] MediaTek All-Devices (mt76 PPE) · Thuần",
     },
     "Duydoan-Master-Passwall-MediaTek-Filogic-All": {
-        "order": 14,
+        "order": 16,
         "family": "filogic-k618",
-        "family_label": "MediaTek Filogic SNAPSHOT (K6.18 mt76 + PPE)",
+        "family_label": "MediaTek Filogic & MT7622 SNAPSHOT (K6.18 mt76 + PPE)",
         "short_label": "K6.18 · Filogic mt76",
         "branch": "master-passwall",
         "kernel": "6.18",
@@ -185,74 +207,96 @@ GROUP_SPECS: dict[str, dict] = {
         "passwall": True,
         "title_base": "[K6.18 · Filogic] MediaTek All-Devices (mt76 PPE) · PassWall2",
     },
+    "Duydoan-Master-MediaTek-MT7622": {
+        "order": 17,
+        "family": "filogic-k618",
+        "family_label": "MediaTek Filogic & MT7622 SNAPSHOT (K6.18 mt76 + PPE)",
+        "short_label": "K6.18 · MT7622 mt76",
+        "branch": "master",
+        "kernel": "6.18",
+        "accel": "mt76 + PPE HNAT/WED",
+        "passwall": False,
+        "title_base": "[K6.18 · MT7622] Linksys E8450 (RT3200) / Redmi AX6S / BPi-R64 / U6-LR · Thuần",
+    },
+    "Duydoan-Master-Passwall-MediaTek-MT7622": {
+        "order": 18,
+        "family": "filogic-k618",
+        "family_label": "MediaTek Filogic & MT7622 SNAPSHOT (K6.18 mt76 + PPE)",
+        "short_label": "K6.18 · MT7622 mt76",
+        "branch": "master-passwall",
+        "kernel": "6.18",
+        "accel": "mt76 + PPE HNAT/WED",
+        "passwall": True,
+        "title_base": "[K6.18 · MT7622] Linksys E8450-UBI / Redmi AX6S / BPi-R64 · PassWall2",
+    },
     "Duydoan-Master-Rockchip-ARMv8-All": {
-        "order": 15,
+        "order": 19,
         "family": "rockchip",
-        "family_label": "Rockchip ARMv8 (K6.18 · 70 Boards)",
+        "family_label": "Rockchip ARMv8 (K6.18 · 71 Boards)",
         "short_label": "K6.18 · Rockchip ARMv8",
         "branch": "rockchip",
         "kernel": "6.18",
         "accel": "NFTables Flow Offload + BBR",
         "passwall": False,
-        "title_base": "[K6.18 · Rockchip] ARMv8 70 Boards (R2S..R6S, OPi5+, Radxa) · Thuần",
+        "title_base": "[K6.18 · Rockchip] ARMv8 71 Boards (R2S..R6S/R28S/R76S, OPi5+, Radxa) · Thuần",
     },
     "Duydoan-Master-Passwall-Rockchip-ARMv8-All": {
-        "order": 16,
+        "order": 20,
         "family": "rockchip",
-        "family_label": "Rockchip ARMv8 (K6.18 · 70 Boards)",
+        "family_label": "Rockchip ARMv8 (K6.18 · 71 Boards)",
         "short_label": "K6.18 · Rockchip ARMv8",
         "branch": "rockchip",
         "kernel": "6.18",
         "accel": "NFTables Flow Offload + BBR",
         "passwall": True,
-        "title_base": "[K6.18 · Rockchip] ARMv8 70 Boards (R2S..R6S, OPi5+, Radxa) · PassWall2",
+        "title_base": "[K6.18 · Rockchip] ARMv8 71 Boards (R2S..R6S/R28S/R76S, OPi5+, Radxa) · PassWall2",
     },
     "Duydoan-Master-Ramips-MT7621": {
-        "order": 17,
+        "order": 21,
         "family": "legacy-x86",
         "family_label": "MT7621 / IPQ40xx / x86-64 (K6.18)",
         "short_label": "K6.18 · MT7621",
         "branch": "master",
         "kernel": "6.18",
-        "accel": "NFTables Flow Offload + BBR",
+        "accel": "NFTables Flow Offload + Bridger + BBR",
         "passwall": False,
-        "title_base": "[K6.18 · MT7621] Xiaomi 3G/3 Pro + Viettel vAP-120WD · Thuần",
+        "title_base": "[K6.18 · MT7621] Linksys EA/E + Xiaomi 3G/3 Pro/AC2100 + Zyxel NR7101 + vAP-120WD · Thuần",
     },
     "Duydoan-Master-Passwall-Ramips-MT7621": {
-        "order": 18,
+        "order": 22,
         "family": "legacy-x86",
         "family_label": "MT7621 / IPQ40xx / x86-64 (K6.18)",
         "short_label": "K6.18 · MT7621",
         "branch": "master-passwall",
         "kernel": "6.18",
-        "accel": "NFTables Flow Offload + BBR",
+        "accel": "NFTables Flow Offload + Bridger + BBR",
         "passwall": True,
-        "title_base": "[K6.18 · MT7621] Xiaomi 3G/3 Pro · PassWall2",
+        "title_base": "[K6.18 · MT7621] Xiaomi 3G/3 Pro/CR660x + EdgeRouter X + ER605 v2 · PassWall2",
     },
     "Duydoan-Master-IPQ40xx": {
-        "order": 19,
+        "order": 23,
         "family": "legacy-x86",
         "family_label": "MT7621 / IPQ40xx / x86-64 (K6.18)",
         "short_label": "K6.18 · IPQ40xx",
         "branch": "master",
         "kernel": "6.18",
-        "accel": "NFTables Flow Offload + BBR",
+        "accel": "NFTables Flow Offload + Bridger + BBR",
         "passwall": False,
-        "title_base": "[K6.18 · IPQ40xx] P&W R619AC (G-Dock 2.0) 128M/64M · Thuần",
+        "title_base": "[K6.18 · IPQ40xx] Linksys WHW/MR/EA + ZTE MF28x + GL.iNet + R619AC (G-Dock) · Thuần",
     },
     "Duydoan-Master-Passwall-IPQ40xx": {
-        "order": 20,
+        "order": 24,
         "family": "legacy-x86",
         "family_label": "MT7621 / IPQ40xx / x86-64 (K6.18)",
         "short_label": "K6.18 · IPQ40xx",
         "branch": "master-passwall",
         "kernel": "6.18",
-        "accel": "NFTables Flow Offload + BBR",
+        "accel": "NFTables Flow Offload + Bridger + BBR",
         "passwall": True,
-        "title_base": "[K6.18 · IPQ40xx] P&W R619AC (G-Dock 2.0) 128M · PassWall2",
+        "title_base": "[K6.18 · IPQ40xx] Linksys WHW/MR/EA8300 + GL-A1300/B2200 + R619AC 128M · PassWall2",
     },
     "Duydoan-Master-x86-64": {
-        "order": 21,
+        "order": 25,
         "family": "legacy-x86",
         "family_label": "MT7621 / IPQ40xx / x86-64 (K6.18)",
         "short_label": "K6.18 · x86-64",
@@ -263,7 +307,7 @@ GROUP_SPECS: dict[str, dict] = {
         "title_base": "[K6.18 · x86-64] Soft-Router & VM (UEFI+BIOS) · Thuần",
     },
     "Duydoan-Master-Passwall-x86-64": {
-        "order": 22,
+        "order": 26,
         "family": "legacy-x86",
         "family_label": "MT7621 / IPQ40xx / x86-64 (K6.18)",
         "short_label": "K6.18 · x86-64",
@@ -293,7 +337,9 @@ DEVICE_ALIASES: dict[str, list[str]] = {
     "friendlyarm_nanopi-r5s": ["R5S", "NanoPi R5S"],
     "friendlyarm_nanopi-r6c": ["R6C", "NanoPi R6C"],
     "friendlyarm_nanopi-r6s": ["R6S", "NanoPi R6S"],
+    "friendlyarm_nanopi-r28s": ["R28S", "NanoPi R28S", "RK3528"],
     "friendlyarm_nanopi-r76s": ["R76S", "NanoPi R76S"],
+    "bananapi_bpi-r64": ["BPi-R64", "BPi R64", "Banana Pi R64"],
     "bananapi_bpi-r3": ["BPi-R3", "BPi R3", "Banana Pi R3"],
     "bananapi_bpi-r3-mini": ["BPi-R3 Mini", "BPi R3 Mini", "Banana Pi R3 Mini"],
     "bananapi_bpi-r4": ["BPi-R4", "BPi R4", "Banana Pi R4", "WiFi 7 BPi-R4"],
@@ -306,6 +352,29 @@ DEVICE_ALIASES: dict[str, list[str]] = {
     "cudy_wr3000s-v1": ["WR3000S", "WR3000"],
     "askey_sbe1v1k": ["SBE1V1K", "Askey WiFi 7", "10G WiFi 7"],
     "linksys_ln6001": ["LN6001", "Velop Micro 7", "Linksys WiFi 7"],
+    "linksys_ln1301": ["LN1301", "MX4300", "Linksys MX4300", "Velop Pro 6E"],
+    "linksys_e8450": ["E8450", "Belkin RT3200", "RT3200", "AX3200"],
+    "linksys_e8450-ubi": ["E8450 UBI", "Belkin RT3200 UBI", "RT3200 UBI", "AX3200 UBI"],
+    "linksys_mx2000": ["MX2000", "Atlas 6", "Velop AX3000"],
+    "linksys_mx4200-v1": ["MX4200", "Velop AX4200 v1"],
+    "linksys_mx4200-v2": ["MX4200 v2", "Velop AX4200 v2"],
+    "linksys_mx5300": ["MX5300", "Velop AX5300"],
+    "linksys_mx5500": ["MX5500", "Atlas Pro 6", "Velop AX5400"],
+    "linksys_mx6200": ["MX6200", "Velop Pro 6E"],
+    "linksys_mx8500": ["MX8500", "Atlas Max 6E"],
+    "linksys_mr2000": ["MR2000", "Hydra 6"],
+    "linksys_mr5500": ["MR5500", "Hydra Pro 6"],
+    "linksys_mr6350": ["MR6350", "AC1300 Mesh"],
+    "linksys_mr7350": ["MR7350", "MAX-STREAM AX1800"],
+    "linksys_mr7500": ["MR7500", "Hydra Pro 6E"],
+    "linksys_mr8300": ["MR8300", "MAX-STREAM AC2200"],
+    "linksys_mr9000": ["MR9000", "MAX-STREAM AC3000"],
+    "linksys_spnmx56": ["SPNMX56", "Velop AX5400 ISP"],
+    "linksys_whw01": ["WHW01", "Velop AC1300"],
+    "linksys_whw03": ["WHW03", "Velop AC2200 v1"],
+    "linksys_whw03v2": ["WHW03 V2", "Velop AC2200 v2"],
+    "link_nn6000-v1": ["LinkNN NN6000 v1", "NN6000 V1"],
+    "link_nn6000-v2": ["LinkNN NN6000 v2", "NN6000 V2"],
     "8devices_kiwi-dvk": ["Kiwi", "Kiwi DVK", "IPQ9574"],
     "qihoo_360t7": ["360 T7", "360T7", "Qihoo T7"],
     "qihoo_360t7-ubi": ["360 T7 UBI", "360T7 UBI"],
@@ -313,7 +382,15 @@ DEVICE_ALIASES: dict[str, list[str]] = {
     "viettel_nr3053": ["Viettel NR3053 U-BootMod", "SDMC MT3053", "Home Wifi Viettel"],
     "viettel_32x6": ["Viettel 32X6", "H32X6", "Home Wifi 32X6"],
     "viettel_vap-120wd": ["Viettel vAP-120WD", "vAP120WD", "MT7621 Viettel"],
+    "glinet_gl-be6500": ["GL-BE6500", "GL.iNet BE6500", "WiFi 7 GL.iNet"],
     "glinet_gl-be9300": ["Flint 3", "GL.iNet Flint 3", "BE9300"],
+    "glinet_gl-b3000": ["Marble", "GL.iNet Marble", "B3000"],
+    "glinet_gl-x2000": ["Spitz Plus", "GL.iNet Spitz Plus", "X2000"],
+    "glinet_gl-mt1300": ["Beryl", "GL.iNet Beryl", "MT1300"],
+    "glinet_gl-a1300": ["Slate Plus", "GL.iNet Slate Plus", "A1300"],
+    "glinet_gl-b1300": ["Convexa-B", "B1300"],
+    "glinet_gl-s1300": ["Convexa-S", "S1300"],
+    "glinet_gl-b2200": ["Velica", "B2200"],
     "glinet_gl-mt6000": ["Flint 2", "GL.iNet Flint 2", "MT6000"],
     "glinet_gl-mt3000": ["Beryl AX", "GL.iNet Beryl AX", "MT3000"],
     "glinet_gl-mt2500": ["Brume 2", "MT2500"],
@@ -326,11 +403,24 @@ DEVICE_ALIASES: dict[str, list[str]] = {
     "jdcloud_re-cs-08": ["JDCloud ER2", "RE-CS-08"],
     "p2w_r619ac-128m": ["P&W R619AC 128M", "G-Dock", "GDock", "G-Dock 2.0", "R619AC 128MB", "IPQ4019"],
     "p2w_r619ac-64m": ["P&W R619AC 64M", "G-Dock", "GDock", "G-Dock 2.0", "R619AC 64MB", "IPQ4019"],
+    "xiaomi_be6500": ["Xiaomi BE6500", "Mi BE6500", "IPQ5312"],
     "xiaomi_be7000": ["Xiaomi BE7000", "Mi BE7000", "IPQ9554"],
+    "xiaomi_be7000-pro": ["Xiaomi BE7000 Pro", "Mi BE7000 Pro", "IPQ9574"],
     "xiaomi_be10000": ["Xiaomi BE10000", "Mi BE10000", "IPQ9574"],
+    "xiaomi_be10000-pro": ["Xiaomi BE10000 Pro", "Mi BE10000 Pro", "IPQ9574"],
     "xiaomi_ax3600": ["Xiaomi AX3600", "Mi AIoT AX3600"],
+    "xiaomi_ax6000": ["Xiaomi AX6000", "Mi AX6000", "IPQ5018"],
     "xiaomi_ax9000": ["Xiaomi AX9000", "Mi AX9000"],
+    "xiaomi_redmi-ax5400": ["Redmi AX5400", "Xiaomi Redmi AX5400", "RA74"],
+    "xiaomi_redmi-router-ax6s": ["Redmi AX6S", "Xiaomi AX3200", "RB01", "RB03"],
     "redmi_ax6": ["Redmi AX6", "Xiaomi AX6"],
+    "netgear_rbr750": ["Orbi RBR750", "Orbi RBK750 Router", "Orbi AX4200"],
+    "netgear_rbs750": ["Orbi RBS750", "Orbi RBK750 Satellite", "Orbi AX4200"],
+    "netgear_rbr350": ["Orbi RBR350", "Orbi RBK350 Router", "Orbi AX1800"],
+    "netgear_rbs350": ["Orbi RBS350", "Orbi RBK350 Satellite", "Orbi AX1800"],
+    "zyxel_nr7101": ["Zyxel NR7101", "NR7101 5G Outdoor", "5G CPE NR7101"],
+    "huasifei_wh3000-emmc": ["Huasifei WH3000", "Fudy MT3000", "5G CPE WH3000"],
+    "huasifei_wh3000-pro-emmc": ["Huasifei WH3000 Pro", "5G CPE WH3000 Pro"],
     "xiaomi_mi-router-ax3000t": ["Xiaomi AX3000T", "AX3000", "RD03", "RD23"],
     "xiaomi_mi-router-ax3000t-ubootmod": ["Xiaomi AX3000T U-BootMod", "AX3000", "RD03", "RD23"],
     "xiaomi_mi-router-ax3000t-mtkuboot": ["Xiaomi AX3000T MTK U-Boot", "AX3000", "RD03", "RD23"],
@@ -459,12 +549,15 @@ def format_title(entry: dict) -> str:
 VENDOR_CANONICAL: dict[str, str] = {
     "glinet": "GL.iNet",
     "gl.inet": "GL.iNet",
+    "gl-inet": "GL.iNet",
     "jdcloud": "JDCloud",
     "xiaomi": "Xiaomi",
-    "redmi": "Xiaomi / Redmi",
+    "redmi": "Xiaomi",
+    "xiaomi / redmi": "Xiaomi",
     "asus": "ASUS",
     "viettel": "Viettel",
-    "sdmc": "Viettel / SDMC",
+    "sdmc": "Viettel",
+    "viettel / sdmc": "Viettel",
     "friendlyarm": "FriendlyARM (NanoPi)",
     "friendlyelec": "FriendlyARM (NanoPi)",
     "xunlong": "Orange Pi",
@@ -478,13 +571,16 @@ VENDOR_CANONICAL: dict[str, str] = {
     "p2w": "P&W",
     "p&w": "P&W",
     "linksys": "Linksys",
+    "link": "LinkNN (领克)",
+    "linknn": "LinkNN (领克)",
     "netgear": "Netgear",
     "zyxel": "Zyxel",
     "cudy": "Cudy",
     "mercusys": "Mercusys",
     "cmcc": "CMCC",
     "h3c": "H3C",
-    "ruijie": "Ruijie",
+    "ruijie": "Ruijie / Reyee",
+    "reyee": "Ruijie / Reyee",
     "qihoo": "Qihoo 360",
     "qihoo 360": "Qihoo 360",
     "nokia": "Nokia",
@@ -497,18 +593,56 @@ VENDOR_CANONICAL: dict[str, str] = {
     "zte": "ZTE",
     "acer": "Acer",
     "asrock": "ASRock",
+    "avm": "AVM (FRITZ!Box)",
+    "asiarf": "AsiaRF",
     "belkin": "Belkin",
     "buffalo": "Buffalo",
     "elecom": "Elecom",
     "engenius": "EnGenius",
     "edgecore": "Edgecore",
+    "huasifei": "Huasifei",
+    "iodata": "I-O DATA",
+    "i-o data": "I-O DATA",
+    "keenetic": "Keenetic",
     "motorola": "Motorola",
     "nec": "NEC",
+    "tcl": "TCL",
+    "totolink": "TOTOLINK",
+    "ubnt": "Ubiquiti",
     "ubiquiti": "Ubiquiti",
+    "wavlink": "WAVLINK",
     "mediatek": "MediaTek",
     "qualcomm": "Qualcomm",
+    "qualcomm technologies, inc.": "Qualcomm",
     "openwrt": "OpenWrt",
 }
+
+TITLE_BRAND_PREFIX_FIXES: tuple[tuple[re.Pattern, str], ...] = (
+    (re.compile(r"^NETGEAR\b"), "Netgear"),
+    (re.compile(r"^ZYXEL\b"), "Zyxel"),
+    (re.compile(r"^MERCUSYS\b"), "Mercusys"),
+    (re.compile(r"^ELECOM\b"), "Elecom"),
+    (re.compile(r"^Bananapi\b", re.I), "Banana Pi"),
+    (re.compile(r"^Link\s+NN6000\b", re.I), "LinkNN NN6000"),
+    (re.compile(r"^reyee\b"), "Reyee"),
+    (re.compile(r"^tplink\b", re.I), "TP-Link"),
+    (re.compile(r"^Gl\.iNet\b"), "GL.iNet"),
+)
+
+
+def normalize_device_title(raw_title: str) -> str:
+    t = " ".join(str(raw_title or "").strip().split())
+    for pat, repl in TITLE_BRAND_PREFIX_FIXES:
+        t = pat.sub(repl, t)
+    return t
+
+
+_NAT_SPLIT_RE = re.compile(r"(\d+)")
+
+
+def natural_sort_key(text: str) -> list:
+    parts = _NAT_SPLIT_RE.split(str(text or "").strip().lower())
+    return [int(p) if p.isdigit() else p for p in parts]
 
 
 def canonicalize_vendor(raw: str) -> str:
@@ -546,8 +680,10 @@ def build_warnings(pid: str, families: set[str], dev_id: str = "") -> list[str]:
         )
     if pid in ("xiaomi_mi-router-3g", "xiaomi_mi-router-3g-v2"):
         w.append("Xiaomi Mi Router 3G v1 (NAND 128MB, có cổng USB 3.0) KHÁC hoàn toàn Mi Router 3G v2 (SPI NOR 16MB, không USB) — kiểm tra kỹ đáy máy trước khi nạp!")
-    if pid == "xiaomi_be7000":
-        w.append("Xiaomi BE7000 chỉ có bản Thuần (No-PassWall) do giới hạn phân vùng SMEM 40 MiB.")
+    if pid in ("xiaomi_be7000", "xiaomi_be7000-pro"):
+        w.append("Xiaomi BE7000 / BE7000 Pro chỉ có bản Thuần (No-PassWall) do giới hạn phân vùng SMEM 40 MiB.")
+    if pid in ("linksys_e8450", "linksys_e8450-ubi"):
+        w.append("Linksys E8450 / Belkin RT3200: bản UBI yêu cầu máy đã chạy UBI Installer >= v1.1.0; máy layout gốc dùng bản E8450 thường.")
     if pid == "p2w_r619ac-128m":
         w.append("Bản R619AC 128M yêu cầu máy đã mod bảng phân vùng MIBIB 128MiB.")
     if pid == "p2w_r619ac-64m":
@@ -562,7 +698,7 @@ def build_warnings(pid: str, families: set[str], dev_id: str = "") -> list[str]:
         w.append("KHÔNG tích 'Keep settings' khi chuyển từ firmware gốc sang bản QualcommBE Wi-Fi 7.")
     if "rockchip" in families:
         w.append("Rockchip: giải nén .img.gz ra .img để ghi thẻ TF/eMMC, hoặc nạp trực tiếp .img.gz trong LuCI khi nâng cấp.")
-    pcie_families = {"wifi7", "filogic-wed", "qualcomm-nss", "filogic-k618", "rockchip"}
+    pcie_families = {"wifi7", "filogic-wed", "qualcomm-nss", "qualcomm-k618", "filogic-k618", "rockchip"}
     if (families & pcie_families) or dev_id == "x86_64_generic":
         w.append(
             "Hỗ trợ Bus Modem: USB 4G/5G (QMI/MBIM/NCM/RNDIS/ECM, USB XMM L850/L860) + M.2 PCIe (Qualcomm MHI, MediaTek T7xx FM350 & Intel IOSM L860-GL)."
@@ -680,6 +816,7 @@ def build_portal_dataset(repo: str, grouped: dict[str, list[dict]]) -> tuple[dic
         pdata = info["profiles_data"]
         profiles = pdata.get("profiles") or {}
 
+        group_fw_files: set[str] = set()
         groups_out.append({
             "key": gkey,
             "order": spec["order"],
@@ -697,6 +834,7 @@ def build_portal_dataset(repo: str, grouped: dict[str, list[dict]]) -> tuple[dic
             "modem_version": info["modem_ver"],
             "device_count": len(profiles),
             "asset_count": len(assets_by_name),
+            "firmware_count": 0,
             "release_url": f"https://github.com/{repo}/releases/tag/{tag}",
             "dl_base": f"https://github.com/{repo}/releases/download/{tag}/",
             "sha256_url": (
@@ -721,7 +859,7 @@ def build_portal_dataset(repo: str, grouped: dict[str, list[dict]]) -> tuple[dic
             # Distinguish x86-64 generic profile from any other generic
             dev_key = f"x86_64_generic" if (pid == "generic" and "x86-64" in gkey) else pid
             titles_raw = pinfo.get("titles") or []
-            title_strs = [t for t in (format_title(x) for x in titles_raw) if t]
+            title_strs = [normalize_device_title(t) for t in (format_title(x) for x in titles_raw) if t]
             if not title_strs:
                 title_strs = ["x86/64 Generic (PC / Mini PC / VM)" if dev_key == "x86_64_generic" else pid.replace("_", " ")]
             vendor = infer_vendor(pid, titles_raw, gkey)
@@ -772,6 +910,8 @@ def build_portal_dataset(repo: str, grouped: dict[str, list[dict]]) -> tuple[dic
 
             files_list.sort(key=lambda f: (FILE_TYPE_PRIORITY.get(f[1], 99), f[0]))
             total_files += len(files_list)
+            for f_item in files_list:
+                group_fw_files.add(f_item[0])
 
             if dev_key not in devices_map:
                 devices_map[dev_key] = {
@@ -800,6 +940,8 @@ def build_portal_dataset(repo: str, grouped: dict[str, list[dict]]) -> tuple[dic
                 "f": files_list,
             })
 
+        groups_out[-1]["firmware_count"] = len(group_fw_files)
+
     # Final case-insensitive vendor label consolidation so no duplicate brand casing ever leaks into dropdown
     vendor_canonical_seen: dict[str, str] = {}
     for d in devices_map.values():
@@ -818,7 +960,10 @@ def build_portal_dataset(repo: str, grouped: dict[str, list[dict]]) -> tuple[dic
             d["vendor"] = vendor_canonical_seen[kl]
 
     devices_out: list[dict] = []
-    for dev_key in sorted(devices_map.keys(), key=lambda k: (devices_map[k]["vendor"].lower(), devices_map[k]["name"].lower())):
+    for dev_key in sorted(
+        devices_map.keys(),
+        key=lambda k: (natural_sort_key(devices_map[k]["name"]), natural_sort_key(devices_map[k]["id"])),
+    ):
         d = devices_map[dev_key]
         fams = sorted(d["families"])
         d["builds"].sort(key=lambda b: b["g"])
@@ -1192,7 +1337,7 @@ def sync_releases_clean(
     if chk_ota.returncode != 0:
         print(f">> Synced {updated} release(s); ota-manifest does not exist yet (skipped directory update).", flush=True)
         return
-    ota_title = "📌 [Mục Lục 22 Nhóm ROM & OTA] Tìm Kiếm Thiết Bị + Bảng Tải Nhanh"
+    ota_title = "📌 [Mục Lục 26 Nhóm ROM & OTA] Tìm Kiếm Thiết Bị + Bảng Tải Nhanh"
     ota_body = render_ota_directory_markdown(repo, dataset)
     if _gh_edit_release_paced(repo, "ota-manifest", ota_title, ota_body):
         print(f">> Synced {updated} release(s) and updated ota-manifest directory.", flush=True)
