@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: MIT
 # [VERIFIED-GOLDEN: firmware-finder-pages-portal-v3 | 2026-12-18 | DO NOT MODIFY UNLESS TARGETED]
 name: "[2-System] 04 - Firmware Finder & Device Portal (GitHub Pages)"
-run-name: "[2-System] Update Firmware Finder Portal & 22-Group Directory"
+run-name: "[2-System] Update Firmware Finder Portal & 26-Group Directory"
 
 on:
   workflow_dispatch:

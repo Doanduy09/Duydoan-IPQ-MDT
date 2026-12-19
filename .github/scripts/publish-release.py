@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
-# [VERIFIED-GOLDEN: gh-release-batched-publisher-passwall2 | 2026-11-27 | DO NOT MODIFY UNLESS TARGETED]
+# [VERIFIED-GOLDEN: gh-release-batched-publisher-v26g | 2026-12-19 | DO NOT MODIFY UNLESS TARGETED]
 """
 Atomic & Secondary-Rate-Limit-Resilient GitHub Release Publisher for OpenWrt CI.
 1. Filters only top-level regular files in FIRMWARE_DIR (skips u-boot-* dirs & release_notes.md).
@@ -43,15 +43,19 @@ FALLBACK_KEYS = (
 )
 SOURCE_SHA_RE = re.compile(r"[0-9a-f]{40}")
 SHA256_HEX_RE = re.compile(r"[0-9a-f]{64}")
-TARGET_TAIL_RE = re.compile(r"((?:qualcommax-ipq60xx|qualcommax-ipq807x|qualcommbe-ipq95xx|qualcommbe-ipq53xx|ipq40xx-generic|mediatek-filogic|x86-64|rockchip-armv8|ramips-mt7621).*)$")
+TARGET_TAIL_RE = re.compile(r"((?:qualcommax-ipq50xx|qualcommax-ipq60xx|qualcommax-ipq807x|qualcommbe-ipq95xx|qualcommbe-ipq53xx|ipq40xx-generic|mediatek-filogic|mediatek-mt7622|x86-64|rockchip-armv8|ramips-mt7621).*)$")
 VALID_BUILD_STACKS = {"filogic", "lean", "x86", "rockchip", "wed", "nss", "ppe"}
 PPE_ATH12K_PROFILES = {
     "xiaomi_be7000",
+    "xiaomi_be7000-pro",
     "xiaomi_be10000",
+    "xiaomi_be10000-pro",
     "8devices_kiwi-dvk",
     "askey_sbe1v1k",
+    "glinet_gl-be6500",
     "glinet_gl-be9300",
     "jdcloud_re-cs-06",
+    "xiaomi_be6500",
 }
 
 
@@ -300,17 +304,18 @@ def verify_rom_release_gate(
             raise RuntimeError(f"[ROM GATE] {req_profile}: no exact type=='sysupgrade' image in profiles.json (got {sorted(img_types)})")
 
     if target_name == "qualcommbe/ipq95xx":
-        if not has_pw:
-            be7k = profiles.get("xiaomi_be7000")
-            if not be7k:
-                raise RuntimeError("[ROM GATE] qualcommbe/ipq95xx NoPassWall missing xiaomi_be7000 profile")
-            be7k_names = [img["name"] for img in (be7k.get("images") or [])]
-            if not any(n.endswith("-xiaomi_be7000-squashfs-factory.ubi") and os.path.getsize(files.get(n, "")) > 0 for n in be7k_names if n in files):
-                raise RuntimeError("[ROM GATE] xiaomi_be7000 NoPassWall missing non-empty factory.ubi")
-            if not any(n.endswith("-xiaomi_be7000-squashfs-sysupgrade.bin") and os.path.getsize(files.get(n, "")) > 0 for n in be7k_names if n in files):
-                raise RuntimeError("[ROM GATE] xiaomi_be7000 NoPassWall missing non-empty sysupgrade.bin")
-        elif "xiaomi_be7000" in profiles:
-            raise RuntimeError("[ROM GATE] qualcommbe/ipq95xx PassWall2 MUST exclude xiaomi_be7000 (40 MiB SMEM overflow guard)")
+        for smem40_id in ("xiaomi_be7000", "xiaomi_be7000-pro"):
+            if not has_pw:
+                be7k = profiles.get(smem40_id)
+                if not be7k:
+                    raise RuntimeError(f"[ROM GATE] qualcommbe/ipq95xx NoPassWall missing {smem40_id} profile")
+                be7k_names = [img["name"] for img in (be7k.get("images") or [])]
+                if not any(n.endswith(f"-{smem40_id}-squashfs-factory.ubi") and os.path.getsize(files.get(n, "")) > 0 for n in be7k_names if n in files):
+                    raise RuntimeError(f"[ROM GATE] {smem40_id} NoPassWall missing non-empty factory.ubi")
+                if not any(n.endswith(f"-{smem40_id}-squashfs-sysupgrade.bin") and os.path.getsize(files.get(n, "")) > 0 for n in be7k_names if n in files):
+                    raise RuntimeError(f"[ROM GATE] {smem40_id} NoPassWall missing non-empty sysupgrade.bin")
+            elif smem40_id in profiles:
+                raise RuntimeError(f"[ROM GATE] qualcommbe/ipq95xx PassWall2 MUST exclude {smem40_id} (40 MiB SMEM overflow guard)")
 
     expected_modem = os.environ.get("EXPECTED_MODEM_VERSION", "")
     target = target_name.replace("/", "-")
@@ -345,6 +350,8 @@ def verify_rom_release_gate(
         "kmod-nft-offload",
         "kmod-nf-flow",
     ]
+    if stack != "ppe":
+        required_pkgs.extend(["bcp38", "luci-app-bcp38"])
     if stack != "lean":
         required_pkgs.extend([
             "kmod-wwan",
@@ -435,7 +442,12 @@ def verify_rom_release_gate(
                     raise RuntimeError("[ROM GATE] sdmc_mt3053: factory.ubi missing or outside 14–33.5 MiB")
 
         sysupg_tar = next(
-            (files[image["name"]] for image in images if image.get("type") == "sysupgrade" and image["name"].endswith("-squashfs-sysupgrade.bin")),
+            (
+                files[image["name"]]
+                for image in images
+                if image.get("type") == "sysupgrade"
+                and image["name"].endswith(("-squashfs-sysupgrade.bin", "-squashfs-sysupgrade.itb", "-sysupgrade.itb"))
+            ),
             None,
         )
         need_sq_audit = (

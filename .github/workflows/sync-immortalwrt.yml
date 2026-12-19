@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MIT
-# [VERIFIED-GOLDEN: upstream-sync-trial-gate-v3 | 2026-12-13 | DO NOT MODIFY UNLESS TARGETED]
+# [VERIFIED-GOLDEN: upstream-sync-trial-gate-v4-26groups | 2026-12-19 | DO NOT MODIFY UNLESS TARGETED]
 name: "[2-System] 02 - Sync Upstream ImmortalWrt (SNAPSHOT K6.18)"
 run-name: "[2-System] Sync Upstream ImmortalWrt (master -> SNAPSHOT K6.18)"
 
@@ -156,6 +156,8 @@ jobs:
           if [ "$CORE_CHANGED" -eq 1 ]; then
             PROTECTED_PATHS=(
               "mediatek_filogic_all.config"
+              "mediatek_mt7622.config"
+              "qualcommax_ipq50xx.config"
               "ipq40xx_generic.config"
               "ramips_mt7621.config"
               "x86_64.config"
@@ -207,11 +209,18 @@ jobs:
                 "target/linux/rockchip/files/arch/arm64/boot/dts/rockchip/rk3328-rock-pi-e-v3.dts"
                 "target/linux/rockchip/files/arch/arm64/boot/dts/rockchip/rk3588-cyber3588-aib.dts"
                 "target/linux/rockchip/files/arch/arm64/boot/dts/rockchip/rk3568-mmbox-anas3035.dts"
-                "target/linux/rockchip/patches-6.18/077-01-v7.5-arm64-dts-rockchip-Fix-VCCIO4-VCCIO6-supplies-on-NanoPi-R2S-Plus.patch"
-                "target/linux/rockchip/patches-6.18/077-02-v7.5-arm64-dts-rockchip-Enable-SDIO-Wi-Fi-on-NanoPi-R2S-Plus.patch"
                 "target/linux/rockchip/patches-6.18/101-arm64-dts-rockchip-Add-HINLINK-H28K.patch"
                 "target/linux/rockchip/patches-6.18/121-arm64-dts-rockchip-add-led-aliases-for-HINLINK.patch"
                 "package/boot/uboot-rockchip/Makefile"
+                "package/boot/uboot-rockchip/patches/001-01-v2027.01-arm64-dts-rockchip-Add-watchdog-node-for-RK3528.patch"
+                "package/boot/uboot-rockchip/patches/001-02-v2027.01-arm64-dts-rockchip-Add-USB-nodes-for-RK3528.patch"
+                "package/boot/uboot-rockchip/patches/001-03-v2027.01-arm64-dts-rockchip-Enable-USB-2.0-ports-on-NanoPi-Zero2.patch"
+                "package/boot/uboot-rockchip/patches/002-01-v2027.04-dt-bindings-arm-rockchip-Add-FriendlyElec-NanoPi-R28S.patch"
+                "package/boot/uboot-rockchip/patches/002-02-v2027.04-arm64-dts-rockchip-Split-out-the-common-NanoPi-RK3528-parts.patch"
+                "package/boot/uboot-rockchip/patches/002-03-v2027.04-arm64-dts-rockchip-Add-devicetree-for-the-FriendlyElec-NanoPi-R28S.patch"
+                "package/boot/uboot-rockchip/patches/002-04-v2027.04-rockchip-rk3528-Split-out-common-NanoPi-u-boot.dtsi.patch"
+                "package/boot/uboot-rockchip/patches/002-05-v2027.04-board-rockchip-Add-common-NanoPi-RK3528-board-target.patch"
+                "package/boot/uboot-rockchip/patches/002-06-v2027.04-board-rockchip-Add-FriendlyElec-NanoPi-R28S.patch"
                 "package/boot/uboot-rockchip/patches/104-nanopc-t4-fix-memory-unstability.patch"
                 "package/boot/uboot-rockchip/patches/106-board-rockchip-add-HINLINK-H66K-H68K.patch"
                 "package/boot/uboot-rockchip/patches/107-board-rockchip-add-HINLINK-H28K.patch"
@@ -325,7 +334,7 @@ jobs:
               [ -f "$cfg" ] || continue
               case "$cfg" in
                 mediatek_filogic_*wed.config) cfg_stack="wed" ;;
-                mediatek_filogic_*.config) cfg_stack="filogic" ;;
+                mediatek_filogic_*.config|mediatek_mt7622*.config|qualcommax_ipq50xx*.config) cfg_stack="filogic" ;;
                 qualcomm_*_nss.config) cfg_stack="nss" ;;
                 qualcommbe_*.config) cfg_stack="ppe" ;;
                 rockchip_*.config) cfg_stack="rockchip" ;;

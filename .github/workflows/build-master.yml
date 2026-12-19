@@ -1,5 +1,5 @@
 # [VERIFIED-GOLDEN: workflow-master-v3 | 2026-12-05 | DO NOT MODIFY UNLESS TARGETED]
-name: "[1-Build] 04 - Master No-PassWall (Filogic + MT7621 + IPQ40xx + x86 | K6.18)"
+name: "[1-Build] 04 - Master No-PassWall (Filogic + MT7622 + IPQ50xx + MT7621 + IPQ40xx + x86 | K6.18)"
 
 run-name: "[1-Build] Master No-PassWall · ${{ inputs.target || 'all' }} (K6.18)"
 
@@ -15,6 +15,8 @@ on:
         options:
           - all
           - mediatek-filogic
+          - mediatek-mt7622
+          - qualcommax-ipq50xx
           - ramips-mt7621
           - ipq40xx-generic
           - x86-64
@@ -113,24 +115,46 @@ jobs:
               },
               {
                   "ref": branch_ref,
+                  "id": "mediatek-mt7622",
+                  "title": f"MediaTek MT7622 (Linksys E8450/RT3200 + Redmi AX6S + BPi-R64 + U6-LR | K6.18){badge}",
+                  "job_title": f"[master] MediaTek MT7622 (Linksys E8450 + Redmi AX6S + BPi-R64 | K6.18){badge}",
+                  "config": "mediatek_mt7622.config",
+                  "target_dir": "bin/targets/mediatek/mt7622",
+                  "tag_prefix": f"{prefix}-MediaTek-MT7622",
+                  "release_title": "[K6.18 · MT7622] Linksys E8450 (RT3200) / Redmi AX6S / BPi-R64 / U6-LR",
+                  "copy_itb_to_bin": False
+              },
+              {
+                  "ref": branch_ref,
+                  "id": "qualcommax-ipq50xx",
+                  "title": f"Qualcomm IPQ50xx (Linksys MX/MR + GL-B3000/X2000 + Xiaomi AX6000/AX5400 | K6.18){badge}",
+                  "job_title": f"[master] Qualcomm IPQ50xx (Linksys MX/MR + GL.iNet + Xiaomi AX6000 | K6.18){badge}",
+                  "config": "qualcommax_ipq50xx.config",
+                  "target_dir": "bin/targets/qualcommax/ipq50xx",
+                  "tag_prefix": f"{prefix}-Qualcommax-IPQ50xx",
+                  "release_title": "[K6.18 · IPQ50xx] Linksys MX/MR + GL-B3000/X2000 + Xiaomi AX6000/AX5400",
+                  "copy_itb_to_bin": False
+              },
+              {
+                  "ref": branch_ref,
                   "id": "ramips-mt7621",
-                  "title": f"MediaTek MT7621 (Xiaomi Mi Router 3G / 3 Pro + Viettel vAP-120WD | K6.18){badge}",
-                  "job_title": f"[master] Ramips MT7621 (Xiaomi 3G/3Pro + vAP-120WD | K6.18){badge}",
+                  "title": f"MediaTek MT7621 (Linksys EA/E + Xiaomi 3G/3 Pro/AC2100 + Zyxel NR7101 + vAP-120WD | K6.18){badge}",
+                  "job_title": f"[master] Ramips MT7621 (Linksys + Xiaomi 3G/3Pro + NR7101 + vAP-120WD | K6.18){badge}",
                   "config": "ramips_mt7621.config",
                   "target_dir": "bin/targets/ramips/mt7621",
                   "tag_prefix": f"{prefix}-Ramips-MT7621",
-                  "release_title": "[K6.18 · MT7621] Xiaomi 3G/3 Pro + Viettel vAP-120WD",
+                  "release_title": "[K6.18 · MT7621] Linksys EA/E + Xiaomi 3G/3 Pro/AC2100 + Zyxel NR7101 + vAP-120WD",
                   "copy_itb_to_bin": False
               },
               {
                   "ref": branch_ref,
                   "id": "ipq40xx-generic",
-                  "title": f"Qualcomm IPQ40xx (P&W R619AC 128M / 64M | K6.18){badge}",
-                  "job_title": f"[master] Qualcomm IPQ40xx (P&W R619AC / G-Dock 2.0 | K6.18){badge}",
+                  "title": f"Qualcomm IPQ40xx (Linksys WHW/MR/EA + ZTE MF28x + GL.iNet + P&W R619AC | K6.18){badge}",
+                  "job_title": f"[master] Qualcomm IPQ40xx (Linksys + ZTE + GL.iNet + R619AC | K6.18){badge}",
                   "config": "ipq40xx_generic.config",
                   "target_dir": "bin/targets/ipq40xx/generic",
                   "tag_prefix": f"{prefix}-IPQ40xx",
-                  "release_title": "[K6.18 · IPQ40xx] P&W R619AC 128M/64M",
+                  "release_title": "[K6.18 · IPQ40xx] Linksys WHW/MR/EA + ZTE MF28x + GL.iNet + R619AC (G-Dock)",
                   "copy_itb_to_bin": False
               },
               {
@@ -152,7 +176,7 @@ jobs:
               selected = [t for t in items if t["id"] == target]
 
           if not selected:
-              raise SystemExit(f"Target {target!r} is unavailable on {branch_ref}; choose all, mediatek-filogic, ramips-mt7621, ipq40xx-generic, or x86-64")
+              raise SystemExit(f"Target {target!r} is unavailable on {branch_ref}; choose all, mediatek-filogic, mediatek-mt7622, qualcommax-ipq50xx, ramips-mt7621, ipq40xx-generic, or x86-64")
 
           print(json.dumps({"include": selected}))
           PYEOF
@@ -193,8 +217,8 @@ jobs:
 
     env:
       EXPECTED_BUILD_TARGET: ${{ matrix.target_dir }}
-      EXPECTED_BUILD_STACK: ${{ matrix.id == 'mediatek-filogic' && 'filogic' || (matrix.id == 'x86-64' && 'x86' || 'lean') }}
-      REQUIRED_DEVICE_PROFILE: ${{ matrix.id == 'mediatek-filogic' && 'asus_tuf-ax6000,viettel_32x6,viettel_nr3053,sdmc_mt3053,openfi_6c' || (matrix.id == 'ramips-mt7621' && 'viettel_vap-120wd,xiaomi_mi-router-3g,xiaomi_mi-router-3-pro' || (matrix.id == 'ipq40xx-generic' && 'p2w_r619ac-128m,p2w_r619ac-64m' || '')) }}
+      EXPECTED_BUILD_STACK: ${{ (matrix.id == 'mediatek-filogic' || matrix.id == 'mediatek-mt7622' || matrix.id == 'qualcommax-ipq50xx') && 'filogic' || (matrix.id == 'x86-64' && 'x86' || 'lean') }}
+      REQUIRED_DEVICE_PROFILE: ${{ matrix.id == 'mediatek-filogic' && 'asus_tuf-ax6000,viettel_32x6,viettel_nr3053,sdmc_mt3053,openfi_6c' || (matrix.id == 'mediatek-mt7622' && 'linksys_e8450,linksys_e8450-ubi,xiaomi_redmi-router-ax6s' || (matrix.id == 'qualcommax-ipq50xx' && 'linksys_mx5500,linksys_mr5500,glinet_gl-x2000,xiaomi_ax6000' || (matrix.id == 'ramips-mt7621' && 'viettel_vap-120wd,xiaomi_mi-router-3g,xiaomi_mi-router-3-pro' || (matrix.id == 'ipq40xx-generic' && 'p2w_r619ac-128m,p2w_r619ac-64m' || '')))) }}
 
     steps:
       - name: Checkout Branch (master)
@@ -343,6 +367,13 @@ jobs:
             echo "CONFIG_PACKAGE_bridger=y" >> .config
             echo "CONFIG_PACKAGE_luci-app-turboacc=y" >> .config
             echo "CONFIG_PACKAGE_luci-i18n-turboacc-vi=y" >> .config
+          elif [ "${{ matrix.id }}" = "mediatek-mt7622" ] || [ "${{ matrix.id }}" = "qualcommax-ipq50xx" ]; then
+            sed -i '/CONFIG_PACKAGE_athena-led/d; /CONFIG_PACKAGE_luci-app-athena-led/d' .config
+            echo "# CONFIG_PACKAGE_athena-led is not set" >> .config
+            echo "# CONFIG_PACKAGE_luci-app-athena-led is not set" >> .config
+            echo "CONFIG_PACKAGE_bridger=y" >> .config
+            echo "CONFIG_PACKAGE_luci-app-turboacc=y" >> .config
+            echo "CONFIG_PACKAGE_luci-i18n-turboacc-vi=y" >> .config
           elif [ "${{ matrix.id }}" = "ramips-mt7621" ]; then
             sed -i '/CONFIG_PACKAGE_athena-led/d; /CONFIG_PACKAGE_luci-app-athena-led/d' .config
             echo "# CONFIG_PACKAGE_athena-led is not set" >> .config
@@ -457,6 +488,16 @@ jobs:
             mediatek-filogic)
               for p in viettel_32x6 viettel_nr3053 sdmc_mt3053 wirelesstag_zx7981pd-stock openfi_6c; do
                 grep -Fxq "$p" /tmp/final_profiles.txt || { echo "::error::mediatek-filogic missing $p" >&2; exit 1; }
+              done
+              ;;
+            mediatek-mt7622)
+              for p in linksys_e8450 linksys_e8450-ubi xiaomi_redmi-router-ax6s; do
+                grep -Fxq "$p" /tmp/final_profiles.txt || { echo "::error::mediatek-mt7622 missing $p" >&2; exit 1; }
+              done
+              ;;
+            qualcommax-ipq50xx)
+              for p in linksys_mx5500 linksys_mr5500 glinet_gl-x2000 xiaomi_ax6000; do
+                grep -Fxq "$p" /tmp/final_profiles.txt || { echo "::error::qualcommax-ipq50xx missing $p" >&2; exit 1; }
               done
               ;;
           esac

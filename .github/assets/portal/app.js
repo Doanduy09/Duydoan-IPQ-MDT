@@ -1,3 +1,4 @@
+/* [VERIFIED-GOLDEN: firmware-finder-portal-ui-v3 | 2026-12-19 | DO NOT MODIFY UNLESS TARGETED] */
 /* Duydoan Firmware Finder - Zero-XSS, Zero-Dependency Client Search */
 (function () {
   "use strict";
@@ -5,13 +6,30 @@
   const ALLOWED_URL_PREFIX = "https://github.com/Doanduy09/Duydoan-IPQ-MDT/";
   const PAGE_SIZE = 40;
 
+  const NAT_COLLATOR = new Intl.Collator("vi", { numeric: true, sensitivity: "base" });
+
+  const VENDOR_URL_ALIASES = {
+    link: "LinkNN (领克)",
+    linknn: "LinkNN (领克)",
+    "linknn (领克)": "LinkNN (领克)",
+    redmi: "Xiaomi",
+    "xiaomi / redmi": "Xiaomi",
+    sdmc: "Viettel",
+    "viettel / sdmc": "Viettel",
+    ruijie: "Ruijie / Reyee",
+    reyee: "Ruijie / Reyee",
+    ubnt: "Ubiquiti",
+    bananapi: "Banana Pi",
+  };
+
   const FAMILIES = [
     { id: "all", label: "Tất cả" },
     { id: "wifi7", label: "Wi-Fi 7 (IPQ95/53)" },
     { id: "filogic-wed", label: "Filogic 25.12 (mt_wifi)" },
     { id: "qualcomm-nss", label: "Qualcomm NSS (K6.12)" },
-    { id: "filogic-k618", label: "Filogic K6.18 (mt76)" },
-    { id: "rockchip", label: "Rockchip (70 máy)" },
+    { id: "qualcomm-k618", label: "IPQ50xx K6.18" },
+    { id: "filogic-k618", label: "Filogic / MT7622 K6.18 (mt76)" },
+    { id: "rockchip", label: "Rockchip (71 máy)" },
     { id: "legacy-x86", label: "MT7621 / IPQ40 / x86" },
   ];
 
@@ -24,10 +42,11 @@
     "Flint 3",
     "AX6600",
     "AX3600",
+    "Linksys",
+    "E8450",
     "NanoPi R4S",
     "G-Dock",
     "Xiaomi 3G",
-    "Mi 3 Pro",
     "x86-64",
   ];
 
@@ -37,19 +56,19 @@
       items: [
         { name: "[1-Build] 01 - Filogic 25.12 (MT7981 + MT7986 | K6.12 HNAT/WED)", file: "build-filogic-wed-25.12.yml", branch: "filogic-wed-25.12", desc: "MediaTek MT7981/MT7986 dùng mt_wifi + HNAT/WED (Thuần & PassWall2)" },
         { name: "[1-Build] 02 - Qualcomm NSS 25.12 (IPQ60xx + IPQ807x | K6.12 Full-NSS)", file: "build-qualcomm-nss-25.12.yml", branch: "qualcomm-nss-25.12", desc: "Qualcomm IPQ60xx/IPQ807x tăng tốc phần cứng Full-NSS 12.5" },
-        { name: "[1-Build] 03 - Qualcomm Wi-Fi 7 (IPQ95xx + IPQ53xx | K6.18 PPE)", file: "build-qualcommbe-wifi7.yml", branch: "qualcommbe-wifi7", desc: "BE7000, BE10000, Flint 3, JDCloud BE6500/ER2, SBE1V1K, LN6001" },
-        { name: "[1-Build] 04 - Master No-PassWall (Filogic + MT7621 + IPQ40xx + x86 | K6.18)", file: "build-master.yml", branch: "master", desc: "Bản Thuần Kernel 6.18 cho Filogic (100 máy), MT7621, R619AC, x86-64" },
-        { name: "[1-Build] 05 - Master PassWall2 (Filogic + MT7621 + IPQ40xx + x86 | K6.18)", file: "build-master-passwall.yml", branch: "master-passwall", desc: "Bản PassWall 2 Sing-Box Kernel 6.18 cho Filogic, MT7621, R619AC 128M, x86-64" },
-        { name: "[1-Build] 06 - Rockchip ARMv8 (70 Boards | K6.18)", file: "build-rockchip.yml", branch: "rockchip", desc: "70 bo mạch NanoPi R2S..R6S/R76S, Orange Pi 5+, Radxa, HINLINK" },
+        { name: "[1-Build] 03 - Qualcomm Wi-Fi 7 (IPQ95xx + IPQ53xx | K6.18 PPE)", file: "build-qualcommbe-wifi7.yml", branch: "qualcommbe-wifi7", desc: "BE7000/Pro, BE10000/Pro, Flint 3, GL-BE6500, Xiaomi BE6500, JDCloud BE6500/ER2, LN6001" },
+        { name: "[1-Build] 04 - Master No-PassWall (Filogic + MT7622 + IPQ50xx + MT7621 + IPQ40xx + x86 | K6.18)", file: "build-master.yml", branch: "master", desc: "Bản Thuần Kernel 6.18 cho Filogic, MT7622 (E8450/AX6S), IPQ50xx, MT7621, IPQ40xx, x86-64" },
+        { name: "[1-Build] 05 - Master PassWall2 (Filogic + MT7622 + IPQ50xx + MT7621 + IPQ40xx + x86 | K6.18)", file: "build-master-passwall.yml", branch: "master-passwall", desc: "Bản PassWall 2 Sing-Box Kernel 6.18 cho Filogic, MT7622, IPQ50xx, MT7621, IPQ40xx, x86-64" },
+        { name: "[1-Build] 06 - Rockchip ARMv8 (71 Boards | K6.18)", file: "build-rockchip.yml", branch: "rockchip", desc: "71 bo mạch NanoPi R2S..R6S/R28S/R76S, Orange Pi 5+, Radxa, HINLINK" },
       ],
     },
     {
       tier: "Tầng 2 · Hệ Thống & Điều Phối Tự Động (5 Workflows)",
       items: [
-        { name: "[2-System] 01 - Lịch Build Tự Động Hằng Đêm (Nightly Orchestrator)", file: "nightly-orchestrator.yml", branch: "master", desc: "Chạy 00:11 ICT hằng đêm, chia 18/20 slot build đủ 22/22 nhóm ROM" },
+        { name: "[2-System] 01 - Lịch Build Tự Động Hằng Đêm (Nightly Orchestrator)", file: "nightly-orchestrator.yml", branch: "master", desc: "Chạy 00:11 ICT hằng đêm, chia 18/20 slot build đủ 26/26 nhóm ROM" },
         { name: "[2-System] 02 - Sync Upstream ImmortalWrt (SNAPSHOT K6.18)", file: "sync-immortalwrt.yml", branch: "master", desc: "Trial-Before-Push đồng bộ nguồn ImmortalWrt mà bảo toàn toàn bộ cấu hình Doanduy" },
         { name: "[2-System] 03 - Auto-Clean & Release Purge", file: "Auto-Clean.yml", branch: "master", desc: "Giữ 2 bản mới nhất/nhóm, gắn nhãn Rollback, dọn cache/artifact & cập nhật Portal" },
-        { name: "[2-System] 04 - Firmware Finder & Device Portal (GitHub Pages)", file: "firmware-finder-pages.yml", branch: "master", desc: "Tổng hợp 319+ thiết bị từ 22 Release mới nhất lên trang Tìm Kiếm & Mục Lục OTA" },
+        { name: "[2-System] 04 - Firmware Finder & Device Portal (GitHub Pages)", file: "firmware-finder-pages.yml", branch: "master", desc: "Tổng hợp thiết bị từ 26 Release mới nhất lên trang Tìm Kiếm & Mục Lục OTA" },
         { name: "[2-System] 05 - Security & Upstream Drift Watch (25.12 / LEDE)", file: "security-drift-watch.yml", branch: "master", desc: "Theo dõi cập nhật bảo mật định kỳ Chủ Nhật hằng tuần" },
       ],
     },
@@ -216,44 +235,87 @@
     });
   }
 
-  /* Prepare Search Index */
+  function normalizeQueryTerms(s) {
+    return normText(s)
+      .replace(/\bwi-?fi\s*(7|6e|6)\b/g, "wifi$1")
+      .replace(/\bpasswall\s*2\b/g, "passwall2")
+      .replace(/\bno[-_\s]*passwall\b/g, "nopasswall")
+      .replace(/\bfull[-_\s]*nss\b/g, "fullnss")
+      .replace(/\bx86[-_/\s]+64\b/g, "x86_64");
+  }
+
+  /* Prepare Search Index: strictly separate device identity from build/group metadata to eliminate false-positive substring hits */
   function prepareIndex(data) {
     const groups = data.groups || [];
     for (const dev of data.devices || []) {
-      const groupTags = dev.builds.map((b) => {
-        const g = groups[b.g];
-        return g ? [g.short_label, g.branch, g.kernel, g.accel, g.passwall ? "passwall" : "thuan nopasswall"].join(" ") : "";
-      });
-      const rawHay = [
+      const identityParts = [
         dev.name,
         dev.pid,
         dev.vendor,
         ...(dev.titles || []),
         ...(dev.aliases || []),
         ...(dev.supported || []),
-        ...groupTags,
-      ].join(" ");
-      dev._norm = normText(rawHay);
-      dev._compact = compactText(rawHay);
+      ];
+      const identityNorm = normalizeQueryTerms(identityParts.join(" "));
+      dev._identityNorm = identityNorm;
+      dev._identityCompact = compactText(identityNorm);
+      dev._identityWords = Array.from(new Set(identityNorm.split(/[^a-z0-9]+/).filter(Boolean)));
       dev._nameNorm = normText(dev.name);
       dev._pidNorm = normText(dev.pid);
       dev._aliasCompact = (dev.aliases || []).map(compactText);
+
+      const metaSet = new Set();
+      for (const b of dev.builds || []) {
+        const g = groups[b.g];
+        if (!g) continue;
+        const rawMeta = normalizeQueryTerms(
+          [
+            g.short_label,
+            g.branch,
+            g.family,
+            g.kernel,
+            g.kernel ? "k" + g.kernel : "",
+            g.accel,
+            g.passwall ? "passwall passwall2 singbox" : "thuan nopasswall clean",
+          ].join(" ")
+        );
+        for (const mt of rawMeta.split(/[^a-z0-9._]+/).filter(Boolean)) {
+          metaSet.add(mt);
+          const mc = mt.replace(/[^a-z0-9]+/g, "");
+          if (mc.length >= 3) metaSet.add(mc);
+        }
+      }
+      dev._metaTokens = metaSet;
     }
+  }
+
+  function tokenMatchesDevice(dev, tok) {
+    const tc = compactText(tok);
+    if (dev._metaTokens.has(tok)) return true;
+    if (!tc) return false;
+    if (tc.length <= 2) {
+      return dev._identityWords.some((w) => w.startsWith(tc));
+    }
+    return (
+      dev._identityNorm.includes(tok) ||
+      dev._identityCompact.includes(tc) ||
+      dev._metaTokens.has(tc)
+    );
   }
 
   function scoreDevice(dev, tokens, qCompact) {
     if (!tokens.length) return 1;
     for (const tok of tokens) {
-      const tc = compactText(tok);
-      if (!dev._norm.includes(tok) && (!tc || !dev._compact.includes(tc))) {
+      if (!tokenMatchesDevice(dev, tok)) {
         return 0;
       }
     }
     let score = 10;
-    if (compactText(dev.pid) === qCompact || compactText(dev.name) === qCompact) score += 100;
-    else if (dev._aliasCompact.some((a) => a === qCompact)) score += 90;
-    else if (dev._nameNorm.includes(tokens.join(" ")) || dev._pidNorm.includes(tokens.join(""))) score += 50;
-    else if (qCompact && dev._compact.includes(qCompact)) score += 30;
+    if (compactText(dev.pid) === qCompact || compactText(dev.name) === qCompact) score += 120;
+    else if (dev._aliasCompact.some((a) => a === qCompact)) score += 100;
+    else if (tokens.every((t) => dev._identityWords.some((w) => w === compactText(t)))) score += 75;
+    else if (dev._nameNorm.includes(tokens.join(" ")) || dev._pidNorm.includes(tokens.join(""))) score += 55;
+    else if (qCompact.length >= 3 && dev._identityCompact.includes(qCompact)) score += 35;
     score += Math.min(dev.builds.length, 6);
     return score;
   }
@@ -278,7 +340,7 @@
   function applyFilters() {
     if (!state.data) return;
     const groups = state.data.groups;
-    const qNorm = normText(state.query).trim();
+    const qNorm = normalizeQueryTerms(state.query).trim();
     const tokens = qNorm ? qNorm.split(/\s+/).filter(Boolean) : [];
     const qCompact = compactText(qNorm);
 
@@ -300,7 +362,9 @@
     }
 
     if (tokens.length) {
-      scored.sort((a, b) => b.sc - a.sc || a.dev.name.localeCompare(b.dev.name));
+      scored.sort((a, b) => b.sc - a.sc || NAT_COLLATOR.compare(a.dev.name, b.dev.name) || NAT_COLLATOR.compare(a.dev.id, b.dev.id));
+    } else {
+      scored.sort((a, b) => NAT_COLLATOR.compare(a.dev.name, b.dev.name) || NAT_COLLATOR.compare(a.dev.id, b.dev.id));
     }
     state.filtered = scored.map((x) => x.dev);
     state.limit = PAGE_SIZE;
@@ -598,7 +662,7 @@
           el("td", null, [
             el("span", { class: g.passwall ? "badge badge-pw" : "badge badge-clean", text: g.passwall ? "🛡️ PassWall 2" : "⚡ Bản Thuần" }),
           ]),
-          el("td", { text: g.device_count + " máy (" + g.asset_count + " tệp)" }),
+          el("td", { text: g.device_count + " máy (" + (g.firmware_count != null ? g.firmware_count : g.asset_count) + " tệp ROM)" }),
           el("td", null, [
             el("a", { href: safeUrl(g.release_url), target: "_blank", rel: "noopener noreferrer", text: g.build_date + " ↗" }),
           ]),
@@ -851,7 +915,7 @@
       prepareIndex(data);
 
       const st = data.stats || {};
-      const expGroups = Number(data.expected_groups) || 22;
+      const expGroups = Number(data.expected_groups) || 26;
       const isRebuilding = Boolean(data.rebuilding) || (st.groups || 0) < expGroups;
       if (st.devices > 0) {
         document.title = `Duydoan Firmware Finder · ${st.devices} Thiết Bị OpenWrt / ImmortalWrt`;
@@ -900,12 +964,14 @@
       }
       const vendorSel = document.getElementById("vendor-filter");
       Array.from(vMap.values())
-        .sort((a, b) => b.count - a.count || a.label.localeCompare(b.label))
+        .sort((a, b) => b.count - a.count || NAT_COLLATOR.compare(a.label, b.label))
         .forEach(({ label, count }) => {
           vendorSel.appendChild(el("option", { value: label, text: label + " (" + count + ")" }));
         });
       if (state.vendor !== "all") {
-        const matchV = vMap.get(state.vendor.toLowerCase());
+        const rawVenKey = state.vendor.trim().toLowerCase();
+        const aliasedVen = VENDOR_URL_ALIASES[rawVenKey] ? VENDOR_URL_ALIASES[rawVenKey].toLowerCase() : rawVenKey;
+        const matchV = vMap.get(aliasedVen) || vMap.get(rawVenKey);
         if (matchV) {
           state.vendor = matchV.label;
           vendorSel.value = matchV.label;
