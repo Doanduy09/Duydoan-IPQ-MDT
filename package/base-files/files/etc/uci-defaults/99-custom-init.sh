@@ -25,7 +25,116 @@ if [ ! -f /etc/uci-defaults/99-performance-defaults ]; then
 fi
 # [/VERIFIED-GOLDEN]
 
-# 3. Wi-Fi First-Boot RF Tuning (NEVER overwrite user radio/country/disabled/SSID on sysupgrade keep settings)
+# 3a. Cross-stack Wi-Fi driver-mismatch guard (runs BEFORE doanduy_wifi_init check so first Keep-settings flash from OpenWrt/ImmortalWrt/Hanwckf/Doanduy mt_wifi <-> mac80211 always heals!)
+if [ -s /etc/config/wireless ] && [ -x /sbin/wifi ]; then
+    _kver="$(uname -r 2>/dev/null)"
+    _has_phy0=0
+    [ -d /sys/class/ieee80211/phy0 ] && _has_phy0=1
+    _has_mt_mod=0
+    if [ -d /sys/module/mt_wifi ] || [ -f "/lib/modules/${_kver}/mt_wifi.ko" ] || ls /etc/modules.d/*mt_wifi* >/dev/null 2>&1; then
+        _has_mt_mod=1
+    fi
+    _cfg_has_mtwifi=0
+    _cfg_has_mac80211=0
+    for _r in $(uci -q show wireless | sed -n 's/^wireless\.\([^.=]*\)=wifi-device$/\1/p'); do
+        case "$(uci -q get "wireless.${_r}.type" 2>/dev/null)" in
+            mtwifi) _cfg_has_mtwifi=1 ;;
+            mac80211) _cfg_has_mac80211=1 ;;
+        esac
+    done
+    _cross_mismatch=0
+    if [ "$_cfg_has_mtwifi" -eq 1 ] && [ "$_has_phy0" -eq 1 ] && [ "$_has_mt_mod" -eq 0 ]; then
+        _cross_mismatch=1
+    elif [ "$_cfg_has_mac80211" -eq 1 ] && [ "$_has_phy0" -eq 0 ] && [ "$_has_mt_mod" -eq 1 ]; then
+        _cross_mismatch=1
+    fi
+    if [ "$_cross_mismatch" -eq 1 ]; then
+        _saved_cc=""
+        _b2_ssid=""; _b2_key=""; _b2_enc=""
+        _b5_ssid=""; _b5_key=""; _b5_enc=""
+        _b6_ssid=""; _b6_key=""; _b6_enc=""
+        for _r in $(uci -q show wireless | sed -n 's/^wireless\.\([^.=]*\)=wifi-device$/\1/p'); do
+            _cc="$(uci -q get "wireless.${_r}.country" 2>/dev/null)"
+            [ -n "$_cc" ] && [ -z "$_saved_cc" ] && _saved_cc="$_cc"
+        done
+        for _ifc in $(uci -q show wireless | sed -n 's/^wireless\.\([^.=]*\)=wifi-iface$/\1/p'); do
+            _m="$(uci -q get "wireless.${_ifc}.mode" 2>/dev/null)"
+            [ -z "$_m" ] && _m="ap"
+            [ "$_m" = "ap" ] || continue
+            _d="$(uci -q get "wireless.${_ifc}.device" 2>/dev/null)"
+            _b="$(uci -q get "wireless.${_d}.band" 2>/dev/null)"
+            if [ -z "$_b" ]; then
+                _hw="$(uci -q get "wireless.${_d}.hwmode" 2>/dev/null)"
+                _ch="$(uci -q get "wireless.${_d}.channel" 2>/dev/null)"
+                case "$_hw" in
+                    *a*) _b="5g" ;;
+                    *b*|*g*) _b="2g" ;;
+                    *)
+                        case "$_ch" in
+                            ''|auto|*[!0-9]*) _b="2g" ;;
+                            *) [ "$_ch" -gt 14 ] && _b="5g" || _b="2g" ;;
+                        esac
+                        ;;
+                esac
+            fi
+            _ss="$(uci -q get "wireless.${_ifc}.ssid" 2>/dev/null)"
+            _ky="$(uci -q get "wireless.${_ifc}.key" 2>/dev/null)"
+            _en="$(uci -q get "wireless.${_ifc}.encryption" 2>/dev/null)"
+            case "$_b" in
+                2g|2G|2.4g|2.4G) [ -z "$_b2_ssid" ] && { _b2_ssid="$_ss"; _b2_key="$_ky"; _b2_enc="$_en"; } ;;
+                5g|5G) [ -z "$_b5_ssid" ] && { _b5_ssid="$_ss"; _b5_key="$_ky"; _b5_enc="$_en"; } ;;
+                6g|6G) [ -z "$_b6_ssid" ] && { _b6_ssid="$_ss"; _b6_key="$_ky"; _b6_enc="$_en"; } ;;
+            esac
+        done
+        cp -f /etc/config/wireless /etc/config/wireless.pre_cross_stack.bak 2>/dev/null || true
+        rm -f /etc/config/doanduy_mesh_orig_wifi.json /etc/config/wireless
+        /sbin/wifi config >/dev/null 2>&1 || true
+        if [ -s /etc/config/wireless ]; then
+            for _r in $(uci -q show wireless | sed -n 's/^wireless\.\([^.=]*\)=wifi-device$/\1/p'); do
+                [ -n "$_saved_cc" ] && uci -q set "wireless.${_r}.country=${_saved_cc}"
+                if [ "$(uci -q get "wireless.${_r}.type" 2>/dev/null)" = "mtwifi" ]; then
+                    uci -q set "wireless.${_r}.whnat=1"
+                    uci -q set "wireless.${_r}.noscan=1"
+                fi
+            done
+            for _ifc in $(uci -q show wireless | sed -n 's/^wireless\.\([^.=]*\)=wifi-iface$/\1/p'); do
+                _m="$(uci -q get "wireless.${_ifc}.mode" 2>/dev/null)"
+                [ -z "$_m" ] && _m="ap"
+                [ "$_m" = "ap" ] || continue
+                _d="$(uci -q get "wireless.${_ifc}.device" 2>/dev/null)"
+                _b="$(uci -q get "wireless.${_d}.band" 2>/dev/null)"
+                if [ -z "$_b" ]; then
+                    _hw="$(uci -q get "wireless.${_d}.hwmode" 2>/dev/null)"
+                    _ch="$(uci -q get "wireless.${_d}.channel" 2>/dev/null)"
+                    case "$_hw" in
+                        *a*) _b="5g" ;;
+                        *b*|*g*) _b="2g" ;;
+                        *)
+                            case "$_ch" in
+                                ''|auto|*[!0-9]*) _b="2g" ;;
+                                *) [ "$_ch" -gt 14 ] && _b="5g" || _b="2g" ;;
+                            esac
+                            ;;
+                    esac
+                fi
+                _ss=""; _ky=""; _en=""
+                case "$_b" in
+                    2g|2G|2.4g|2.4G) _ss="$_b2_ssid"; _ky="$_b2_key"; _en="$_b2_enc" ;;
+                    5g|5G) _ss="$_b5_ssid"; _ky="$_b5_key"; _en="$_b5_enc" ;;
+                    6g|6G) _ss="$_b6_ssid"; _ky="$_b6_key"; _en="$_b6_enc" ;;
+                esac
+                [ -n "$_ss" ] && uci -q set "wireless.${_ifc}.ssid=${_ss}"
+                [ -n "$_en" ] && uci -q set "wireless.${_ifc}.encryption=${_en}"
+                [ -n "$_ky" ] && uci -q set "wireless.${_ifc}.key=${_ky}"
+            done
+            uci -q commit wireless
+        else
+            cp -f /etc/config/wireless.pre_cross_stack.bak /etc/config/wireless 2>/dev/null || true
+        fi
+    fi
+fi
+
+# 3b. Wi-Fi First-Boot RF Tuning (NEVER overwrite user radio/country/disabled/SSID on sysupgrade keep settings)
 if [ "$(uci -q get system.@system[0].doanduy_wifi_init 2>/dev/null)" != "1" ]; then
     [ -x /sbin/wifi ] && [ ! -s /etc/config/wireless ] && /sbin/wifi config >/dev/null 2>&1 || true
     _radios="$(uci -q show wireless | sed -n 's/^wireless\.\([^.=]*\)=wifi-device$/\1/p')"

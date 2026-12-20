@@ -23,7 +23,7 @@ on:
         type: boolean
 
 concurrency:
-  group: duydoan-upstream-sync
+  group: repo-branch-mutation
   cancel-in-progress: false
 
 permissions:
@@ -45,19 +45,16 @@ jobs:
             trial_id: mediatek-filogic
             trial_config: mediatek_filogic_all.config
             trial_profile: viettel_nr3053
-            trial_cache_prefix: wrt-master-mediatek-filogic-
           - branch: master-passwall
             upstream_ref: master
             trial_id: mediatek-filogic
             trial_config: mediatek_filogic_all.config
             trial_profile: viettel_nr3053
-            trial_cache_prefix: wrt-master-passwall-mediatek-filogic-
           - branch: rockchip
             upstream_ref: master
             trial_id: rockchip-armv8
             trial_config: rockchip_armv8_all.config
             trial_profile: friendlyarm_nanopi-r5s
-            trial_cache_prefix: wrt-rockchip-rockchip-armv8-
     steps:
       - name: Checkout Source Branch ${{ matrix.branch }}
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2 (Node 24)
@@ -72,9 +69,9 @@ jobs:
             sudo find /etc/apt/sources.list.d -maxdepth 1 -type f ! -name 'ubuntu.sources' ! -name 'ubuntu.list' -delete || true
           fi
           for attempt in 1 2 3; do
-            if sudo DEBIAN_FRONTEND=noninteractive apt-get -o Acquire::Retries=5 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30 update -qq && sudo DEBIAN_FRONTEND=noninteractive apt-get -o Acquire::Retries=5 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30 install -y -qq \
-              build-essential clang flex bison g++ gawk gettext git \
-              libncurses-dev libssl-dev python3-setuptools rsync swig \
+            if sudo DEBIAN_FRONTEND=noninteractive apt-get -o Acquire::Retries=5 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30 update -qq && sudo DEBIAN_FRONTEND=noninteractive apt-get -o Acquire::Retries=5 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30 install -y -qq --no-install-recommends \
+              build-essential ca-certificates clang flex bison g++ gawk gettext git \
+              libncurses-dev libssl-dev perl python3-setuptools rsync swig \
               unzip zlib1g-dev file wget zstd >/dev/null; then
               exit 0
             fi
@@ -97,7 +94,6 @@ jobs:
           TRIAL_ID="${{ matrix.trial_id }}"
           TRIAL_CONFIG="${{ matrix.trial_config }}"
           TRIAL_PROFILE="${{ matrix.trial_profile }}"
-          TRIAL_CACHE="${{ matrix.trial_cache_prefix }}"
 
           git config user.name "Doanduy09-Bot"
           git config user.email "doanduy09@gmail.com"
@@ -122,7 +118,7 @@ jobs:
           write_meta() {
             local status="$1" csha="$2" usha="$3" reason="$4"
             mkdir -p "${RUNNER_TEMP}/trial_meta"
-            python3 - "$BRANCH" "$status" "$csha" "$PRE_MERGE_SHA" "$usha" "$reason" "$TRIAL_ID" "$TRIAL_CONFIG" "$TRIAL_PROFILE" "$TRIAL_CACHE" > "${RUNNER_TEMP}/trial_meta/${BRANCH}.json" << 'PYM'
+            python3 - "$BRANCH" "$status" "$csha" "$PRE_MERGE_SHA" "$usha" "$reason" "$TRIAL_ID" "$TRIAL_CONFIG" "$TRIAL_PROFILE" > "${RUNNER_TEMP}/trial_meta/${BRANCH}.json" << 'PYM'
           import json, sys
           print(json.dumps({
               "branch": sys.argv[1],
@@ -134,7 +130,6 @@ jobs:
               "trial_id": sys.argv[7],
               "trial_config": sys.argv[8],
               "trial_profile": sys.argv[9],
-              "trial_cache_prefix": sys.argv[10],
           }))
           PYM
           }
@@ -259,6 +254,12 @@ jobs:
               package/base-files/files/lib/netifd/proto/duydoan5g.sh \
               package/base-files/files/www/luci-static/resources/protocol/duydoan5g.js 2>/dev/null || true
 
+            # Accept upstream include/{image.mk,kernel-defaults.mk,target.mk} on conflict; ci-prepare.sh idempotently re-injects all disk/branding hooks
+            for inc_mk in include/image.mk include/kernel-defaults.mk include/target.mk; do
+              if git diff --name-only --diff-filter=U | grep -Fxq "$inc_mk"; then
+                git checkout --theirs -- "$inc_mk" && git add -- "$inc_mk"
+              fi
+            done
             UNMERGED=$(git diff --name-only --diff-filter=U || true)
             if [ -n "$UNMERGED" ]; then
               git merge --abort || true
@@ -442,25 +443,36 @@ jobs:
       - name: Prepare Runner SSD Workspace & Toolchain Packages
         run: |
           set -euo pipefail
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup \
+            /usr/local/share/powershell /opt/google /opt/microsoft /usr/share/swift /usr/local/sqlpackage /opt/hostedtoolcache/CodeQL
+          sudo docker system prune -af --volumes || true
           sudo mkdir -p /mnt/build_wrt/.ccache /mnt/build_wrt/build_dir /mnt/build_wrt/staging_dir /mnt/build_wrt/dl
           sudo chown -R "$USER:$USER" /mnt/build_wrt
           for d in .ccache build_dir staging_dir dl; do
             rm -rf "$GITHUB_WORKSPACE/$d"
             ln -sfn "/mnt/build_wrt/$d" "$GITHUB_WORKSPACE/$d"
           done
+          df -h / /mnt/build_wrt && free -h
+          AVAIL_GB=$(df -BG --output=avail /mnt/build_wrt | tail -n1 | tr -dc '0-9')
+          if [ "${AVAIL_GB:-0}" -lt 15 ]; then
+            echo "::error::Insufficient disk space on /mnt/build_wrt (${AVAIL_GB}GB < 15GB)"
+            exit 1
+          fi
           if [ -s /etc/apt/sources.list.d/ubuntu.sources ] || [ -s /etc/apt/sources.list.d/ubuntu.list ] || grep -qE '^[[:space:]]*deb[[:space:]]' /etc/apt/sources.list 2>/dev/null; then
             sudo find /etc/apt/sources.list.d -maxdepth 1 -type f ! -name 'ubuntu.sources' ! -name 'ubuntu.list' -delete || true
           fi
           for attempt in 1 2 3; do
-            if sudo DEBIAN_FRONTEND=noninteractive apt-get -o Acquire::Retries=5 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30 update -qq && sudo DEBIAN_FRONTEND=noninteractive apt-get -o Acquire::Retries=5 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30 install -y -qq \
-              ack antlr3 asciidoc autoconf automake autopoint bc binutils bison build-essential \
-              bzip2 ccache clang cmake cpio curl device-tree-compiler ecj fastjar flex gawk genisoimage gettext libbpf-dev libclang-dev libdw-dev libgnutls28-dev lld llvm \
-              gcc-multilib g++-multilib git gperf haveged help2man intltool libelf-dev libglib2.0-dev \
-              libgmp3-dev libltdl-dev libmpc-dev libmpfr-dev libncurses5-dev libncursesw5-dev \
-              libreadline-dev libssl-dev libtool lrzsz mkisofs msmtp nano ninja-build p7zip p7zip-full \
-              patch pkgconf python3 python3-cryptography python3-docutils python3-packaging python3-pip python3-ply python3-pyelftools \
-              python3-setuptools qemu-utils re2c rsync scons squashfs-tools subversion swig texinfo \
-              u-boot-tools uglifyjs upx-ucl unzip vim wget xmlto xxd zlib1g-dev zstd file >/dev/null; then
+            if sudo DEBIAN_FRONTEND=noninteractive apt-get -o Acquire::Retries=5 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30 update -qq && sudo DEBIAN_FRONTEND=noninteractive apt-get -o Acquire::Retries=5 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30 install -y -qq --no-install-recommends \
+              autoconf automake autopoint bc binutils bison build-essential bzip2 ca-certificates \
+              ccache clang cmake cpio curl device-tree-compiler dos2unix file flex gawk gettext \
+              gcc-multilib g++-multilib genisoimage git gperf help2man intltool jq \
+              libbpf-dev libc6-dev-i386 libclang-dev libdw-dev libelf-dev libglib2.0-dev \
+              libgmp3-dev libltdl-dev libmpc-dev libmpfr-dev libncurses-dev libreadline-dev \
+              libssl-dev libtool lld llvm ninja-build p7zip p7zip-full patch perl pkgconf \
+              python3 python3-cryptography python3-dev python3-docutils python3-packaging \
+              python3-pip python3-ply python3-pyelftools python3-setuptools qemu-utils re2c \
+              rsync squashfs-tools subversion swig texinfo u-boot-tools unzip wget xmlto xxd xz-utils \
+              zlib1g-dev zstd >/dev/null; then
               exit 0
             fi
             sudo rm -rf /var/lib/apt/lists/* || true
@@ -509,6 +521,7 @@ jobs:
         run: |
           set -euo pipefail
           chmod +x scripts/ci-prepare.sh .github/scripts/*.sh
+          bash .github/scripts/prepare-build-host.sh --mirrors-only
           ./scripts/ci-prepare.sh
           for link in package/feeds/video/qt5base package/feeds/luci/luci-app-fwknopd; do
             [ -L "$link" ] && unlink "$link"
@@ -604,10 +617,13 @@ jobs:
           CCACHE_DIR: /mnt/build_wrt/.ccache
           CCACHE_COMPILERCHECK: content
           CCACHE_NOHASHDIR: "true"
+          CCACHE_MAXSIZE: 250M
           CCACHE_COMPRESS: 1
           CMAKE_POLICY_VERSION_MINIMUM: "3.5"
+          DOANDUY_CI_PRUNE_HOST_BUILD: "1"
         run: |
           set -euo pipefail
+          ccache -M "$CCACHE_MAXSIZE" || true
           if [ "${{ steps.tc-cache.outputs.toolchain_hit }}" != "true" ]; then
             make tools/install -j"$(nproc)" -l"$(($(nproc) + 2))" BUILD_LOG=1
             make toolchain/install -j"$(nproc)" -l"$(($(nproc) + 2))" BUILD_LOG=1
@@ -638,7 +654,7 @@ jobs:
       actions: read
     name: "Promote Verified Trial Branches & Cleanup Staging Refs"
     needs: [prepare_candidates, collect_trial_matrix, trial_compile]
-    if: ${{ !cancelled() }}
+    if: ${{ always() }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -658,6 +674,7 @@ jobs:
           RUN_ID: ${{ github.run_id }}
           PREP_RESULT: ${{ needs.prepare_candidates.result }}
           META_JSON: ${{ needs.collect_trial_matrix.outputs.meta_json }}
+          WORKFLOW_CANCELLED: ${{ cancelled() }}
         run: |
           python3 - << 'PYPROMO'
           import json, os, subprocess, sys, urllib.request
@@ -667,6 +684,7 @@ jobs:
           tg_tok = os.environ.get("TG_BOT_TOKEN", "")
           tg_chat = os.environ.get("TG_CHAT_ID", "")
           prep_res = os.environ.get("PREP_RESULT", "")
+          wf_cancelled = os.environ.get("WORKFLOW_CANCELLED", "false").lower() == "true"
           metas = json.loads(os.environ.get("META_JSON") or "[]")
 
           def send_tg(msg):
@@ -700,8 +718,9 @@ jobs:
                   br = name[len("Trial Compile ["):-1]
                   compile_conc_by_branch[br] = j.get("conclusion") or j.get("status")
 
-          had_error = (prep_res != "success")
+          had_error = (prep_res != "success") or wf_cancelled
           summary_lines = ["### Trial-Before-Push Compile Gate Summary"]
+          cleaned_branches = set()
           for m in metas:
               br = m.get("branch", "")
               st = m.get("status", "")
@@ -717,16 +736,28 @@ jobs:
                   continue
               c_conc = compile_conc_by_branch.get(br, "missing")
               try:
-                  if c_conc == "success":
+                  if not wf_cancelled and c_conc == "success":
                       subprocess.run(["git", "fetch", "origin", f"+refs/sync-trials/{br}:refs/sync-trials/{br}"], check=True)
                       subprocess.run(["git", "push", "origin", f"{csha}:refs/heads/{br}"], check=True)
                       summary_lines.append(f"- `{br}`: **PROMOTED** (`{csha[:8]}` compiled `{m.get('trial_profile')}` OK)")
                       send_tg(f"✅ <b>[Trial Compile ĐẠT]</b> Nhánh <code>{br}</code> đã biên dịch thật <code>{m.get('trial_profile')}</code> thành công (upstream <code>{usha[:8]}</code>) -> <b>Đã đẩy nhánh chính</b>!")
                   else:
                       had_error = True
-                      summary_lines.append(f"- `{br}`: **BLOCKED** (`trial_compile={c_conc}`), kept default `{psha[:8]}`")
-                      send_tg(f"⚠️ <b>[Trial Compile THẤT BẠI]</b> Nhánh <code>{br}</code> lỗi build thử <code>{m.get('trial_profile')}</code> (<code>{c_conc}</code>) -> <b>Giữ nguyên code mặc định GitHub</b> (<code>{psha[:8]}</code>)!")
+                      why_blk = "workflow_cancelled" if wf_cancelled else f"trial_compile={c_conc}"
+                      summary_lines.append(f"- `{br}`: **BLOCKED** (`{why_blk}`), kept default `{psha[:8]}`")
+                      if not wf_cancelled:
+                          send_tg(f"⚠️ <b>[Trial Compile THẤT BẠI]</b> Nhánh <code>{br}</code> lỗi build thử <code>{m.get('trial_profile')}</code> (<code>{c_conc}</code>) -> <b>Giữ nguyên code mặc định GitHub</b> (<code>{psha[:8]}</code>)!")
+              except subprocess.CalledProcessError as exc:
+                  had_error = True
+                  summary_lines.append(f"- `{br}`: **PUSH REJECTED** (`{exc}`), kept `{psha[:8]}`")
+                  send_tg(f"⚠️ <b>[Trial Promote XUNG ĐỘT PUSH]</b> Nhánh <code>{br}</code> bị từ chối non-fast-forward -> đã giữ nguyên nhánh và tiếp tục nhánh kế tiếp.")
               finally:
+                  cleaned_branches.add(br)
+                  subprocess.run(["git", "push", "origin", f":refs/sync-trials/{br}"], check=False)
+
+          # Always sweep any dangling refs/sync-trials/* even if prepare_candidates was cancelled before collect_trial_matrix
+          for br in ("master", "master-passwall", "rockchip"):
+              if br not in cleaned_branches:
                   subprocess.run(["git", "push", "origin", f":refs/sync-trials/{br}"], check=False)
 
           with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as sf:
