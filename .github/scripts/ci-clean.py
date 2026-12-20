@@ -18,6 +18,8 @@ import os
 import re
 import subprocess
 import sys
+import urllib.error
+import urllib.request
 
 ACTIVE_STATUSES = {"in_progress", "queued", "pending", "waiting", "requested"}
 FAILED_GRACE_HOURS = 168.0
@@ -55,36 +57,91 @@ ACTIVE_CACHE_PREFIXES = sorted(
         "ccache-v2-rockchip-rockchip-armv8-pw0-",
         "ccache-v2-rockchip-rockchip-armv8-pw1-",
         "dl-v2-shared-",
-        "wrt-master-mediatek-filogic-",
-        "wrt-master-mediatek-mt7622-",
-        "wrt-master-qualcommax-ipq50xx-",
-        "wrt-master-ramips-mt7621-",
-        "wrt-master-ipq40xx-generic-",
-        "wrt-master-x86-64-",
-        "wrt-master-passwall-mediatek-filogic-",
-        "wrt-master-passwall-mediatek-mt7622-",
-        "wrt-master-passwall-qualcommax-ipq50xx-",
-        "wrt-master-passwall-ramips-mt7621-",
-        "wrt-master-passwall-ipq40xx-generic-",
-        "wrt-master-passwall-x86-64-",
-        "wrt612-qualcomm-nss-25.12-qualcomm-ipq60xx-",
-        "wrt612-qualcomm-nss-25.12-qualcomm-ipq807x-",
-        "wrt612-filogic-wed-25.12-mediatek-filogic-mt7981-",
-        "wrt612-filogic-wed-25.12-mediatek-filogic-mt7986-",
-        "wrt-rockchip-rockchip-armv8-",
-        "wrt618-qualcommbe-wifi7-qualcommbe-ipq95xx-",
-        "wrt618-qualcommbe-wifi7-qualcommbe-ipq53xx-",
     ],
     key=len,
     reverse=True,
 )
 
+LEGACY_TO_V2_MAP = {
+    "wrt-master-mediatek-filogic-": ("ccache-v2-master-mediatek-filogic-",),
+    "wrt-master-mediatek-mt7622-": ("ccache-v2-master-mediatek-mt7622-",),
+    "wrt-master-qualcommax-ipq50xx-": ("ccache-v2-master-qualcommax-ipq50xx-",),
+    "wrt-master-ramips-mt7621-": ("ccache-v2-master-ramips-mt7621-",),
+    "wrt-master-ipq40xx-generic-": ("ccache-v2-master-ipq40xx-generic-",),
+    "wrt-master-x86-64-": ("ccache-v2-master-x86-64-",),
+    "wrt-master-passwall-mediatek-filogic-": ("ccache-v2-master-passwall-mediatek-filogic-",),
+    "wrt-master-passwall-mediatek-mt7622-": ("ccache-v2-master-passwall-mediatek-mt7622-",),
+    "wrt-master-passwall-qualcommax-ipq50xx-": ("ccache-v2-master-passwall-qualcommax-ipq50xx-",),
+    "wrt-master-passwall-ramips-mt7621-": ("ccache-v2-master-passwall-ramips-mt7621-",),
+    "wrt-master-passwall-ipq40xx-generic-": ("ccache-v2-master-passwall-ipq40xx-generic-",),
+    "wrt-master-passwall-x86-64-": ("ccache-v2-master-passwall-x86-64-",),
+    "wrt612-filogic-wed-25.12-mediatek-filogic-mt7981-": (
+        "ccache-v2-filogic-wed-25.12-mediatek-filogic-mt7981-pw0-",
+        "ccache-v2-filogic-wed-25.12-mediatek-filogic-mt7981-pw1-",
+    ),
+    "wrt612-filogic-wed-25.12-mediatek-filogic-mt7986-": (
+        "ccache-v2-filogic-wed-25.12-mediatek-filogic-mt7986-pw0-",
+        "ccache-v2-filogic-wed-25.12-mediatek-filogic-mt7986-pw1-",
+    ),
+    "wrt612-qualcomm-nss-25.12-qualcomm-ipq60xx-": (
+        "ccache-v2-qualcomm-nss-25.12-qualcomm-ipq60xx-pw0-",
+        "ccache-v2-qualcomm-nss-25.12-qualcomm-ipq60xx-pw1-",
+    ),
+    "wrt612-qualcomm-nss-25.12-qualcomm-ipq807x-": (
+        "ccache-v2-qualcomm-nss-25.12-qualcomm-ipq807x-pw0-",
+        "ccache-v2-qualcomm-nss-25.12-qualcomm-ipq807x-pw1-",
+    ),
+    "wrt618-qualcommbe-wifi7-qualcommbe-ipq95xx-": (
+        "ccache-v2-qualcommbe-wifi7-qualcommbe-ipq95xx-pw0-",
+        "ccache-v2-qualcommbe-wifi7-qualcommbe-ipq95xx-pw1-",
+    ),
+    "wrt618-qualcommbe-wifi7-qualcommbe-ipq53xx-": (
+        "ccache-v2-qualcommbe-wifi7-qualcommbe-ipq53xx-pw0-",
+        "ccache-v2-qualcommbe-wifi7-qualcommbe-ipq53xx-pw1-",
+    ),
+    "wrt-rockchip-rockchip-armv8-": (
+        "ccache-v2-rockchip-rockchip-armv8-pw0-",
+        "ccache-v2-rockchip-rockchip-armv8-pw1-",
+    ),
+}
+
+
+def probe_and_fallback_github_token(repo: str) -> None:
+    cur_tok = (os.environ.get("GH_TOKEN") or os.environ.get("GITHUB_TOKEN") or "").strip()
+    fb_tok = (os.environ.get("FALLBACK_GITHUB_TOKEN") or os.environ.get("ART_TOKEN") or "").strip()
+    if not cur_tok or not fb_tok or cur_tok == fb_tok:
+        return
+
+    def _chk(tok: str) -> int:
+        url = f"https://api.github.com/repos/{repo}" if repo else "https://api.github.com/rate_limit"
+        req = urllib.request.Request(
+            url,
+            headers={
+                "Authorization": f"Bearer {tok}",
+                "Accept": "application/vnd.github+json",
+                "X-GitHub-Api-Version": "2022-11-28",
+                "User-Agent": "duydoan-ci-clean",
+            },
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=15) as resp:
+                return int(resp.status)
+        except urllib.error.HTTPError as exc:
+            return int(exc.code)
+        except Exception:
+            return 0
+
+    if _chk(cur_tok) in (401, 403) and _chk(fb_tok) == 200:
+        print("::warning::RELEASE_TOKEN invalid/expired; falling back to GITHUB_TOKEN", flush=True)
+        os.environ["GH_TOKEN"] = fb_tok
+        os.environ["GITHUB_TOKEN"] = fb_tok
+
 
 def _gh_env_for_cmd(cmd_args) -> dict[str, str]:
     env = os.environ.copy()
     joined = " ".join(str(x) for x in cmd_args)
-    if (len(cmd_args) >= 2 and str(cmd_args[1]) == "run") or "/actions/" in joined:
-        art_tok = env.get("ART_TOKEN", "").strip()
+    if (len(cmd_args) >= 2 and str(cmd_args[1]) in ("run", "cache")) or "/actions/" in joined:
+        art_tok = (env.get("ART_TOKEN") or env.get("FALLBACK_GITHUB_TOKEN") or "").strip()
         if art_tok:
             env["GH_TOKEN"] = art_tok
     return env
@@ -114,21 +171,25 @@ def gh_paginated(endpoint: str, key: str, timeout=60):
     return items
 
 
-def get_active_run_ids(repo: str, cur_run_id: int) -> tuple[set[int], bool, bool]:
+def get_active_run_ids(repo: str, cur_run_id: int) -> tuple[set[int], bool, bool, bool]:
     active = {cur_run_id} if cur_run_id > 0 else set()
     fallback_pub_active = False
+    sibling_build_active = False
     for status in ("in_progress", "queued", "waiting", "pending", "requested"):
         try:
             runs = gh_json(["run", "list", "--repo", repo, "--status", status, "--limit", "100", "--json", "databaseId,workflowName"])
             for r in runs:
-                active.add(int(r["databaseId"]))
+                rid = int(r["databaseId"])
+                active.add(rid)
                 wf_n = str(r.get("workflowName") or "")
                 if "Publish Pending Fallback" in wf_n:
                     fallback_pub_active = True
+                if rid != cur_run_id and "Lịch Build Tự Động Hằng Đêm" not in wf_n:
+                    sibling_build_active = True
         except Exception as exc:
             print(f"[WARN] active run lookup failed (status={status}): {exc}", flush=True)
-            return active, False, True
-    return active, True, fallback_pub_active
+            return active, False, True, True
+    return active, True, fallback_pub_active, sibling_build_active
 
 
 def age_hours_utc(iso_ts: str, now_utc: datetime) -> float | None:
@@ -326,27 +387,38 @@ def purge_completed_artifacts(
 
 
 RETIRED_CACHE_PREFIXES = (
+    "dl-shared-",
+    "ccache-wrt-",
     "ccache-25-",
     "wrt-x86-64-",
     "wrt-master-qualcomm-ipq60xx-",
     "wrt-master-qualcomm-ipq807x-",
     "wrt-master-passwall-qualcomm-ipq60xx-",
     "wrt-master-passwall-qualcomm-ipq807x-",
+    *tuple(LEGACY_TO_V2_MAP.keys()),
 )
 
 
+def _is_legacy_v1_cache_key(ckey: str) -> bool:
+    if "-v2-" in ckey:
+        return False
+    return any(ckey.startswith(rp) for rp in RETIRED_CACHE_PREFIXES) or ckey.startswith(("wrt-", "wrt612-", "wrt618-"))
+
+
 def _gh_cache_delete_safe(repo: str, cid: str) -> bool:
+    del_cmd = ["gh", "cache", "delete", cid, "--repo", repo]
     try:
         return subprocess.run(
-            ["gh", "cache", "delete", cid, "--repo", repo],
+            del_cmd,
             capture_output=True,
             timeout=45,
+            env=_gh_env_for_cmd(del_cmd),
         ).returncode == 0
     except subprocess.TimeoutExpired:
         return False
 
 
-def purge_superseded_caches(repo: str) -> None:
+def purge_superseded_caches(repo: str, sibling_builds_active: bool = False) -> None:
     try:
         caches = gh_paginated(f"repos/{repo}/actions/caches?per_page=100", "actions_caches")
     except Exception as exc:
@@ -375,18 +447,18 @@ def purge_superseded_caches(repo: str) -> None:
     deleted = 0
     for c in caches:
         cid = str(c.get("id", ""))
-        ckey = c.get("key", "")
-        cref = c.get("ref", "")
+        ckey = str(c.get("key") or "")
+        cref = str(c.get("ref") or "")
         cts = str(c.get("created_at") or "")
         if not cid:
             continue
-        is_obsolete_612 = ckey.startswith("wrt612-filogic-wed-25.12-mediatek-filogic-") and not (
-            ckey.startswith("wrt612-filogic-wed-25.12-mediatek-filogic-mt7981-")
-            or ckey.startswith("wrt612-filogic-wed-25.12-mediatek-filogic-mt7986-")
-        )
-        if any(ckey.startswith(rp) for rp in RETIRED_CACHE_PREFIXES) or is_obsolete_612:
+        if _is_legacy_v1_cache_key(ckey):
             if _gh_cache_delete_safe(repo, cid):
                 deleted += 1
+            continue
+        if sibling_builds_active:
+            # Never delete active v2 caches while sibling Build/Sync jobs are running; leave v2 rollover to cache-rollover mutex.
+            kept.add((cref, ckey))
             continue
         matched = next((p for p in ACTIVE_CACHE_PREFIXES if ckey.startswith(p)), None)
         if matched:
@@ -404,11 +476,11 @@ def purge_superseded_caches(repo: str) -> None:
                 continue
             scope_key = (cref, matched)
             def_ts = newest_default_v2_ts.get(matched, "")
-            if scope_key not in kept and (cref == default_ref or not matched.startswith("ccache-v2-") or not def_ts or cts > def_ts):
+            if scope_key not in kept and (cref == default_ref or not def_ts):
                 kept.add(scope_key)
             elif _gh_cache_delete_safe(repo, cid):
                 deleted += 1
-    print(f">> [PRE-CLEAN] Purged {deleted} stale/superseded cache(s); kept {len(kept)} active cache(s).", flush=True)
+    print(f">> [PRE-CLEAN] Purged {deleted} stale/legacy cache(s); kept {len(kept)} active v2 cache(s) (sibling_active={sibling_builds_active}).", flush=True)
 
 
 RUN_ATTEMPT_IN_TAG_RE = re.compile(r"-r(\d+)(?:-a(\d+))?$")
@@ -459,7 +531,7 @@ def purge_old_published_for_tag(repo: str, new_tag: str, keep_releases: int = 2)
             break
         keep.add(r["tagName"])
 
-    active_ids, active_ok, _ = get_active_run_ids(repo, 0)
+    active_ids, active_ok, _, _ = get_active_run_ids(repo, 0)
     if not active_ok:
         print(f">> [POST-PUBLISH] Skipping superseded release prune for '{group_prefix}' (fail-closed: active run lookup failed).", flush=True)
         return
@@ -479,9 +551,10 @@ def purge_old_published_for_tag(repo: str, new_tag: str, keep_releases: int = 2)
         if int(rm.group(1)) in active_ids:
             print(f">> [POST-PUBLISH] Keeping release {tag} (producing run {rm.group(1)} still active / awaiting audit).", flush=True)
             continue
+        prod_cmd = ["gh", "api", f"repos/{repo}/actions/runs/{rm.group(1)}", "--jq", ".status"]
         prod_res = subprocess.run(
-            ["gh", "api", f"repos/{repo}/actions/runs/{rm.group(1)}", "--jq", ".status"],
-            capture_output=True, text=True, timeout=30,
+            prod_cmd,
+            capture_output=True, text=True, timeout=30, env=_gh_env_for_cmd(prod_cmd),
         )
         prod_st = (prod_res.stdout or "").strip()
         if prod_res.returncode == 0:
@@ -512,17 +585,19 @@ def main() -> int:
     group.add_argument("--pre-build", action="store_true")
     group.add_argument("--post-publish", action="store_true")
     parser.add_argument("--tag", default="")
+    parser.add_argument("--workflow-only", action="store_true")
     args = parser.parse_args()
 
     repo = (os.environ.get("GH_REPO") or os.environ.get("GITHUB_REPOSITORY") or "").strip()
     if not repo:
         print("[WARN] Missing GH_REPO/GITHUB_REPOSITORY; skipping ci-clean.", flush=True)
         return 0
+    probe_and_fallback_github_token(repo)
 
     if args.pre_build:
         cur_run_id = int(os.environ.get("CUR_RUN_ID") or os.environ.get("GITHUB_RUN_ID") or "0")
         wf_name = (os.environ.get("WF_NAME") or os.environ.get("GITHUB_WORKFLOW") or "").strip()
-        active_ids, active_ok, fallback_pub_active = get_active_run_ids(repo, cur_run_id)
+        active_ids, active_ok, fallback_pub_active, sibling_build_active = get_active_run_ids(repo, cur_run_id)
         run_cache: dict[int, bool] = {}
         if active_ok:
             superseded_ids = get_superseded_workflow_run_ids(repo, wf_name, cur_run_id)
@@ -536,19 +611,21 @@ def main() -> int:
                 print(">> [PRE-CLEAN] Skipping run purge (fail-closed: artifact lookup failed).", flush=True)
         else:
             print(">> [PRE-CLEAN] Skipping run/artifact/draft purge (fail-closed: active run lookup failed).", flush=True)
-        purge_superseded_caches(repo)
+        purge_superseded_caches(repo, sibling_builds_active=(not active_ok) or sibling_build_active)
         return 0
 
     tag = (args.tag or os.environ.get("RELEASE_TAG") or "").strip()
     keep = int(os.environ.get("KEEP_RELEASES", "2"))
-    if tag:
+    if tag and not args.workflow_only:
         purge_old_published_for_tag(repo, tag, keep_releases=keep)
+    if os.environ.get("DOANDUY_SKIP_POST_WORKFLOW_CLEAN") == "1" and not args.workflow_only:
+        return 0
     cur_run_id = int(os.environ.get("CUR_RUN_ID") or os.environ.get("GITHUB_RUN_ID") or "0")
     wf_name = (os.environ.get("WF_NAME") or os.environ.get("GITHUB_WORKFLOW") or "").strip()
     if wf_name:
-        active_ids, active_ok, fallback_pub_active = get_active_run_ids(repo, cur_run_id)
+        active_ids, active_ok, fallback_pub_active, _ = get_active_run_ids(repo, cur_run_id)
         if active_ok:
-            run_cache: dict[int, bool] = {}
+            run_cache = {}
             superseded_ids = get_superseded_workflow_run_ids(repo, wf_name, cur_run_id)
             protected_runs, art_ok = purge_completed_artifacts(
                 repo, active_ids, run_cache, fallback_pub_active=fallback_pub_active, superseded_run_ids=superseded_ids

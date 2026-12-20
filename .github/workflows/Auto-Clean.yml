@@ -7,7 +7,7 @@ run-name: "[2-System] Auto-Clean & Release Purge (Giữ 2 bản/nhóm + Đồng 
 
 on:
   schedule:
-    # 12:05 PM ICT hàng ngày (05:05 UTC) — Chạy ngoài cửa sổ build đêm (17:11 -> 01:41 UTC) tránh xung đột lock/cache
+    # 12:05 PM ICT hàng ngày (05:05 UTC) — Chạy ngoài cửa sổ build đêm (23:37 ICT / 16:37 -> 01:07 UTC) tránh xung đột lock/cache
     - cron: '5 5 * * *'
   workflow_dispatch:
     inputs:
@@ -274,7 +274,7 @@ jobs:
               active_ok = False
           releases = json.loads(subprocess.check_output(
               ["gh", "release", "list", "--repo", repo, "--limit", "200",
-               "--json", "tagName,createdAt,publishedAt,isLatest,isDraft,isImmutable,isPrerelease"],
+               "--json", "name,tagName,createdAt,publishedAt,isLatest,isDraft,isImmutable,isPrerelease"],
               text=True,
           ))
           prefixes = [
@@ -352,14 +352,14 @@ jobs:
                   print("Skipping superseded release prune (fail-closed: active run lookup failed).", flush=True)
                   break
               ordered = sorted(group, key=release_rank, reverse=True)
-              stable = [release["tagName"] for release in ordered if not release["isPrerelease"]]
+              stable_objs = [release for release in ordered if not release["isPrerelease"]]
+              stable = [release["tagName"] for release in stable_objs]
               keep = set(stable[:2])
               # Idempotent tagging: ensure latest release has clean title and 2nd rollback release has '⏪ [Rollback] ' prefix
-              for idx_s, s_tag in enumerate(stable[:2]):
+              for idx_s, rel_s in enumerate(stable_objs[:2]):
+                  s_tag = rel_s["tagName"]
                   try:
-                      info_raw = subprocess.check_output(["gh", "api", f"repos/{repo}/releases/tags/{s_tag}"], text=True, timeout=30)
-                      info_obj = json.loads(info_raw)
-                      cur_title = str(info_obj.get("name") or "")
+                      cur_title = str(rel_s.get("name") or "")
                       want_prefix = "⏪ [Rollback] "
                       if idx_s == 0 and cur_title.startswith(want_prefix):
                           new_title = cur_title[len(want_prefix):].strip()
@@ -470,25 +470,6 @@ jobs:
               "ccache-v2-rockchip-rockchip-armv8-pw0-",
               "ccache-v2-rockchip-rockchip-armv8-pw1-",
               "dl-v2-shared-",
-              "wrt-master-mediatek-filogic-",
-              "wrt-master-mediatek-mt7622-",
-              "wrt-master-qualcommax-ipq50xx-",
-              "wrt-master-ramips-mt7621-",
-              "wrt-master-ipq40xx-generic-",
-              "wrt-master-x86-64-",
-              "wrt-master-passwall-mediatek-filogic-",
-              "wrt-master-passwall-mediatek-mt7622-",
-              "wrt-master-passwall-qualcommax-ipq50xx-",
-              "wrt-master-passwall-ramips-mt7621-",
-              "wrt-master-passwall-ipq40xx-generic-",
-              "wrt-master-passwall-x86-64-",
-              "wrt612-qualcomm-nss-25.12-qualcomm-ipq60xx-",
-              "wrt612-qualcomm-nss-25.12-qualcomm-ipq807x-",
-              "wrt612-filogic-wed-25.12-mediatek-filogic-mt7981-",
-              "wrt612-filogic-wed-25.12-mediatek-filogic-mt7986-",
-              "wrt-rockchip-rockchip-armv8-",
-              "wrt618-qualcommbe-wifi7-qualcommbe-ipq95xx-",
-              "wrt618-qualcommbe-wifi7-qualcommbe-ipq53xx-",
           ]
           # Longest-first prevents wrt-master-* or wrt612-filogic-* from colliding with passwall/mt7981/mt7986
           sorted_prefixes = sorted(active_prefixes, key=len, reverse=True)
@@ -534,29 +515,25 @@ jobs:
                   newest_default_v2_ts[matched] = cts
 
           retired_prefixes = (
+              "dl-shared-",
+              "ccache-wrt-",
               "ccache-25-",
-              "wrt-x86-64-",
-              "wrt-master-qualcomm-ipq60xx-",
-              "wrt-master-qualcomm-ipq807x-",
-              "wrt-master-passwall-qualcomm-ipq60xx-",
-              "wrt-master-passwall-qualcomm-ipq807x-",
+              "wrt-",
+              "wrt612-",
+              "wrt618-",
           )
           kept = set()
           dl_default_kept = 0
           dl_other_kept = 0
           for c in caches:
               cid = str(c.get("id", ""))
-              ckey = c.get("key", "")
-              cref = c.get("ref", "")
+              ckey = str(c.get("key") or "")
+              cref = str(c.get("ref") or "")
               cts = str(c.get("created_at") or "")
               if not cid:
                   continue
-              is_obsolete_612 = ckey.startswith("wrt612-filogic-wed-25.12-mediatek-filogic-") and not (
-                  ckey.startswith("wrt612-filogic-wed-25.12-mediatek-filogic-mt7981-")
-                  or ckey.startswith("wrt612-filogic-wed-25.12-mediatek-filogic-mt7986-")
-              )
-              if any(ckey.startswith(rp) for rp in retired_prefixes) or is_obsolete_612:
-                  print(f"Delete retired cache: {ckey} [{cref}] (id={cid})")
+              if ("-v2-" not in ckey) and any(ckey.startswith(rp) for rp in retired_prefixes):
+                  print(f"Delete retired legacy v1 cache: {ckey} [{cref}] (id={cid})")
                   safe_del_cache(cid)
                   continue
               matched = next((p for p in sorted_prefixes if ckey.startswith(p)), None)
@@ -576,7 +553,7 @@ jobs:
                       continue
                   scope_key = (cref, matched)
                   def_ts = newest_default_v2_ts.get(matched, "")
-                  if scope_key not in kept and (cref == default_ref or not matched.startswith("ccache-v2-") or not def_ts or cts > def_ts):
+                  if scope_key not in kept and (cref == default_ref or not def_ts):
                       kept.add(scope_key)
                       print(f"Keep latest cache: {ckey} [{cref}] (id={cid})")
                   else:

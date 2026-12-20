@@ -26,6 +26,8 @@ import subprocess
 import sys
 import tempfile
 import time
+import urllib.error
+import urllib.request
 
 TOOLCHAIN_RELEASE_TAG = "toolchain-cache"
 TOOLCHAIN_ASSET_RE = re.compile(r"^toolchain-([a-z0-9_]+-[a-z0-9_]+)-([0-9a-f]{20})\.tar\.zst$")
@@ -667,11 +669,28 @@ def cmd_rollover(args: argparse.Namespace) -> int:
         return 0
 
     art_env = os.environ.copy()
-    if art_env.get("ART_TOKEN"):
-        art_env["GH_TOKEN"] = art_env["ART_TOKEN"]
+    fb_tok = (art_env.get("ART_TOKEN") or art_env.get("FALLBACK_GITHUB_TOKEN") or "").strip()
+    if fb_tok:
+        art_env["GH_TOKEN"] = fb_tok
     pub_env = os.environ.copy()
-    if pub_env.get("REL_TOKEN"):
-        pub_env["GH_TOKEN"] = pub_env["REL_TOKEN"]
+    rel_tok = (pub_env.get("REL_TOKEN") or pub_env.get("GH_TOKEN") or "").strip()
+    if rel_tok and fb_tok and rel_tok != fb_tok:
+        try:
+            req = urllib.request.Request(
+                f"https://api.github.com/repos/{repo}",
+                headers={"Authorization": f"Bearer {rel_tok}", "Accept": "application/vnd.github+json", "User-Agent": "duydoan-cache-helper"},
+            )
+            with urllib.request.urlopen(req, timeout=15):
+                pass
+        except urllib.error.HTTPError as exc:
+            if exc.code in (401, 403):
+                print("::warning::RELEASE_TOKEN invalid/expired; falling back to GITHUB_TOKEN", flush=True)
+                rel_tok = fb_tok
+                pub_env["REL_TOKEN"] = fb_tok
+        except Exception:
+            pass
+    if rel_tok:
+        pub_env["GH_TOKEN"] = rel_tok
 
     # 1) Publish any newly staged toolchain-stage-*-r<run_id>-* artifacts to `toolchain-cache` prerelease
     if run_id and run_id.isdigit():
@@ -797,8 +816,8 @@ def cmd_rollover(args: argparse.Namespace) -> int:
             else:
                 scope = (cref, m_v2)
                 def_ts = newest_default_v2_ts.get(m_v2, "")
-                # If default_ref already holds a newer/equal ccache for m_v2, non-default branches restore it automatically
-                if scope not in kept and (cref == default_ref or not def_ts or cts > def_ts):
+                # If default_ref already holds a ccache-v2 for m_v2, non-default branches restore it automatically (<8.8 GB cap)
+                if scope not in kept and (cref == default_ref or not def_ts):
                     kept.add(scope)
                     continue
             if gh_delete_safe(f"repos/{repo}/actions/caches/{cid}", env=art_env, timeout=45):
@@ -807,19 +826,12 @@ def cmd_rollover(args: argparse.Namespace) -> int:
             continue
 
         m_leg = next((p for p in sorted_legacy if ckey.startswith(p)), None)
-        if m_leg:
-            repls = LEGACY_TO_V2_MAP[m_leg]
-            visible_v2 = default_v2_set | present_v2_by_ref.get(cref, set())
-            if all(r in visible_v2 for r in repls):
-                if gh_delete_safe(f"repos/{repo}/actions/caches/{cid}", env=art_env, timeout=45):
-                    deleted += 1
-                    print(f"Retired legacy monolithic cache (replaced by ccache-v2): {ckey} [{cref}] (id={cid})", flush=True)
-                continue
-            scope = (cref, m_leg)
-            if scope not in kept:
-                kept.add(scope)
-            elif gh_delete_safe(f"repos/{repo}/actions/caches/{cid}", env=art_env, timeout=45):
+        is_raw_v1 = ("-v2-" not in ckey) and ckey.startswith(("dl-shared-", "ccache-wrt-", "ccache-25-", "wrt-", "wrt612-", "wrt618-"))
+        if m_leg or is_raw_v1:
+            if gh_delete_safe(f"repos/{repo}/actions/caches/{cid}", env=art_env, timeout=45):
                 deleted += 1
+                print(f"Retired legacy v1 cache: {ckey} [{cref}] (id={cid})", flush=True)
+            continue
     print(f">> [CACHE ROLLOVER] Deleted {deleted} superseded/retired cache(s); kept {len(kept)} active cache(s).", flush=True)
     return 0
 

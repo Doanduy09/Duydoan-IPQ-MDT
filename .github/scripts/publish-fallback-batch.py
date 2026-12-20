@@ -17,6 +17,8 @@ import shutil
 import subprocess
 import sys
 import time
+import urllib.error
+import urllib.request
 
 
 def download_and_extract(aid: str, aname: str, work_root: Path, repo: str, art_token: str) -> Path:
@@ -139,10 +141,28 @@ def main() -> int:
         return 0
 
     repo = os.environ["GITHUB_REPOSITORY"]
-    art_token = os.environ.get("ART_TOKEN") or os.environ["GH_TOKEN"]
+    art_token = os.environ.get("ART_TOKEN") or os.environ.get("FALLBACK_GITHUB_TOKEN") or os.environ["GH_TOKEN"]
+    cur_tok = (os.environ.get("GH_TOKEN") or "").strip()
+    if cur_tok and art_token and cur_tok != art_token:
+        try:
+            req = urllib.request.Request(
+                f"https://api.github.com/repos/{repo}",
+                headers={"Authorization": f"Bearer {cur_tok}", "Accept": "application/vnd.github+json", "User-Agent": "duydoan-publish-batch"},
+            )
+            with urllib.request.urlopen(req, timeout=15):
+                pass
+        except urllib.error.HTTPError as exc:
+            if exc.code in (401, 403):
+                print("::warning::RELEASE_TOKEN invalid/expired; falling back to GITHUB_TOKEN", flush=True)
+                os.environ["GH_TOKEN"] = art_token
+                os.environ["GITHUB_TOKEN"] = art_token
+        except Exception:
+            pass
     work_root = Path(os.environ.get("DOANDUY_FB_WORK", "/mnt/fb_work"))
     work_root.mkdir(parents=True, exist_ok=True)
-    publisher = str(Path(__file__).resolve().parent / "publish-release.py")
+    scripts_dir = Path(__file__).resolve().parent
+    publisher = str(scripts_dir / "publish-release.py")
+    cleaner = str(scripts_dir / "ci-clean.py")
     max_workers = min(int(os.environ.get("DOANDUY_PUBLISH_WORKERS", "3")), len(rows))
 
     print(f">> [PARALLEL PUBLISH] Phase A: publishing {len(rows)} release tag(s) across {max_workers} worker(s)...", flush=True)
@@ -170,6 +190,7 @@ def main() -> int:
         env = os.environ.copy()
         env["EXPECTED_PRODUCER_RECEIPT_FILE"] = receipt_file
         env["EXPECTED_RELEASE_TAG"] = expected_tag
+        env["DOANDUY_SKIP_POST_WORKFLOW_CLEAN"] = "1"
         env.pop("DOANDUY_SKIP_OTA_AND_CLEAN", None)
         try:
             rc = subprocess.run([sys.executable, publisher, "--publish-ota-and-clean", str(target_dir)], env=env, timeout=300).returncode
@@ -192,6 +213,15 @@ def main() -> int:
         else:
             failed += 1
             print(f"::error::[PARALLEL PUBLISH] Phase B ota-manifest failed for {expected_tag} ({aname})", file=sys.stderr, flush=True)
+
+    if succeeded and os.path.isfile(cleaner):
+        wf_clean_env = os.environ.copy()
+        wf_clean_env["GH_TOKEN"] = art_token
+        wf_clean_env["ART_TOKEN"] = art_token
+        try:
+            subprocess.run([sys.executable, cleaner, "--post-publish", "--workflow-only"], env=wf_clean_env, timeout=180)
+        except subprocess.TimeoutExpired:
+            print("[WARN] Post-batch workflow run/artifact cleanup timed out (non-fatal).", flush=True)
 
     return 1 if failed > 0 else 0
 

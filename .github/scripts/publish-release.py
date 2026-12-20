@@ -24,11 +24,15 @@ import sys
 import tarfile
 import tempfile
 import time
+import urllib.error
+import urllib.parse
+import urllib.request
 
 BATCH_SIZE = 15
 PACE_SECONDS = 1.5
 BACKOFF_SCHEDULE = [20, 45, 90, 150, 240]
 SKIP_NAMES = {"release_notes.md", "release-fallback.json"}
+ORPHAN_RAM_BL2_RE = re.compile(r"(?:^|[-_])ram-[a-z0-9_-]*-bl2\.bin$", re.I)
 FALLBACK_META_NAME = "release-fallback.json"
 FALLBACK_KEYS = (
     "GH_REPO",
@@ -45,7 +49,50 @@ FALLBACK_KEYS = (
 SOURCE_SHA_RE = re.compile(r"[0-9a-f]{40}")
 SHA256_HEX_RE = re.compile(r"[0-9a-f]{64}")
 TARGET_TAIL_RE = re.compile(r"((?:qualcommax-ipq50xx|qualcommax-ipq60xx|qualcommax-ipq807x|qualcommbe-ipq95xx|qualcommbe-ipq53xx|ipq40xx-generic|mediatek-filogic|mediatek-mt7622|x86-64|rockchip-armv8|ramips-mt7621).*)$")
-VALID_BUILD_STACKS = {"filogic", "lean", "x86", "rockchip", "wed", "nss", "ppe"}
+VALID_BUILD_STACKS = {"filogic", "lean", "lean_16m", "x86", "rockchip", "wed", "nss", "ppe"}
+_TOKEN_PROBED = False
+
+
+def probe_and_fallback_github_token(repo: str) -> None:
+    """One-time startup health probe for RELEASE_TOKEN: cleanly fall back to GITHUB_TOKEN on HTTP 401/403."""
+    global _TOKEN_PROBED
+    if _TOKEN_PROBED:
+        return
+    _TOKEN_PROBED = True
+    cur_tok = (os.environ.get("GH_TOKEN") or os.environ.get("GITHUB_TOKEN") or "").strip()
+    fb_tok = (os.environ.get("FALLBACK_GITHUB_TOKEN") or os.environ.get("ART_TOKEN") or "").strip()
+    if not cur_tok or not fb_tok or cur_tok == fb_tok:
+        return
+
+    def _check_token(tok: str) -> tuple[int, bool]:
+        url = f"https://api.github.com/repos/{repo}" if repo else "https://api.github.com/rate_limit"
+        req = urllib.request.Request(
+            url,
+            headers={
+                "Authorization": f"Bearer {tok}",
+                "Accept": "application/vnd.github+json",
+                "X-GitHub-Api-Version": "2022-11-28",
+                "User-Agent": "duydoan-publish-release",
+            },
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=15) as resp:
+                body = json.loads(resp.read().decode("utf-8", errors="replace") or "{}")
+                perms = body.get("permissions") if isinstance(body, dict) else None
+                can_push = True if not isinstance(perms, dict) else bool(perms.get("push", True))
+                return int(resp.status), can_push
+        except urllib.error.HTTPError as exc:
+            return int(exc.code), False
+        except Exception:
+            return 0, True
+
+    code, can_push = _check_token(cur_tok)
+    if code in (401, 403) or (code == 200 and not can_push):
+        fb_code, _ = _check_token(fb_tok)
+        if fb_code == 200:
+            print("::warning::RELEASE_TOKEN invalid/expired; falling back to GITHUB_TOKEN", flush=True)
+            os.environ["GH_TOKEN"] = fb_tok
+            os.environ["GITHUB_TOKEN"] = fb_tok
 PPE_ATH12K_PROFILES = {
     "xiaomi_be7000",
     "xiaomi_be7000-pro",
@@ -171,14 +218,37 @@ def compute_doanduy_prefix(tag: str, has_pw: bool) -> str:
     return f"Doanduy-{ver_tag}-{pw_tag}"
 
 
+def _load_referenced_profile_images(fw_dir: str) -> set[str]:
+    pp = os.path.join(fw_dir, "profiles.json")
+    if not os.path.isfile(pp):
+        return set()
+    try:
+        with open(pp, encoding="utf-8") as pf:
+            pdata = json.load(pf)
+        return {
+            str(im.get("name") or "").strip()
+            for p in (pdata.get("profiles") or {}).values()
+            if isinstance(p, dict)
+            for im in (p.get("images") or [])
+            if isinstance(im, dict) and str(im.get("name") or "").strip()
+        }
+    except Exception:
+        return set()
+
+
 def normalize_firmware_filenames(fw_dir: str, tag: str, has_pw: bool) -> None:
     prefix = compute_doanduy_prefix(tag, has_pw)
+    referenced_raw = _load_referenced_profile_images(fw_dir)
     rename_map = {}
     for name in sorted(os.listdir(fw_dir)):
         if name in SKIP_NAMES or name in ("profiles.json", "sha256sums", "config.buildinfo", "feeds.buildinfo", "version.buildinfo"):
             continue
         full = os.path.join(fw_dir, name)
         if not os.path.isfile(full):
+            continue
+        if ORPHAN_RAM_BL2_RE.search(name) and name not in referenced_raw:
+            print(f"  [SKIP-ORPHAN-BL2] Removed SoC-level orphan RAM preloader: {name}", flush=True)
+            os.remove(full)
             continue
         if os.path.getsize(full) > 0 and is_corrupt_tiny_firmware(full):
             print(f"  [PURGE-TINY] Removed broken sub-4MB firmware file: {name} ({os.path.getsize(full)} bytes)", flush=True)
@@ -371,10 +441,14 @@ def verify_rom_release_gate(
     if not manifests:
         raise RuntimeError("[ROM GATE] No package manifest")
 
+    is_lean_16m = (
+        stack == "lean_16m"
+        or os.environ.get("DOANDUY_LEAN_16M") == "1"
+        or os.environ.get("LEAN_16M") == "1"
+    )
     required_pkgs = [
         "luci-app-doanduy-modem",
         "atinout",
-        "usbutils",
         "usb-modeswitch",
         "coreutils-timeout",
         "flock",
@@ -392,8 +466,9 @@ def verify_rom_release_gate(
     ]
     if stack != "ppe":
         required_pkgs.extend(["bcp38", "luci-app-bcp38"])
-    if stack != "lean":
+    if stack not in {"lean", "lean_16m"}:
         required_pkgs.extend([
+            "usbutils",
             "kmod-wwan",
             "kmod-mhi-bus",
             "kmod-mhi-pci-generic",
@@ -411,7 +486,7 @@ def verify_rom_release_gate(
         forbidden_pkgs.add("kmod-qca-nss-drv-wifi-meshmgr")
     elif stack == "wed":
         required_pkgs.extend(["kmod-conninfra", "kmod-mt_wifi", "kmod-warp", "kmod-mediatek_hnat", "mtwifi-cfg-ucode", "luci-app-mtwifi-cfg"])
-    elif stack in {"filogic", "lean"}:
+    elif stack in {"filogic", "lean", "lean_16m"}:
         required_pkgs.extend(["bridger", "luci-app-turboacc"])
     elif stack == "ppe":
         # Shared PPE target manifest requirement; per-profile wpad-mbedtls & kmod-ath12k are enforced against each SquashFS DB below.
@@ -715,6 +790,7 @@ def collect_assets(fw_dir: str):
     if not os.path.isdir(fw_dir):
         raise RuntimeError(f"FIRMWARE_DIR does not exist: {fw_dir}")
 
+    referenced_imgs = _load_referenced_profile_images(fw_dir)
     meta_first = []
     fw_files = []
     for name in sorted(os.listdir(fw_dir)):
@@ -725,6 +801,9 @@ def collect_assets(fw_dir: str):
         if not os.path.isfile(full):
             continue
         if os.path.getsize(full) == 0:
+            continue
+        if ORPHAN_RAM_BL2_RE.search(name) and name not in referenced_imgs:
+            print(f"  [SKIP-ORPHAN-BL2] Excluding SoC-level orphan RAM preloader from upload: {name}", flush=True)
             continue
         if is_corrupt_tiny_firmware(full):
             print(f"  [SKIP-TINY] Ignoring broken sub-4MB firmware file: {name} ({os.path.getsize(full)} bytes)", flush=True)
@@ -789,11 +868,19 @@ def verify_remote_assets(
             raise RuntimeError(f"[ROM GATE] Published release {tag} has unexpected asset(s): {', '.join(stale)}")
         for name in stale:
             print(f">> Pruning stale draft asset before publish: {name}", flush=True)
-            run_with_backoff(
-                f"delete stale asset {name}",
-                ["release", "delete-asset", tag, name, "--repo", repo, "--yes"],
-                timeout=120,
-            )
+            aid = remote_by_name[name].get("id")
+            if aid:
+                run_with_backoff(
+                    f"delete stale asset {name} (id={aid})",
+                    ["api", "-X", "DELETE", f"repos/{repo}/releases/assets/{aid}"],
+                    timeout=120,
+                )
+            else:
+                run_with_backoff(
+                    f"delete stale asset {name}",
+                    ["release", "delete-asset", tag, name, "--repo", repo, "--yes"],
+                    timeout=120,
+                )
         remote_assets = _fetch_remote_release_assets(repo, release_id)
         remote_by_name = {a["name"]: a for a in remote_assets if a.get("name")}
         remaining_stale = sorted(set(remote_by_name) - expected_names)
@@ -817,26 +904,155 @@ def verify_remote_assets(
         raise RuntimeError(f"[ROM GATE] Remote release {tag} asset SHA-256 mismatch: {', '.join(sorted(digest_mismatch))}")
 
 
-def upload_batch(repo: str, tag: str, batch_paths, batch_idx: int, total_batches: int) -> None:
-    desc = f"upload batch {batch_idx}/{total_batches} ({len(batch_paths)} files)"
-    args = ["release", "upload", tag, *batch_paths, "--clobber", "--repo", repo]
-    try:
-        run_with_backoff(desc, args, timeout=600)
-    except RuntimeError as batch_err:
-        if len(batch_paths) == 1:
-            raise
-        print(
-            f"[WARN] {desc} encountered error ({batch_err}); falling back to single-file upload...",
-            flush=True,
+def _delete_remote_asset_by_id(repo: str, asset_id: int, fname: str) -> None:
+    if asset_id <= 0:
+        return
+    res = run_gh(["api", "-X", "DELETE", f"repos/{repo}/releases/assets/{asset_id}"], timeout=90)
+    if res.returncode != 0 and "http 404" not in (res.stderr or "").lower():
+        run_with_backoff(
+            f"delete conflicting asset {fname} (id={asset_id})",
+            ["api", "-X", "DELETE", f"repos/{repo}/releases/assets/{asset_id}"],
+            timeout=90,
         )
-        for fp in batch_paths:
-            fname = os.path.basename(fp)
-            run_with_backoff(
-                f"upload single asset {fname}",
-                ["release", "upload", tag, fp, "--clobber", "--repo", repo],
-                timeout=300,
-            )
-            time.sleep(1.0)
+
+
+def _upload_single_asset_by_release_id(
+    repo: str,
+    release_id: int,
+    filepath: str,
+    expected_meta: dict[str, tuple[int, str]],
+    remote_by_name: dict[str, dict],
+) -> None:
+    fname = os.path.basename(filepath)
+    exp_size, exp_sha = expected_meta.get(fname, (os.path.getsize(filepath), ""))
+    existing = remote_by_name.get(fname)
+    if existing:
+        ex_state = str(existing.get("state") or "").lower()
+        ex_size = int(existing.get("size", -1))
+        ex_dig = str(existing.get("digest") or "").strip().lower()
+        if ex_state == "uploaded" and ex_size == exp_size and (not exp_sha or ex_dig == f"sha256:{exp_sha}"):
+            return
+        _delete_remote_asset_by_id(repo, int(existing.get("id") or 0), fname)
+        remote_by_name.pop(fname, None)
+
+    qname = urllib.parse.quote(fname, safe="")
+    upload_url = f"https://uploads.github.com/repos/{repo}/{f'releases/{release_id}/assets'}?name={qname}"
+    max_attempts = len(BACKOFF_SCHEDULE) + 1
+    with tempfile.NamedTemporaryFile(prefix="gh_up_", suffix=".json", delete=False) as tf:
+        resp_file = tf.name
+    try:
+        for attempt in range(1, max_attempts + 1):
+            token = (os.environ.get("GH_TOKEN") or os.environ.get("GITHUB_TOKEN") or "").strip()
+            if not token:
+                raise RuntimeError("Missing GH_TOKEN/GITHUB_TOKEN for direct release asset upload")
+            try:
+                cres = subprocess.run(
+                    [
+                        "curl",
+                        "-sS",
+                        "--connect-timeout",
+                        "20",
+                        "--max-time",
+                        "300",
+                        "-o",
+                        resp_file,
+                        "-w",
+                        "%{http_code}",
+                        "-X",
+                        "POST",
+                        "-K",
+                        "-",
+                        "-H",
+                        "Accept: application/vnd.github+json",
+                        "-H",
+                        "X-GitHub-Api-Version: 2022-11-28",
+                        "-H",
+                        "Content-Type: application/octet-stream",
+                        "--upload-file",
+                        filepath,
+                        upload_url,
+                    ],
+                    input=f'header = "Authorization: Bearer {token}"\n',
+                    capture_output=True,
+                    text=True,
+                    timeout=320,
+                )
+                http_code = (cres.stdout or "").strip()
+                body_txt = ""
+                if os.path.isfile(resp_file):
+                    with open(resp_file, "r", encoding="utf-8", errors="replace") as rf:
+                        body_txt = rf.read().strip()
+            except subprocess.TimeoutExpired:
+                cres = None
+                http_code = "000"
+                body_txt = "Timeout after 320s"
+
+            if cres is not None and cres.returncode == 0 and http_code in ("200", "201"):
+                try:
+                    asset_obj = json.loads(body_txt) if body_txt else {}
+                except Exception:
+                    asset_obj = {}
+                state = str(asset_obj.get("state") or "").lower()
+                if state == "uploaded":
+                    remote_by_name[fname] = asset_obj
+                    return
+                bad_id = int(asset_obj.get("id") or 0)
+                if bad_id > 0:
+                    _delete_remote_asset_by_id(repo, bad_id, fname)
+                err = f"HTTP {http_code} returned non-uploaded state={state!r}"
+            else:
+                stderr_part = (cres.stderr or "").strip() if cres is not None else ""
+                err = f"HTTP {http_code} {stderr_part} {body_txt[:240]}".strip()
+
+            if "422" in http_code or "already_exists" in body_txt.lower():
+                for a in _fetch_remote_release_assets(repo, release_id):
+                    if a.get("name"):
+                        remote_by_name[str(a["name"])] = a
+                conflict = remote_by_name.get(fname)
+                if conflict:
+                    _delete_remote_asset_by_id(repo, int(conflict.get("id") or 0), fname)
+                    remote_by_name.pop(fname, None)
+
+            if attempt < max_attempts and (
+                cres is None
+                or http_code in ("000", "408", "409", "422", "429", "500", "502", "503", "504")
+                or is_retryable(err)
+                or "non-uploaded state" in err
+            ):
+                wait_s = (3.0 if http_code == "422" else BACKOFF_SCHEDULE[attempt - 1]) + random.uniform(0.5, 4.0)
+                print(
+                    f"[WARN] upload {fname} -> release_id={release_id} failed (attempt {attempt}/{max_attempts}): "
+                    f"{err[:220]} -> sleeping {wait_s:.1f}s before retry...",
+                    flush=True,
+                )
+                time.sleep(wait_s)
+                continue
+            raise RuntimeError(f"upload asset {fname} (release_id={release_id}) failed after {attempt} attempt(s): {err}")
+    finally:
+        try:
+            os.remove(resp_file)
+        except OSError:
+            pass
+
+
+def upload_batch(
+    repo: str,
+    tag: str,
+    release_id: int,
+    batch_paths,
+    batch_idx: int,
+    total_batches: int,
+    expected_meta: dict[str, tuple[int, str]] | None = None,
+    remote_by_name: dict[str, dict] | None = None,
+) -> None:
+    if release_id <= 0:
+        desc = f"upload batch {batch_idx}/{total_batches} ({len(batch_paths)} files)"
+        run_with_backoff(desc, ["release", "upload", tag, *batch_paths, "--clobber", "--repo", repo], timeout=600)
+        return
+    exp_map = expected_meta if expected_meta is not None else {}
+    rem_map = remote_by_name if remote_by_name is not None else {}
+    for fp in batch_paths:
+        _upload_single_asset_by_release_id(repo, release_id, fp, exp_map, rem_map)
 
 
 def resolve_notes_file(fw_dir: str, notes_file: str) -> str:
@@ -1194,13 +1410,15 @@ def publish_draft_pinned(repo: str, tag: str, release_id: int, source_sha: str) 
 OTA_TYPE_PRIORITY = {
     "sysupgrade": 0,
     "nand-sysupgrade": 1,
-    "combined": 2,
-    "combined-efi": 3,
+    "combined-efi": 2,
+    "combined": 3,
 }
 
 
 def pick_ota_image(
-    images: list[dict], expected_meta: dict[str, tuple[int, str]]
+    images: list[dict],
+    expected_meta: dict[str, tuple[int, str]],
+    allowed_types: set[str] | None = None,
 ) -> tuple[str, int, str] | None:
     best: tuple[tuple[int, int, int, str], str, int, str] | None = None
     for im in images:
@@ -1208,7 +1426,9 @@ def pick_ota_image(
             continue
         itype = str(im.get("type") or "").strip().lower()
         name = str(im.get("name") or "").strip()
-        if itype not in OTA_TYPE_PRIORITY or not name or name not in expected_meta:
+        if itype not in OTA_TYPE_PRIORITY or (allowed_types is not None and itype not in allowed_types):
+            continue
+        if not name or name not in expected_meta:
             continue
         fs_rank = 0 if str(im.get("filesystem") or "").strip().lower() == "squashfs" else 1
         ext_rank = 0 if name.endswith(".itb") else (1 if name.endswith(".bin") else (2 if name.endswith(".img.gz") else 3))
@@ -1238,21 +1458,35 @@ def build_ota_manifest(
     with open(profiles_path, "r", encoding="utf-8") as pf:
         pdata = json.load(pf)
     profiles_out: dict[str, dict] = {}
+    dl_base = f"https://github.com/{repo}/releases/download/{tag}/"
     for pid, pinfo in sorted((pdata.get("profiles") or {}).items()):
         if not isinstance(pinfo, dict):
             continue
-        picked = pick_ota_image(pinfo.get("images") or [], expected_meta)
+        imgs = pinfo.get("images") or []
+        picked = pick_ota_image(imgs, expected_meta)
         if not picked:
             continue
         img_name, img_size, img_sha = picked
         sup = pinfo.get("supported_devices") or [pid.replace("_", ",")]
-        profiles_out[pid] = {
+        entry: dict = {
             "supported": [str(s) for s in sup if s],
             "image": img_name,
             "sha256": img_sha,
             "size": img_size,
-            "url": f"https://github.com/{repo}/releases/download/{tag}/{img_name}",
+            "url": f"{dl_base}{img_name}",
         }
+        picked_efi = pick_ota_image(imgs, expected_meta, allowed_types={"combined-efi"})
+        picked_bios = pick_ota_image(imgs, expected_meta, allowed_types={"combined"})
+        if picked_efi and picked_bios:
+            entry["image_efi"] = picked_efi[0]
+            entry["sha256_efi"] = picked_efi[2]
+            entry["size_efi"] = picked_efi[1]
+            entry["url_efi"] = f"{dl_base}{picked_efi[0]}"
+            entry["image_bios"] = picked_bios[0]
+            entry["sha256_bios"] = picked_bios[2]
+            entry["size_bios"] = picked_bios[1]
+            entry["url_bios"] = f"{dl_base}{picked_bios[0]}"
+        profiles_out[pid] = entry
     return ota_group, {
         "v": 1,
         "group": ota_group,
@@ -1440,12 +1674,17 @@ def main() -> int:
     argv = sys.argv[1:]
     if argv == ["--stage-fallback"]:
         return stage_fallback()
+    _pre_repo = (os.environ.get("GH_REPO") or os.environ.get("GITHUB_REPOSITORY") or "").strip()
+    if argv[:1] not in (["--prepare"], ["--publish-fallback"], ["--publish-ota-and-clean"]):
+        probe_and_fallback_github_token(_pre_repo)
     ota_and_clean_only = False
     if len(argv) == 2 and argv[0] == "--publish-fallback":
         load_fallback_env(argv[1])
+        probe_and_fallback_github_token((os.environ.get("GH_REPO") or os.environ.get("GITHUB_REPOSITORY") or "").strip())
         argv = []
     elif len(argv) == 2 and argv[0] == "--publish-ota-and-clean":
         load_fallback_env(argv[1])
+        probe_and_fallback_github_token((os.environ.get("GH_REPO") or os.environ.get("GITHUB_REPOSITORY") or "").strip())
         ota_and_clean_only = True
         argv = []
 
@@ -1537,13 +1776,27 @@ def main() -> int:
         verify_published_release(repo, tag, release_id, source_sha)
         print(f">> Release {tag} (id={release_id}) is already published with 100% matching tag, assets & SHA-256 digests; skipping re-upload.", flush=True)
     else:
+        existing_remote_by_name = {
+            str(a["name"]): a
+            for a in _fetch_remote_release_assets(repo, release_id)
+            if a.get("name")
+        }
         for idx in range(total_batches):
             batch = assets[idx * BATCH_SIZE : (idx + 1) * BATCH_SIZE]
             print(
-                f">> Uploading batch {idx + 1}/{total_batches} ({len(batch)} files)...",
+                f">> Uploading batch {idx + 1}/{total_batches} ({len(batch)} files) directly to release_id={release_id}...",
                 flush=True,
             )
-            upload_batch(repo, tag, batch, idx + 1, total_batches)
+            upload_batch(
+                repo,
+                tag,
+                release_id,
+                batch,
+                idx + 1,
+                total_batches,
+                expected_meta=expected_remote_meta,
+                remote_by_name=existing_remote_by_name,
+            )
             if idx + 1 < total_batches:
                 time.sleep(PACE_SECONDS)
 

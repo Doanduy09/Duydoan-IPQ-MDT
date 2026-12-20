@@ -7,8 +7,8 @@ echo "=========================================================="
 echo ">> [1/4] Embedding DoanDuy Modem Suite & atinout..."
 echo "=========================================================="
 # 1. Embed DoanDuy Modem, Auto-Mesh & SmartHome Suite directly into package/
-DEFAULT_MODEM_SHA="59efd34e2920603bee18f97b69067eb0c64270aa"
-DEFAULT_MODEM_VERSION="2.9.0-r216"
+DEFAULT_MODEM_SHA="0ea5e58dfbf791255b7aceec2bed8f21a23cbca1"
+DEFAULT_MODEM_VERSION="2.9.0-r219"
 modem_sha="${DOANDUY_MODEM_REVISION:-$DEFAULT_MODEM_SHA}"
 if [[ ! "$modem_sha" =~ ^[0-9a-f]{40}$ ]]; then
     echo "::error::DoanDuy modem revision must be a full lowercase Git SHA" >&2
@@ -126,6 +126,90 @@ fi
 rm -f package/base-files/files/etc/init.d/all package/base-files/files/etc/init.d/all.enc \
       files/etc/init.d/all files/etc/init.d/all.enc \
       package/base-files/files/etc/uci-defaults/99-qmodem-pcie files/etc/uci-defaults/99-qmodem-pcie 2>/dev/null || true
+
+# 4. Universal 6-Branch Anti-ENOSPC Disk-Reclaim & Branding Guard (include/image.mk, include/kernel-defaults.mk, include/target.mk)
+python3 - << 'PYINC'
+import os, re
+
+# 4a. include/target.mk: replace default-settings-chn with clean default-settings if upstream merge restored it
+tmk = "include/target.mk"
+if os.path.isfile(tmk):
+    with open(tmk, "r", encoding="utf-8") as f:
+        ts = f.read()
+    ts_new = re.sub(r"(^[ \t]*)default-settings-chn(?=[ \t\\]*$)", r"\1default-settings", ts, flags=re.M)
+    if ts_new != ts:
+        with open(tmk, "w", encoding="utf-8", newline="\n") as f:
+            f.write(ts_new)
+        print("  [FIXED] Replaced default-settings-chn with default-settings in include/target.mk.")
+
+# 4b. include/image.mk: prune host/hostpkg/toolchain build_dir before multi-profile image assembly when DOANDUY_CI_PRUNE_HOST_BUILD=1
+imk = "include/image.mk"
+if os.path.isfile(imk):
+    with open(imk, "r", encoding="utf-8") as f:
+        ims = f.read()
+    if "DOANDUY_CI_PRUNE_HOST_BUILD" not in ims:
+        ims_new = re.sub(
+            r"(image_prepare:\s*compile\s+compile-dtb\n[ \t]*mkdir -p \$\(BIN_DIR\) \$\(KDIR\)/tmp\n)([ \t]*)rm -rf \$\(BUILD_DIR\)/json_info_files(?: \$\(KDIR\)/\.initramfs_done\*)?\n",
+            r"\1\2rm -rf $(BUILD_DIR)/json_info_files $(KDIR)/.initramfs_done*\n"
+            r"\2$(if $(DOANDUY_CI_PRUNE_HOST_BUILD),rm -rf $(BUILD_DIR_BASE)/host $(BUILD_DIR_BASE)/hostpkg $(BUILD_DIR_TOOLCHAIN))\n",
+            ims,
+            count=1,
+        )
+        if ims_new != ims:
+            with open(imk, "w", encoding="utf-8", newline="\n") as f:
+                f.write(ims_new)
+            print("  [FIXED] Injected DOANDUY_CI_PRUNE_HOST_BUILD disk-reclaim hook in include/image.mk.")
+
+# 4c. include/kernel-defaults.mk: skip per-ROOTFS_ID 500MB vmlinux.debug copies, deduplicate Initramfs per ROOTFS_ID & free initrd.cpio
+kmk = "include/kernel-defaults.mk"
+if os.path.isfile(kmk):
+    with open(kmk, "r", encoding="utf-8") as f:
+        kms = f.read()
+    kms_orig = kms
+    # Skip per-ROOTFS_ID vmlinux-initramfs.debug.<hash> copy when $(2) is non-empty
+    if "$(LINUX_DIR)$(2)/vmlinux" in kms and "$(if $(2),,$(CP) $(LINUX_DIR)$(2)/vmlinux" not in kms:
+        kms = re.sub(
+            r"(define Kernel/CopyImage\n[ \t]*cmp -s \$\(LINUX_DIR\)\$\(2\)/vmlinux \$\(KERNEL_BUILD_DIR\)/vmlinux\$\(1\)\.debug\$\(2\) \|\| \{ \\\n)(?:[ \t]*set -e; \\\n)?",
+            r"\1\t\tset -e; \\\n",
+            kms,
+            count=1,
+        )
+        kms = kms.replace(
+            "\t\t$(CP) $(LINUX_DIR)$(2)/vmlinux $(KERNEL_BUILD_DIR)/vmlinux$(1).debug$(2); \\\n",
+            "\t\t$(if $(2),,$(CP) $(LINUX_DIR)$(2)/vmlinux $(KERNEL_BUILD_DIR)/vmlinux$(1).debug$(2);) \\\n",
+            1,
+        )
+    # Deduplicate Kernel/CompileImage/Initramfs per ROOTFS_ID & free uncompressed initrd$(2).cpio post-compression
+    if "gen-initramfs$(2)" in kms and ".initramfs_done$(2)" not in kms:
+        kms = re.sub(
+            r"(define Kernel/CompileImage/Initramfs\n[ \t]*\$\(call locked,\{ \\\n)(?:[ \t]*set -e; \\\n)?",
+            r'\1\t\tset -e; \\\n\t\tif [ -n "$(2)" ] && [ -f "$(KERNEL_BUILD_DIR)/.initramfs_done$(2)" ]; then exit 0; fi; \\\n',
+            kms,
+            count=1,
+        )
+        kms = re.sub(
+            r"(\$\(if \$\(CONFIG_TARGET_ROOTFS_INITRAMFS_SEPARATE\), \\\n[ \t]*\$\(call locked,\{ \\\n)(?:[ \t]*set -e; \\\n)?",
+            r"\1\t\t\t\tset -e; \\\n",
+            kms,
+            count=1,
+        )
+        kms = re.sub(
+            r"(\n)([ \t]*\}, gen-cpio\$\(2\)\);)",
+            r"\n\t\t\t\t$(if $(2),rm -rf $(if $(CONFIG_TARGET_INITRAMFS_COMPRESSION_NONE),,$(KERNEL_BUILD_DIR)/initrd$(2).cpio) $(KERNEL_BUILD_DIR)/initrd-init$(2) $(KERNEL_BUILD_DIR)/cache/initrd$(2).cpio.*;) \\\1\2",
+            kms,
+            count=1,
+        )
+        kms = re.sub(
+            r"(\$\(if \$\(2\),rm -rf \$\(LINUX_DIR\)\$\(2\);\) \\\n)([ \t]*\}, gen-initramfs\$\(2\)\);)",
+            r"\1\t\t$(if $(2),touch $(KERNEL_BUILD_DIR)/.initramfs_done$(2);) \\\n\2",
+            kms,
+            count=1,
+        )
+    if kms != kms_orig:
+        with open(kmk, "w", encoding="utf-8", newline="\n") as f:
+            f.write(kms)
+        print("  [FIXED] Injected per-ROOTFS_ID Initramfs dedup & debug-copy disk guard in include/kernel-defaults.mk.")
+PYINC
 
 echo "=========================================================="
 echo ">> [2/4] Enforcing MediaTek sdmc_mt3053 NAND Partition, factory.ubi & FIT Image Guard..."

@@ -417,6 +417,7 @@ platform_do_upgrade() {
 	glinet,gl-mt6000|\
 	glinet,gl-x3000|\
 	glinet,gl-xe3000|\
+	cmcc,xr30-emmc|\
 	hiveton,h5000m|\
 	huasifei,wh3000-emmc|\
 	huasifei,wh3000-pro-emmc|\
@@ -590,7 +591,8 @@ platform_do_upgrade() {
 		jdcloud_recp03_preflight "$1" || return 74
 		fit_do_upgrade "$1"
 		;;
-	wirelesstag,zx7981pd-stock)
+	wirelesstag,zx7981pd-stock|\
+	wirelesstag,zx7981pg)
 		nand_tar_capacity_preflight "$board" "$1" "${CI_UBIPART:-ubi}" || return 74
 		nand_do_upgrade "$1"
 		;;
@@ -701,7 +703,8 @@ platform_check_image() {
 		jdcloud_recp03_preflight "$1"
 		return $?
 		;;
-	wirelesstag,zx7981pd-stock)
+	wirelesstag,zx7981pd-stock|\
+	wirelesstag,zx7981pg)
 		nand_do_platform_check "$board" "$1" || return 74
 		nand_tar_capacity_preflight "$board" "$1" "${CI_UBIPART:-ubi}" || return 74
 		return 0
@@ -730,6 +733,7 @@ platform_copy_config() {
 	glinet,gl-x3000|\
 	glinet,gl-xe3000|\
 	globitel,bt-r320|\
+	cmcc,xr30-emmc|\
 	hiveton,h5000m|\
 	huasifei,wh3000-emmc|\
 	huasifei,wh3000-pro-emmc|\

@@ -28,6 +28,7 @@ PORTAL_URL = "https://doanduy09.github.io/Duydoan-IPQ-MDT/"
 ROLLBACK_PREFIX = "⏪ [Rollback] "
 TAG_RE = re.compile(r"^(.+?)-(\d{4}\.\d{2}\.\d{2}-\d{4})(?:-r(\d+)(?:-a(\d+))?)?$")
 CHECKSUM_RE = re.compile(r"^([0-9a-fA-F]{64})\s+\*?(.+)$")
+ORPHAN_RAM_BL2_RE = re.compile(r"(?:^|[-_])ram-[a-z0-9_-]*-bl2\.bin$", re.I)
 
 # Canonical metadata for all 26 release groups (order = visual hierarchy)
 GROUP_SPECS: dict[str, dict] = {
@@ -324,6 +325,7 @@ DEVICE_ALIASES: dict[str, list[str]] = {
     "wirelesstag_zx7981pd": ["ZX7981PD", "7981PD", "CPE 5G ZX7981PD", "WT-ZX7981PD"],
     "wirelesstag_zx7981pd-ubootmod": ["ZX7981PD U-BootMod", "7981PD OpenWrt Layout"],
     "wirelesstag_zx7981pd-stock": ["ZX7981PD Stock", "7981PD Stock U-Boot"],
+    "wirelesstag_zx7981pg": ["ZX7981PG", "7981PG", "Wireless-Tag ZX7981PG", "5G CPE ZX7981PG", "CPE 5G ZX7981PG", "WT-ZX7981PG"],
     "openfi_6c": ["OpenFi 6C", "OpenFi6C", "CPE 5G OpenFi"],
     "xunlong_orangepi-5": ["OPi5", "OPi 5", "Orange Pi 5"],
     "xunlong_orangepi-5-plus": ["OPi5+", "OPi 5+", "OPi 5 Plus", "Orange Pi 5+"],
@@ -350,6 +352,19 @@ DEVICE_ALIASES: dict[str, list[str]] = {
     "cudy_wr3000h-v1": ["WR3000H", "WR3000", "Cudy WR3000"],
     "cudy_wr3000p-v1": ["WR3000P", "WR3000"],
     "cudy_wr3000s-v1": ["WR3000S", "WR3000"],
+    "cudy_p5": ["Cudy P5", "P5 5G", "CPE 5G Cudy P5"],
+    "cudy_p5-ubootmod": ["Cudy P5 U-BootMod", "Cudy P5", "P5 OpenWrt Layout"],
+    "fzs_5gcpe-p3": ["FZS P3", "5GCPE-P3", "5G CPE P3"],
+    "cmcc_xr30-emmc": ["CMCC XR30", "XR30 eMMC", "RAX3000Z eMMC", "RAX3000Z"],
+    "cmcc_xr30-nand": ["CMCC XR30", "XR30 NAND", "RAX3000Z NAND", "RAX3000Z"],
+    "mofinetwork_mofi5500-5gxelte": ["MOFI5500", "MOFI 5500 5G", "5GXeLTE"],
+    "zbtlink_zbt-wg1602-v04-32m": ["WG1602", "ZBT-WG1602"],
+    "zbtlink_zbt-wg1608-32m": ["WG1608", "ZBT-WG1608"],
+    "asus_4g-ax56": ["4G-AX56", "ASUS 4G-AX56"],
+    "tplink_eap620-hd-v2": ["EAP620 HD", "EAP620 HD v2"],
+    "wallys_dr6018s": ["DR6018S", "Wallys DR6018S"],
+    "totolink_x6000r": ["X6000R", "TOTOLINK X6000R", "AX6000 TOTOLINK"],
+    "mikrotik_chateau-5g-r17-ax": ["Chateau 5G", "Chateau 5G ax", "Chateau 5G R17 ax", "MikroTik 5G"],
     "askey_sbe1v1k": ["SBE1V1K", "Askey WiFi 7", "10G WiFi 7"],
     "linksys_ln6001": ["LN6001", "Velop Micro 7", "Linksys WiFi 7"],
     "linksys_mx4300": ["LN1301", "MX4300", "Linksys LN1301", "Linksys MX4300", "Velop Pro 6E"],
@@ -396,6 +411,7 @@ DEVICE_ALIASES: dict[str, list[str]] = {
     "glinet_gl-mt2500": ["Brume 2", "MT2500"],
     "glinet_gl-x3000": ["Spitz AX", "X3000"],
     "glinet_gl-xe3000": ["Puli AX", "XE3000"],
+    "jdcloud_re-cp-03": ["JDC AX6000", "JDCloud AX6000", "Baili", "百里", "RE-CP-03"],
     "jdcloud_re-cs-02": ["JDCloud AX6600", "Athena", "JDC AX6600", "RE-CS-02"],
     "jdcloud_re-ss-01": ["JDCloud AX1800 Pro", "Arthur", "RE-SS-01"],
     "jdcloud_re-cs-07": ["JDCloud ER1", "RE-CS-07"],
@@ -411,9 +427,17 @@ DEVICE_ALIASES: dict[str, list[str]] = {
     "xiaomi_ax3600": ["Xiaomi AX3600", "Mi AIoT AX3600"],
     "xiaomi_ax6000": ["Xiaomi AX6000", "Mi AX6000", "IPQ5018"],
     "xiaomi_ax9000": ["Xiaomi AX9000", "Mi AX9000"],
+    "xiaomi_cr8806": ["CR8806", "CR8808", "CR8809", "Redmi AX3000", "Xiaomi CR8806", "M79", "M81", "RA80"],
+    "xiaomi_cr880x": ["CR8806", "CR8808", "CR8809", "Redmi AX3000", "CR880x", "M79", "M81"],
+    "xiaomi_ax3000": ["Xiaomi AX3000", "Redmi AX3000", "CR8806", "CR8808", "CR8809", "RA80"],
+    "xiaomi_ax3000e": ["Xiaomi AX3000E", "AX3000E"],
+    "xiaomi_redmi-ax3000": ["Redmi AX3000", "CR8806", "CR8808", "CR8809", "RA80"],
+    "xiaomi_redmi-ax3000-ubootmod": ["Redmi AX3000 U-BootMod", "CR8806", "CR8808", "CR8809", "Redmi AX3000"],
     "xiaomi_redmi-ax5400": ["Redmi AX5400", "Xiaomi Redmi AX5400", "RA74"],
     "xiaomi_redmi-router-ax6s": ["Redmi AX6S", "Xiaomi AX3200", "RB01", "RB03"],
     "redmi_ax6": ["Redmi AX6", "Xiaomi AX6"],
+    "netgear_rbr850": ["RBK850", "RBR850", "Orbi AX6000", "Orbi RBK850 Router"],
+    "netgear_rbs850": ["RBK850", "RBS850", "Orbi AX6000", "Orbi RBK850 Satellite"],
     "netgear_rbr750": ["Orbi RBR750", "Orbi RBK750 Router", "Orbi AX4200"],
     "netgear_rbs750": ["Orbi RBS750", "Orbi RBK750 Satellite", "Orbi AX4200"],
     "netgear_rbr350": ["Orbi RBR350", "Orbi RBK350 Router", "Orbi AX1800"],
@@ -423,11 +447,10 @@ DEVICE_ALIASES: dict[str, list[str]] = {
     "zbtlink_zbt-wg3526-32m": ["WG3526", "ZBT-WG3526", "ZBT WG3526", "WG3526 32M", "ZBT-WG3526 32M", "AC1200Pro", "Router 4G/5G WG3526"],
     "huasifei_wh3000-emmc": ["Huasifei WH3000", "Fudy MT3000", "5G CPE WH3000"],
     "huasifei_wh3000-pro-emmc": ["Huasifei WH3000 Pro", "5G CPE WH3000 Pro"],
-    "xiaomi_mi-router-ax3000t": ["Xiaomi AX3000T", "AX3000", "RD03", "RD23"],
-    "xiaomi_mi-router-ax3000t-ubootmod": ["Xiaomi AX3000T U-BootMod", "AX3000", "RD03", "RD23"],
-    "xiaomi_mi-router-ax3000t-mtkuboot": ["Xiaomi AX3000T MTK U-Boot", "AX3000", "RD03", "RD23"],
-    "xiaomi_mi-router-ax3000t-an8855": ["Xiaomi AX3000T AN8855", "AX3000", "RD03 V2"],
-    "xiaomi_mi-router-ax3000t-an8855-ubootmod": ["Xiaomi AX3000T AN8855 U-BootMod", "AX3000", "RD03 V2"],
+    "xiaomi_mi-router-ax3000t": ["Xiaomi AX3000T", "AX3000", "RD03", "RD03 V2", "RD23", "AN8855", "MT7531", "Xiaomi AX3000T AN8855"],
+    "xiaomi_mi-router-ax3000t-ubootmod": ["Xiaomi AX3000T U-BootMod", "AX3000", "RD03", "RD03 V2", "RD23", "AN8855", "MT7531", "Xiaomi AX3000T AN8855 U-BootMod"],
+    "xiaomi_mi-router-ax3000t-mtkuboot": ["Xiaomi AX3000T MTK U-Boot", "AX3000", "RD03", "RD03 V2", "RD23", "AN8855", "MT7531"],
+    "xiaomi_mi-router-ax3000t-v2": ["AX3000T v2", "AX3000T v2 IPQ5018", "Xiaomi AX3000T v2", "RD03 IPQ5018"],
     "xiaomi_redmi-router-ax6000-stock": ["Redmi AX6000 Stock", "AX6000", "RB06"],
     "xiaomi_redmi-router-ax6000-ubootmod": ["Redmi AX6000 U-BootMod", "AX6000", "RB06"],
     "xiaomi_mi-router-wr30u-stock": ["Xiaomi WR30U Stock", "WR30U"],
@@ -437,7 +460,42 @@ DEVICE_ALIASES: dict[str, list[str]] = {
     "asus_tuf-ax4200": ["ASUS TUF-AX4200", "TUF AX4200"],
     "asus_tuf-ax4200q": ["ASUS TUF-AX4200Q", "TUF AX4200Q"],
     "asus_tuf-ax6000": ["ASUS TUF-AX6000", "TUF AX6000"],
-    "generic": ["x86-64", "x86_64", "PC", "Mini PC", "N100", "Proxmox", "ESXi", "VMware", "Soft-Router", "UEFI", "BIOS"],
+    "asus_rt-ax89x-b1": ["RT-AX89X", "ASUS RT-AX89X", "AX89X", "RT-AX89X B1"],
+    "asus_rt-ax89x-b2": ["RT-AX89X", "ASUS RT-AX89X", "AX89X", "RT-AX89X B2"],
+    "ubnt_unifi-6-lr-v1": ["U6-LR", "UniFi U6-LR", "UniFi 6 LR"],
+    "ubnt_unifi-6-lr-v1-ubootmod": ["U6-LR", "UniFi U6-LR", "U6-LR U-BootMod"],
+    "ubnt_unifi-6-lr-v2": ["U6-LR", "UniFi U6-LR", "UniFi 6 LR"],
+    "ubnt_unifi-6-lr-v2-ubootmod": ["U6-LR", "UniFi U6-LR", "U6-LR U-BootMod"],
+    "ubnt_unifi-6-lr-v3": ["U6-LR", "UniFi U6-LR", "UniFi 6 LR"],
+    "ubnt_unifi-6-lr-v3-ubootmod": ["U6-LR", "UniFi U6-LR", "U6-LR U-BootMod"],
+    "ubnt_unifi-6-pro": ["U6-Pro", "UniFi U6-Pro", "UniFi 6 Pro"],
+    "ubnt_unifi-6-lite": ["U6-Lite", "UniFi U6-Lite", "UniFi 6 Lite"],
+    "ubnt_unifi-6-plus": ["U6+", "U6-Plus", "UniFi U6+", "UniFi 6 Plus"],
+    "ubnt_unifi-6-iw": ["U6-IW", "UniFi U6-IW", "UniFi 6 In-Wall"],
+    "ubnt_unifi-6-extender": ["U6-Extender", "UniFi U6-Extender", "UniFi 6 Extender"],
+    "openwrt_one": ["OpenWrt 1", "Banana Pi OpenWrt One", "MT7981B OpenWrt One"],
+    "generic": [
+        "x86-64",
+        "x86_64",
+        "x86",
+        "PC",
+        "Mini PC",
+        "PVE",
+        "Proxmox",
+        "ESXi",
+        "J4125",
+        "N5105",
+        "N100",
+        "N305",
+        "Hyper-V",
+        "VirtualBox",
+        "VMware",
+        "KVM",
+        "QEMU",
+        "Soft-Router",
+        "UEFI",
+        "BIOS",
+    ],
 }
 
 MAX_RELEASE_BODY_CHARS = 115000
@@ -582,6 +640,7 @@ VENDOR_CANONICAL: dict[str, str] = {
     "link": "LinkNN (领克)",
     "linknn": "LinkNN (领克)",
     "netgear": "Netgear",
+    "netis": "Netis",
     "zyxel": "Zyxel",
     "cudy": "Cudy",
     "mercusys": "Mercusys",
@@ -601,6 +660,9 @@ VENDOR_CANONICAL: dict[str, str] = {
     "zte": "ZTE",
     "zbtlink": "Zbtlink (ZBT)",
     "zbt": "Zbtlink (ZBT)",
+    "zn": "Zhaoneng (ZN)",
+    "zhao": "Zhaoneng (ZN)",
+    "zhaoneng": "Zhaoneng (ZN)",
     "acer": "Acer",
     "asrock": "ASRock",
     "avm": "AVM (FRITZ!Box)",
@@ -625,19 +687,296 @@ VENDOR_CANONICAL: dict[str, str] = {
     "qualcomm": "Qualcomm",
     "qualcomm technologies, inc.": "Qualcomm",
     "openwrt": "OpenWrt",
+    "fzs": "FZS",
+    "mofinetwork": "MoFi Network",
+    "d-team": "PandoraBox (D-Team)",
+    "c-life": "C-Life",
+    "z-router": "Z-Router",
 }
 
 TITLE_BRAND_PREFIX_FIXES: tuple[tuple[re.Pattern, str], ...] = (
     (re.compile(r"^NETGEAR\b"), "Netgear"),
+    (re.compile(r"^netis\b", re.I), "Netis"),
     (re.compile(r"^ZYXEL\b"), "Zyxel"),
     (re.compile(r"^MERCUSYS\b"), "Mercusys"),
     (re.compile(r"^ELECOM\b"), "Elecom"),
     (re.compile(r"^Bananapi\b", re.I), "Banana Pi"),
     (re.compile(r"^Link\s+NN6000\b", re.I), "LinkNN NN6000"),
+    (re.compile(r"^GatoNetworks\s+gdsp\b", re.I), "GatoNetworks GDSP"),
+    (re.compile(r"^Inseego\s+Fg2000\b", re.I), "Inseego FG2000"),
     (re.compile(r"^reyee\b"), "Reyee"),
     (re.compile(r"^tplink\b", re.I), "TP-Link"),
     (re.compile(r"^Gl\.iNet\b"), "GL.iNet"),
+    (re.compile(r"\b256mb\b", re.I), "256MB"),
 )
+
+SOC_CANON: dict[str, str] = {
+    "mt7981": "MT7981B",
+    "mt7981a": "MT7981A",
+    "mt7981b": "MT7981B",
+    "mt7986": "MT7986A",
+    "mt7986a": "MT7986A",
+    "mt7986b": "MT7986B",
+    "mt7987": "MT7987A",
+    "mt7987a": "MT7987A",
+    "mt7988": "MT7988A",
+    "mt7988a": "MT7988A",
+    "mt7988d": "MT7988D",
+    "mt7622": "MT7622BV",
+    "mt7622b": "MT7622BV",
+    "mt7622bv": "MT7622BV",
+    "mt7621": "MT7621AT",
+    "mt7621a": "MT7621AT",
+    "mt7621at": "MT7621AT",
+    "rk3308": "RK3308",
+    "rk3328": "RK3328",
+    "rk3399": "RK3399",
+    "rk3528": "RK3528",
+    "rk3566": "RK3566",
+    "rk3568": "RK3568",
+    "rk3576": "RK3576",
+    "rk3582": "RK3582",
+    "rk3588": "RK3588",
+    "rk3588s": "RK3588S",
+    "ipq9574": "IPQ9574",
+    "ipq9554": "IPQ9554",
+    "ipq5332": "IPQ5332",
+    "ipq5322": "IPQ5322",
+    "ipq8074": "IPQ8074",
+    "ipq8072": "IPQ8072",
+    "ipq8071": "IPQ8071",
+    "ipq8070": "IPQ8070",
+    "ipq8174": "IPQ8174",
+    "ipq6018": "IPQ6018",
+    "ipq6010": "IPQ6010",
+    "ipq6000": "IPQ6000",
+    "ipq5018": "IPQ5018",
+    "ipq5000": "IPQ5000",
+    "ipq4019": "IPQ4019",
+    "ipq4018": "IPQ4018",
+    "ipq4028": "IPQ4028",
+    "ipq4029": "IPQ4029",
+}
+
+SOC_TOKEN_RE = re.compile(
+    r"(?:^|[^a-z0-9])("
+    r"mt7981[ab]?|mt7986[ab]?|mt7987a?|mt7988[ad]?|mt7622(?:bv?)?|mt7621(?:at?)?|"
+    r"rk3308|rk3328|rk3399|rk3528|rk3566|rk3568|rk3576|rk3582|rk3588s?|"
+    r"ipq9574|ipq9554|ipq5332|ipq5322|ipq807[0124]|ipq8174|ipq601[08]|ipq6000|ipq5018|ipq5000|ipq40[12][89]"
+    r")(?:[^a-z0-9]|$)",
+    re.I,
+)
+
+# Pre-harvested non-default SoCs across all 6 branches so sparse-checkout CI runs stay 100% exact
+SOC_NON_DEFAULT_GROUPS: dict[str, tuple[str, ...]] = {
+    "MT7981A": ("comfast_cf-wa933", "comfast_cf-wa933-ubootmod"),
+    "MT7986A": (
+        "acelink_ew-7886cax", "acer_predator-w6", "acer_predator-w6d", "acer_predator-w6x-stock",
+        "acer_predator-w6x-ubootmod", "acer_vero-w6m", "asiarf_ap7986-003", "asus_rt-ax59u",
+        "asus_rt-ax59u-ubi", "asus_tuf-ax4200", "asus_tuf-ax4200q", "asus_tuf-ax6000",
+        "bananapi_bpi-r3", "bananapi_bpi-r3-mini", "clx_s20l", "clx_s20m",
+        "clx_s20p", "dlink_aquila-pro-ai-m60-a1", "elecom_wrc-x6000gsd", "elecom_wrc-x6000qs",
+        "glinet_gl-mt6000", "hf_m7986r1-emmc", "hf_m7986r1-nand", "iptime_ax7800m-6e",
+        "jdcloud_re-cp-03", "jdcloud_re-cs-05", "jiorouter_ax6000-jidu6101", "jiorouter_ax6000-jidu6j01",
+        "mediatek_mt7986a-rfb", "mediatek_mt7986a-rfb-nand", "mercusys_h90x-v1-ubi", "mercusys_mr90x-v1-ubi",
+        "netcore_n60", "netcore_n60-pro", "netcore_n60-pro-mtkuboot",
+        "ruijie_rg-x60", "ruijie_rg-x60-new-mtkuboot", "ruijie_rg-x60-new-ubi", "ruijie_rg-x60-pro",
+        "smartrg_sdg-8612", "smartrg_sdg-8614", "smartrg_sdg-8622", "smartrg_sdg-8632",
+        "totolink_x6000r", "tplink_archer-ax80-v1", "tplink_archer-ax80-v1-eu", "tplink_eap683-lr",
+        "tplink_ex820v", "tplink_re6000xd", "tplink_tl-xdr4288", "tplink_tl-xdr6086",
+        "tplink_tl-xdr6088", "tplink_tl-xtr8488", "wavlink_wl-wn536ax6-a",
+        "xiaomi_redmi-router-ax6000", "xiaomi_redmi-router-ax6000-mtkuboot",
+        "xiaomi_redmi-router-ax6000-stock", "xiaomi_redmi-router-ax6000-ubootmod",
+        "zyxel_ex5601-t0-stock", "zyxel_ex5601-t0-ubootmod", "zyxel_ex5700-telenor", "zyxel_wx5600-t0-ubootmod",
+    ),
+    "MT7986B": ("buffalo_wsr-6000ax8", "mediatek_mt7986b-rfb", "mercusys_h90x-v1", "mercusys_mr90x-v1", "netgear_wax220"),
+    "MT7987A": (
+        "bananapi_bpi-r4-lite", "glinet_gl-be10000", "glinet_gl-be10000-ubootmod",
+        "glinet_gl-mt3600be", "hiveton_h5000m", "mediatek_mt7987a-rfb",
+        "routerich_be7200", "smartrg_sdg-8712", "smartrg_sdg-8732", "tenda_be12-pro",
+    ),
+    "MT7988A": (
+        "arcadyan_mozart", "asus_zenwifi-bt8", "asus_zenwifi-bt8-ubootmod",
+        "bananapi_bpi-r4", "bananapi_bpi-r4-poe", "bananapi_bpi-r4-pro-4e", "bananapi_bpi-r4-pro-8x",
+        "glinet_gl-be14000", "ltc_vl7m19k", "mediatek_mt7988a-rfb",
+        "smartrg_sdg-8733", "smartrg_sdg-8733a", "smartrg_sdg-8734", "smartrg_sdg-9000",
+        "tplink_be450", "tplink_be450-ubi", "tplink_tl-7dr7230-v1", "tplink_tl-7dr7230-v2",
+        "tplink_tl-7dr7250-v1", "tplink_tl-7dr7299-v1", "zbtlink_zbt-z8803be",
+    ),
+    "MT7988D": ("keenetic_kn-1812", "netcraze_nc-1812"),
+    "RK3308": ("radxa_rock-pi-s",),
+    "RK3328": (
+        "firefly_roc-rk3328-cc", "friendlyarm_nanopi-neo3", "friendlyarm_nanopi-r2c",
+        "friendlyarm_nanopi-r2c-plus", "friendlyarm_nanopi-r2s", "friendlyarm_nanopi-r2s-plus",
+        "pine64_rock64", "radxa_rock-pi-e", "radxa_rock-pi-e-v3",
+        "xunlong_orangepi-r1-plus", "xunlong_orangepi-r1-plus-lts",
+    ),
+    "RK3399": (
+        "codinge_xiaobao-nas-v1", "dilusense_dlfr100", "friendlyarm_nanopc-t4",
+        "friendlyarm_nanopi-r4s", "friendlyarm_nanopi-r4s-enterprise", "friendlyarm_nanopi-r4se",
+        "huake_guangmiao-g4c", "pine64_rockpro64", "radxa_rock-4c-plus", "radxa_rock-4se",
+        "radxa_rock-pi-4a", "rocktech_mpc1903", "rongpin_king3399", "rumu3f_fine-3399",
+        "scensmart_sv901-eaio", "sharevdi_guangmiao-g4c", "sharevdi_h3399pc",
+    ),
+    "RK3528": (
+        "armsom_sige1", "friendlyarm_nanopi-r28s", "friendlyarm_nanopi-zero2",
+        "hinlink_h28k", "hinlink_opc-h28k", "hinlink_opc-h29k", "hinlink_opc-ht2",
+        "radxa_e20c", "radxa_e24c", "radxa_rock-2a", "radxa_rock-2f",
+        "widora_mangopi-m28", "widora_mangopi-m28c", "widora_mangopi-m28k", "widora_mangopi-m28k-pro",
+    ),
+    "RK3566": (
+        "friendlyarm_nanopi-r3s", "panther_x2", "radxa_cm3-io",
+        "radxa_rock-3c", "radxa_zero-3e", "radxa_zero-3w", "wxy_oec-turbo-4g",
+    ),
+    "RK3576": ("ariaboard_photonicat2", "armsom_sige5", "friendlyarm_nanopi-m5", "friendlyarm_nanopi-r76s", "radxa_rock-4d"),
+    "RK3588": (
+        "armsom_sige7", "armsom_w3", "bdy_g98", "cyber_cyber3588-aib", "friendlyarm_nanopc-t6",
+        "radxa_e52c", "radxa_e54c", "radxa_rock-5-itx", "radxa_rock-5b", "radxa_rock-5b-plus",
+        "radxa_rock-5t", "seewo_srcm3588-io", "seewo_srcm3588-sw",
+        "xunlong_orangepi-5-max", "xunlong_orangepi-5-plus", "xunlong_orangepi-5-ultra",
+    ),
+    "RK3588S": ("friendlyarm_nanopi-r6c", "friendlyarm_nanopi-r6s", "radxa_rock-5a", "radxa_rock-5c", "xunlong_orangepi-5"),
+    "IPQ9554": ("linksys_ln6001", "xiaomi_be7000"),
+    "IPQ5322": ("jdcloud_re-cs-08",),
+    "IPQ8174": ("linksys_homewrk", "linksys_mx4200v1", "linksys_mx4200v2", "linksys_mx4300"),
+    "IPQ8072": (
+        "arcadyan_aw1000", "compex_wpq873", "dynalink_dl-wrx36", "inseego_fg2000",
+        "linksys_mx5300", "linksys_mx8500", "netgear_wax218", "netgear_wax620",
+        "prpl_haze", "qnap_301w", "spectrum_sax1v1k", "tcl_linkhub-hh500v",
+        "tplink_eap620hd-v1", "tplink_eap660hd-v1", "verizon_cr1000a",
+        "xiaomi_ax9000", "xiaomi_ax9000-stock", "yuncore_ax880", "zbtlink_zbt-z800ax",
+    ),
+    "IPQ8071": (
+        "aliyun_ap8220", "edgecore_eap102", "redmi_ax6", "redmi_ax6-stock",
+        "xiaomi_ax3600", "xiaomi_ax3600-stock", "zte_mf269", "zte_mf269-stock", "zyxel_nwa210ax",
+    ),
+    "IPQ8070": ("cmcc_rm2-6", "edimax_cax1800", "zyxel_nwa110ax"),
+    "IPQ6010": (
+        "8devices_mango-dvk", "anysafe_e1", "cambiumnetworks_xe3-4", "jdcloud_re-cs-02",
+        "mikrotik_chateau-5g-r17-ax", "netgear_wax214", "netgear_wax610", "netgear_wax610y",
+        "philips_ly1800", "sy_y6010", "wallys_dr6018s",
+    ),
+    "IPQ6000": (
+        "alfa-network_ap120c-ax", "cmiot_ax18", "dptech_ap3000-2c", "glinet_gl-ax1800",
+        "glinet_gl-axt1800", "jdcloud_re-ss-01", "kt_ar06-012h", "lg_gapd-7500",
+        "link_nn6000-v1", "link_nn6000-v2", "linksys_mr7350", "qihoo_360v6",
+        "redmi_ax5", "redmi_ax5-jdcloud", "xiaomi_ax1800", "xiaomi_rm1800", "zn_m2",
+    ),
+    "IPQ4018": (
+        "8dev_jalapeno", "alfa-network_ap120c-ac", "asus_map-ac1300", "asus_rt-ac58u",
+        "avm_fritzbox-4040", "cilab_meshpoint-one", "devolo_magic-2-wifi-next", "dlink_dap-2610",
+        "edgecore_ecw5211", "engenius_eap1300", "engenius_emd1", "engenius_emr3500",
+        "engenius_ens620ext", "ezviz_cs-w3-wd1200g-eup", "glinet_gl-a1300", "glinet_gl-ap1300",
+        "huawei_ap4050dn", "linksys_ea6350v3", "linksys_whw01", "luma_wrtq-329acn",
+        "mikrotik_cap-ac", "mikrotik_hap-ac2", "mikrotik_sxtsq-5-ac", "mikrotik_wap-ac",
+        "mikrotik_wap-ac-lte", "mikrotik_wap-r-ac", "netgear_ex6100v2", "netgear_ex6150v2",
+        "netgear_wac510", "openmesh_a42", "pakedge_wr-1", "plasmacloud_pa1200",
+        "teltonika_rutx10", "teltonika_rutx50", "ubnt_utr", "zte_mf287", "zte_mf287plus",
+        "zte_mf287pro", "zyxel_nbg6617", "zyxel_wre6606",
+    ),
+    "IPQ4028": ("compex_wpj428",),
+    "IPQ4029": (
+        "aruba_ap-303", "aruba_ap-303h", "aruba_ap-365", "extreme-networks_ws-ap3915i",
+        "glinet_gl-b1300", "glinet_gl-s1300", "meraki_gx20", "meraki_mr20", "meraki_mr30h",
+        "meraki_mr33", "meraki_mr70", "meraki_mr74", "meraki_z3", "meraki_z3c",
+    ),
+}
+
+SOC_KNOWN_MAP: dict[str, str] = {
+    pid: soc_name
+    for soc_name, pid_list in SOC_NON_DEFAULT_GROUPS.items()
+    for pid in pid_list
+}
+
+
+def scan_local_target_socs(root_dir: str = ".") -> dict[str, str]:
+    target_root = Path(root_dir) / "target" / "linux"
+    if not target_root.is_dir():
+        return {}
+    out: dict[str, str] = {}
+    parent_re = re.compile(r"\$\((?:call\s+)?Device/([^),\s]+)")
+    for board_dir in sorted(target_root.iterdir()):
+        img_dir = board_dir / "image"
+        if not img_dir.is_dir():
+            continue
+        blocks: dict[str, str] = {}
+        for mk_file in sorted(img_dir.iterdir()):
+            if mk_file.is_file() and (mk_file.name == "Makefile" or mk_file.suffix == ".mk"):
+                txt = mk_file.read_text(encoding="utf-8", errors="replace")
+                for m in re.finditer(r"define Device/([^\s\n]+)\n(.*?)\nendef", txt, re.S):
+                    blocks[m.group(1)] = m.group(2)
+
+        def _res(name: str, seen: frozenset[str] = frozenset()) -> str:
+            if name in seen or name not in blocks:
+                return ""
+            blk = blocks[name]
+            parents = (["Default"] if name != "Default" and "Default" in blocks else []) + parent_re.findall(blk)
+            return "\n".join([_res(p, seen | {name}) for p in parents] + [blk])
+
+        for dev in blocks:
+            if dev == "Default":
+                continue
+            matches = SOC_TOKEN_RE.findall(_res(dev))
+            if matches:
+                out[dev] = SOC_CANON[matches[-1].lower()]
+    return out
+
+
+def resolve_device_soc(
+    pid: str,
+    dev_id: str,
+    targets: set[str],
+    group_keys: set[str],
+    supported: list[str],
+    titles: list[str],
+    local_soc_map: dict[str, str],
+) -> str:
+    if dev_id == "x86_64_generic" or "x86/64" in targets:
+        return "x86_64"
+    if pid in SOC_KNOWN_MAP:
+        return SOC_KNOWN_MAP[pid]
+    if pid in local_soc_map:
+        return local_soc_map[pid]
+    probe_text = " ".join([pid, *supported, *titles])
+    matches = SOC_TOKEN_RE.findall(probe_text)
+    if matches:
+        return SOC_CANON[matches[-1].lower()]
+    for gk in group_keys:
+        if "MT7986-HNAT-WED" in gk:
+            return "MT7986A"
+        if "MT7981-HNAT-WED" in gk:
+            return "MT7981B"
+        if "IPQ95xx" in gk:
+            return "IPQ9574"
+        if "IPQ53xx" in gk:
+            return "IPQ5332"
+        if "IPQ807x" in gk:
+            return "IPQ8074"
+        if "IPQ60xx" in gk:
+            return "IPQ6018"
+    for tgt in targets:
+        tl = tgt.lower()
+        if "ramips/mt7621" in tl:
+            return "MT7621AT"
+        if "mediatek/mt7622" in tl:
+            return "MT7622BV"
+        if "qualcommax/ipq50xx" in tl:
+            return "IPQ5018"
+        if "qualcommax/ipq60xx" in tl:
+            return "IPQ6018"
+        if "qualcommax/ipq807x" in tl:
+            return "IPQ8074"
+        if "qualcommbe/ipq95xx" in tl:
+            return "IPQ9574"
+        if "qualcommbe/ipq53xx" in tl:
+            return "IPQ5332"
+        if "ipq40xx" in tl:
+            return "IPQ4019"
+        if "rockchip" in tl:
+            return "RK3568"
+        if "mediatek/filogic" in tl:
+            return "MT7981B"
+    return "ARM64"
 
 
 def normalize_device_title(raw_title: str) -> str:
@@ -858,6 +1197,21 @@ FLASH_PROFILES: dict[str, dict[str, str]] = {
         "stock": "Mainboard đời mới bật UEFI chọn tệp squashfs-combined-efi.img.gz; Legacy BIOS / máy ảo SeaBIOS chọn squashfs-combined.img.gz. Dùng BalenaEtcher / Rufus (DD mode) ghi lên SSD/NVMe/USB, hoặc gunzip + 'qm importdisk' trên Proxmox VE / ESXi.",
         "upgrade": "Trong LuCI → Hệ thống → Sao lưu / Nạp Firmware, tải trực tiếp tệp {upg_file} đúng chuẩn đang khởi động (UEFI hoặc BIOS).",
     },
+    "openwrt_one": {
+        "badge": "Công Tắc NOR / NAND · USB Recovery (.itb)",
+        "stock": "OpenWrt One có công tắc vật lý NOR / NAND ở mặt sau: bình thường luôn gạt sang NAND để chạy hệ điều hành chính. Khi cài mới hoặc cứu hộ (unbrick), chép tệp {stock_file} vào USB định dạng FAT32 cắm cổng USB-A, gạt công tắc sang NOR, giữ nút User phía trước rồi cấp nguồn để máy tự nạp vào NAND, sau đó gạt lại về NAND và nạp {upg_file} trong LuCI nếu cần đồng bộ.",
+        "upgrade": "Khi máy đang chạy ở chế độ NAND trên OpenWrt: vào LuCI → Hệ thống → Sao lưu / Nạp Firmware và chọn tệp {upg_file} (tắt Keep settings khi đổi 25.12 mt_wifi ↔ K6.18 mt76).",
+    },
+    "filogic_emmc_gpt": {
+        "badge": "eMMC GPT + BL2/FIP → Recovery (.itb)",
+        "stock": "Bo mạch Filogic eMMC cần ghi bảng phân vùng GPT (gpt.bin), BL2 Preloader (preloader.bin vào boot0) và U-Boot FIP (bl31-uboot.fip) chuẩn OpenWrt (mục 'Tệp cứu hộ / U-Boot'), sau đó khởi động tệp tạm {stock_file} vào OpenWrt RAM (http://192.168.1.1) rồi BẮT BUỘC vào LuCI nạp tiếp tệp {upg_file} để lưu cố định vào eMMC.",
+        "upgrade": "Khi máy eMMC đã chạy OpenWrt chuẩn GPT: vào LuCI → Hệ thống → Sao lưu / Nạp Firmware và chọn tệp {upg_file} (tắt Keep settings khi đổi 25.12 mt_wifi ↔ K6.18 mt76).",
+    },
+    "nand_ubi_ssh": {
+        "badge": "SSH / UART ubiformat (.ubi) → LuCI",
+        "stock": "Tệp {stock_file} là ảnh UBI thô dành cho chip NAND — TUYỆT ĐỐI KHÔNG tải trực tiếp vào trang Web Update gốc của hãng! Hãy mở khóa SSH/Telnet hoặc kết nối UART U-Boot trên máy gốc để ghi bằng lệnh ubiformat (hoặc khởi động ảnh initramfs qua TFTP lên RAM trước); ngay khi vào được OpenWrt (http://192.168.1.1), vào LuCI nạp tệp {upg_file} để chuẩn hóa.",
+        "upgrade": "Khi máy đã chạy OpenWrt / ImmortalWrt: vào LuCI → Hệ thống → Sao lưu / Nạp Firmware và chọn tệp {upg_file} (tắt Keep settings khi đổi nhánh Kernel hoặc Full-NSS).",
+    },
     "generic_factory_sysupgrade": {
         "badge": "Factory (Lần đầu) → Sysupgrade (LuCI)",
         "stock": "Khi máy đang ở firmware gốc của hãng hoặc chế độ U-Boot/TFTP Recovery: sử dụng tệp Factory ({stock_file}) để cài đặt OpenWrt lần đầu.",
@@ -887,7 +1241,27 @@ _WIRED_ONLY_PREFIXES = (
     "smartrg_sdg-9000",
     "clx_s20m",
     "bananapi_bpi-r64",
+    "teltonika_rutm11",
+    "gnubee_gb-pc",
 )
+
+COUNTERPART_LAYOUT_WARNINGS: dict[str, str] = {
+    "zte_mf269": "Bản phân vùng OpenWrt mở rộng cho ZTE MF269: CHỈ dùng cho máy đã chia lại bảng phân vùng MIBIB/UBI lớn — máy giữ nguyên bảng phân vùng gốc ZTE BẮT BUỘC chọn mã zte_mf269-stock (nạp nhầm sẽ lỗi boot)!",
+    "zte_mf269-stock": "Bản '-stock' dành riêng cho ZTE MF269 giữ nguyên bảng phân vùng gốc nhà sản xuất — nếu máy đã mod mở rộng phân vùng UBI OpenWrt thì chọn mã zte_mf269!",
+    "cudy_p5": "Bản Stock Dual-Slot cho Cudy P5 5G giữ U-Boot & bảng phân vùng gốc — nếu máy đã nạp U-BootMod mở rộng 128MB UBI đơn thì BẮT BUỘC chọn mã cudy_p5-ubootmod!",
+    "xiaomi_cr8806": "Bản Stock Dual-RootFS cho Xiaomi CR8806 / CR8808 / CR8809 / Redmi AX3000 giữ phân vùng gốc — nếu máy đã nạp U-Boot mở gộp single-rootfs 120MB thì chọn mã xiaomi_redmi-ax3000-ubootmod!",
+    "cmcc_xr30-emmc": "Bản dành riêng cho CMCC XR30 / RAX3000Z phiên bản chip nhớ eMMC (yêu cầu GPT + BL2/FIP eMMC) — TUYỆT ĐỐI KHÔNG nạp nhầm cho bản chip SPI-NAND (cmcc_xr30-nand)!",
+    "cmcc_xr30-nand": "Bản dành riêng cho CMCC XR30 / RAX3000Z phiên bản chip nhớ SPI-NAND (U-Boot mod) — TUYỆT ĐỐI KHÔNG nạp nhầm cho bản eMMC (cmcc_xr30-emmc)!",
+    "acer_predator-w6x-stock": "Bản '-stock' dành cho Acer Predator Connect W6x giữ U-Boot & phân vùng gốc — máy đã nạp U-Boot mở OpenWrt phải chọn mã acer_predator-w6x-ubootmod!",
+    "cmcc_a10-stock": "Bản '-stock' dành cho CMCC A10 giữ U-Boot & phân vùng gốc — máy đã chuyển U-BootMod OpenWrt phải chọn mã cmcc_a10-ubootmod!",
+    "zyxel_ex5601-t0-stock": "Bản '-stock' dành cho Zyxel EX5601-T0 giữ U-Boot & phân vùng gốc — máy đã nạp U-BootMod OpenWrt phải chọn mã zyxel_ex5601-t0-ubootmod!",
+    "huasifei_wh3000-emmc": "Bản dành riêng cho Huasifei WH3000 dùng bộ nhớ eMMC (yêu cầu GPT + BL2/FIP chuẩn eMMC) — kiểm tra đúng biến thể WH3000 tiêu chuẩn vs WH3000 Pro trước khi nạp!",
+    "huasifei_wh3000-pro-emmc": "Bản dành riêng cho Huasifei WH3000 Pro phiên bản chip nhớ eMMC — TUYỆT ĐỐI KHÔNG nạp nhầm cho bản chip SPI-NAND (huasifei_wh3000-pro-nand)!",
+    "huasifei_wh3000-pro-nand": "Bản dành riêng cho Huasifei WH3000 Pro phiên bản chip nhớ SPI-NAND — TUYỆT ĐỐI KHÔNG nạp nhầm cho bản eMMC (huasifei_wh3000-pro-emmc)!",
+    "sl_3000-emmc": "Bản dành riêng cho bo mạch SL-3000 dùng bộ nhớ eMMC (yêu cầu GPT + BL2/FIP eMMC) — không nạp nhầm với bản SPI-NAND (sl_3000)!",
+    "unielec_u7981-01-emmc": "Bản dành riêng cho UniElec U7981-01 phiên bản eMMC — TUYỆT ĐỐI KHÔNG nạp nhầm với bản SPI-NAND (unielec_u7981-01-nand)!",
+    "unielec_u7981-01-nand": "Bản Stock SPI-NAND cho UniElec U7981-01 — không nạp nhầm với bản eMMC (-emmc) hoặc bản đã thay U-BootMod (-nand-ubootmod)!",
+}
 
 
 def _short_file_hint(fname: str, pid: str = "") -> str:
@@ -911,15 +1285,24 @@ def build_flash_and_warnings(
     builds: list[dict],
     groups_out: list[dict],
     dev_id: str = "",
+    official_itb: bool = False,
+    all_known_pids: set[str] | None = None,
 ) -> tuple[dict, list[str]]:
     by_type_all: dict[str, list[str]] = {}
     has_pw_build = False
+    modem_rev_tag = ""
     for b in builds:
         g = groups_out[b["g"]] if 0 <= b["g"] < len(groups_out) else {}
         if bool(g.get("passwall")):
             has_pw_build = True
+        mv = str(g.get("modem_version") or "").strip()
+        if mv and not modem_rev_tag:
+            m_rev = re.search(r"(r\d+)", mv)
+            modem_rev_tag = m_rev.group(1) if m_rev else f"v{mv}"
         for fname, ftype, _fsize, _fsha in b.get("f") or []:
             by_type_all.setdefault(ftype, []).append(fname)
+    if not modem_rev_tag:
+        modem_rev_tag = "r216"
 
     def pick_hint(
         *ftypes: str,
@@ -945,9 +1328,10 @@ def build_flash_and_warnings(
 
     low_pid = pid.lower()
     wants_itb = (
-        ("ubootmod" in low_pid)
+        official_itb
+        or ("ubootmod" in low_pid)
         or low_pid.endswith("-ubi")
-        or pid in ("viettel_nr3053", "viettel_32x6", "jdcloud_re-cp-03")
+        or pid in ("viettel_nr3053", "viettel_32x6", "jdcloud_re-cp-03", "openwrt_one")
         or low_pid.startswith("bananapi_")
     )
     upg_hint = pick_hint("sysupgrade", "combined-efi", "combined", "factory", prefer_itb=wants_itb, fallback="squashfs-sysupgrade.bin")
@@ -974,7 +1358,7 @@ def build_flash_and_warnings(
 
     if dev_id == "x86_64_generic" or any(low_pid.startswith(px) for px in _WIRED_ONLY_PREFIXES):
         is_wifi = 0
-    elif "rockchip" in families or low_pid.startswith("bananapi_bpi-r4"):
+    elif "rockchip" in families or low_pid.startswith(("bananapi_bpi-r3", "bananapi_bpi-r4")):
         is_wifi = 2
     else:
         is_wifi = 1
@@ -1000,13 +1384,20 @@ def build_flash_and_warnings(
     elif pid == "viettel_vap-120wd":
         profile = "generic_factory_sysupgrade" if has_real_factory else "generic_initramfs_sysupgrade"
         critical = "Viettel vAP-120WD (NAND 128MB, RAM 128MB, MT7621) chỉ phát hành bản Thuần (No-PassWall) để bảo toàn RAM tránh OOM; cài lần đầu bằng tệp Factory, không nạp thẳng tệp sysupgrade-tar vào NAND thô."
+    elif pid == "openwrt_one":
+        profile = "openwrt_one"
+        critical = "OpenWrt One có công tắc gạt vật lý NOR / NAND phía sau máy: sử dụng hằng ngày luôn để ở NAND; chỉ gạt sang NOR khi cứu hộ qua USB FAT32 + giữ nút User!"
+    elif pid in ("cmcc_xr30-emmc", "huasifei_wh3000-emmc", "huasifei_wh3000-pro-emmc", "sl_3000-emmc", "unielec_u7981-01-emmc"):
+        profile = "filogic_emmc_gpt"
+        stock_hint = pick_hint("recovery", "initramfs", "factory", prefer_itb=True, fallback=upg_hint)
+        critical = COUNTERPART_LAYOUT_WARNINGS.get(pid, "")
     elif "-mtkuboot" in low_pid or pid == "wirelesstag_zx7981pd":
         profile = "mtk_custom_uboot" if has_real_factory else "mtk_custom_uboot_initramfs"
-        sw_extra = " (lô Switch AN8855 RD03 V2)" if "an8855" in low_pid else ""
+        sw_extra = " (hợp nhất hỗ trợ cả 2 lô Switch MT7531 & AN8855 RD03 V2)" if low_pid.startswith("xiaomi_mi-router-ax3000t") else ""
         critical = f"Biến thể Custom MTK U-Boot{sw_extra} (~112MB UBI đơn): BẮT BUỘC máy đã nạp trước Hanwckf Custom MTK U-Boot! Trong U-Boot Web chỉ nạp tệp Factory UBI, TUYỆT ĐỐI KHÔNG nạp tệp sysupgrade.bin (dạng tar)!"
     elif "ubootmod" in low_pid or (low_pid.endswith("-ubi") and pid != "linksys_e8450-ubi"):
         profile = "xiaomi_filogic_ubootmod" if low_pid.startswith(("xiaomi_", "redmi_")) else "cpe_ubootmod"
-        sw_extra = " (chip Switch AN8855 lô RD03 V2)" if "an8855" in low_pid else (" (chip Switch MT7531)" if low_pid.startswith("xiaomi_mi-router-ax3000t") else "")
+        sw_extra = " (bản hợp nhất hỗ trợ cả 2 lô chip Switch MT7531 & AN8855 RD03 V2)" if low_pid.startswith("xiaomi_mi-router-ax3000t") else ""
         critical = f"Biến thể U-BootMod / UBI{sw_extra} (.itb): BẮT BUỘC máy đã nạp Preloader + U-Boot mở (bl31-uboot.fip) của OpenWrt — TUYỆT ĐỐI KHÔNG nạp trực tiếp trên U-Boot gốc của hãng!"
     elif pid in ("zbtlink_zbt-wg3526-16m", "zbtlink_zbt-wg3526-32m"):
         variant_mb = "16MB (chip W25Q128)" if pid.endswith("-16m") else "32MB (chip W25Q256)"
@@ -1077,11 +1468,12 @@ def build_flash_and_warnings(
             critical = "Bản UBI mở rộng: kiểm tra máy đã dùng bảng phân vùng UBI lớn hay phân vùng gốc chia đôi (-stock), và kiểm tra 'flag_boot_rootfs' trước khi ubiformat!"
         else:
             critical = "Máy dùng Dual-UBI (rootfs / rootfs_1): kiểm tra 'nvram get flag_boot_rootfs' để ubiformat đúng phân vùng phụ, tuyệt đối không ghi đè phân vùng đang chạy."
+    elif pid == "xiaomi_mi-router-ax3000t-v2":
+        profile = "xiaomi_ipq_dual_mtd"
+        critical = "Dành riêng cho Xiaomi AX3000T v2 chạy chip Qualcomm IPQ5018 (Dual-UBI) — KHÁC hoàn toàn AX3000T v1 MediaTek Filogic MT7981B (xiaomi_mi-router-ax3000t), tuyệt đối không flash chéo!"
     elif low_pid.startswith("xiaomi_mi-router-ax3000t"):
-        is_an = "an8855" in low_pid
         profile = "xiaomi_filogic_stock"
-        sw_note = "chip Switch AN8855 (lô phần cứng RD03 V2 mới)" if is_an else "chip Switch MT7531 chuẩn"
-        critical = f"Xiaomi AX3000T có nhiều biến thể: mã này dành cho máy dùng {sw_note} và giữ U-Boot gốc Xiaomi (Stock) — kiểm tra đúng Switch & U-Boot trước khi flash!"
+        critical = "Bản Stock U-Boot gốc Xiaomi AX3000T hợp nhất (MediaTek MT7981B): tự động nhận diện và hỗ trợ CẢ 2 lô phần cứng chip Switch MT7531 lẫn AN8855 (RD03 V2)! Máy đã thay U-Boot mở phải chọn đúng mã -ubootmod hoặc -mtkuboot (lưu ý: bản AX3000T v2 chạy chip Qualcomm IPQ5018 là phần cứng khác)."
     elif low_pid.startswith(("xiaomi_", "redmi_")) and ("filogic-wed" in families or "filogic-k618" in families):
         profile = "xiaomi_filogic_stock"
         if "-stock" in low_pid:
@@ -1133,6 +1525,29 @@ def build_flash_and_warnings(
     else:
         profile = "generic_sysupgrade_only"
 
+    # Upgrade raw .ubi NAND stock boards (e.g. DL-WRX36, AW1000, MF269*, WAX214/218/620/630, RUTX50...) to dedicated SSH/UART ubiformat guide
+    if profile in ("generic_factory_sysupgrade", "generic_initramfs_sysupgrade") and stock_hint.lower().endswith(".ubi"):
+        profile = "nand_ubi_ssh"
+
+    # Apply explicit & counterpart anti-brick layout warnings for Stock / NAND / eMMC pairs standing next to -ubootmod / -ubi / -mtkuboot variants
+    if not critical and pid in COUNTERPART_LAYOUT_WARNINGS:
+        critical = COUNTERPART_LAYOUT_WARNINGS[pid]
+    if not critical and all_known_pids:
+        alt_variants = [
+            cand
+            for suf in ("-ubootmod", "-ubi", "-mtkuboot", "-112m")
+            for cand in (f"{pid}{suf}",)
+            if cand in all_known_pids
+        ]
+        if not alt_variants and pid.endswith("-nand") and f"{pid[:-5]}-emmc" in all_known_pids:
+            alt_variants.append(f"{pid[:-5]}-emmc")
+        if alt_variants:
+            alts_str = " / ".join(alt_variants)
+            critical = (
+                f"Bản Stock U-Boot / bảng phân vùng gốc nhà sản xuất cho {pid}: "
+                f"CHỈ nạp trên máy giữ U-Boot gốc — nếu máy đã nạp U-Boot mở / chuyển layout UBI OpenWrt thì BẮT BUỘC chọn mã {alts_str}!"
+            )
+
     # Universal alignment guard:
     # 1) Never leave a volatile initramfs/recovery {stock_file} on a profile that omits the mandatory {upg_file} follow-up!
     tpl_stock = FLASH_PROFILES[profile]["stock"]
@@ -1174,11 +1589,11 @@ def build_flash_and_warnings(
     pcie_families = {"wifi7", "filogic-wed", "qualcomm-nss", "qualcomm-k618", "filogic-k618", "rockchip"}
     if (families & pcie_families) or dev_id == "x86_64_generic":
         w.append(
-            "Trình quay số DoanDuy r216 (tự nhận diện lsusb): Hỗ trợ USB 4G/5G (MBIM/XMM/DHCP/ModemManager/QMI) + M.2 PCIe (Qualcomm MHI, MediaTek T7xx FM350 & Intel IOSM L860-GL)."
+            f"Trình quay số DoanDuy {modem_rev_tag} (tự nhận diện lsusb): Hỗ trợ USB 4G/5G (MBIM/XMM/DHCP/ModemManager/QMI) + M.2 PCIe (Qualcomm MHI, MediaTek T7xx FM350 & Intel IOSM L860-GL)."
         )
     elif "legacy-x86" in families:
         w.append(
-            "Trình quay số DoanDuy r216 (tự nhận diện lsusb): Hỗ trợ USB 4G/5G (MBIM/XMM/DHCP/ModemManager/QMI; lược bỏ kmod M.2 PCIe để bảo toàn Flash/RAM)."
+            f"Trình quay số DoanDuy {modem_rev_tag} (tự nhận diện lsusb): Hỗ trợ USB 4G/5G (MBIM/XMM/DHCP/ModemManager/QMI; lược bỏ kmod M.2 PCIe để bảo toàn Flash/RAM)."
         )
 
     note = ""
@@ -1290,6 +1705,7 @@ def build_portal_dataset(repo: str, grouped: dict[str, list[dict]]) -> tuple[dic
     groups_out: list[dict] = []
     devices_map: dict[str, dict] = {}
     total_files = 0
+    local_soc_map = scan_local_target_socs(".")
 
     for g_idx, gkey in enumerate(ordered_keys):
         info = fetched[gkey]
@@ -1299,10 +1715,13 @@ def build_portal_dataset(repo: str, grouped: dict[str, list[dict]]) -> tuple[dic
         tag = str(rel.get("tag_name") or "")
         tm = TAG_RE.fullmatch(tag)
         build_date = tm.group(2) if tm else ""
-        assets_by_name = info["assets_by_name"]
+        assets_by_name = {
+            k: v for k, v in info["assets_by_name"].items() if not ORPHAN_RAM_BL2_RE.search(k)
+        }
         sha_map = info["sha_map"]
         pdata = info["profiles_data"]
         profiles = pdata.get("profiles") or {}
+        pdata_target = str(pdata.get("target") or "").strip()
 
         group_fw_files: set[str] = set()
         groups_out.append({
@@ -1354,15 +1773,25 @@ def build_portal_dataset(repo: str, grouped: dict[str, list[dict]]) -> tuple[dic
             supported = [str(s) for s in (pinfo.get("supported_devices") or [pid.replace("_", ",")]) if s]
 
             # Gather all files listed in profiles.json + any extra matching assets (preloader/fip)
+            raw_images = [im for im in (pinfo.get("images") or []) if isinstance(im, dict)]
+            official_sysupgrade_itb = any(
+                classify_file(str(im.get("name") or ""), str(im.get("type") or "")) == "sysupgrade"
+                and str(im.get("name") or "").lower().endswith(".itb")
+                for im in raw_images
+            )
+            official_sysupgrade_bin = any(
+                classify_file(str(im.get("name") or ""), str(im.get("type") or "")) == "sysupgrade"
+                and str(im.get("name") or "").lower().endswith(".bin")
+                for im in raw_images
+            )
             files_list: list[list] = []
             seen_names: set[str] = set()
-            for im in (pinfo.get("images") or []):
-                if not isinstance(im, dict):
-                    continue
+            for im in raw_images:
                 fname = str(im.get("name") or "").strip()
                 if (
                     not fname
                     or fname.lower().endswith((".manifest", ".buildinfo", ".json"))
+                    or ORPHAN_RAM_BL2_RE.search(fname)
                     or fname not in assets_by_name
                     or fname in seen_names
                 ):
@@ -1380,7 +1809,13 @@ def build_portal_dataset(repo: str, grouped: dict[str, list[dict]]) -> tuple[dic
                     if (
                         aname in seen_names
                         or aname.lower().endswith((".manifest", ".buildinfo", ".json"))
+                        or ORPHAN_RAM_BL2_RE.search(aname)
                         or not aname.startswith(match_prefix)
+                        or (
+                            official_sysupgrade_itb
+                            and not official_sysupgrade_bin
+                            and aname.lower().endswith("-sysupgrade.bin")
+                        )
                         or any(
                             len(op) > len(img_prefix) and (aname.startswith(op + "-") or aname.startswith(op + "."))
                             for op in all_prefixes
@@ -1417,6 +1852,9 @@ def build_portal_dataset(repo: str, grouped: dict[str, list[dict]]) -> tuple[dic
                     "supported": list(dict.fromkeys(supported)),
                     "aliases": _extra_aliases_for_pid(pid, " / ".join(title_strs)),
                     "families": set(),
+                    "targets": set(),
+                    "group_keys": set(),
+                    "prefer_itb": False,
                     "builds": [],
                 }
             else:
@@ -1428,6 +1866,11 @@ def build_portal_dataset(repo: str, grouped: dict[str, list[dict]]) -> tuple[dic
                     if sp not in d_entry["supported"]:
                         d_entry["supported"].append(sp)
 
+            if pdata_target:
+                devices_map[dev_key]["targets"].add(pdata_target)
+            devices_map[dev_key]["group_keys"].add(gkey)
+            if official_sysupgrade_itb and not official_sysupgrade_bin:
+                devices_map[dev_key]["prefer_itb"] = True
             devices_map[dev_key]["families"].add(spec["family"])
             devices_map[dev_key]["builds"].append({
                 "g": g_idx,
@@ -1453,6 +1896,7 @@ def build_portal_dataset(repo: str, grouped: dict[str, list[dict]]) -> tuple[dic
         if kl in vendor_canonical_seen:
             d["vendor"] = vendor_canonical_seen[kl]
 
+    all_known_pids = {d["pid"] for d in devices_map.values()}
     devices_out: list[dict] = []
     for dev_key in sorted(
         devices_map.keys(),
@@ -1461,8 +1905,24 @@ def build_portal_dataset(repo: str, grouped: dict[str, list[dict]]) -> tuple[dic
         d = devices_map[dev_key]
         fams = sorted(d["families"])
         d["builds"].sort(key=lambda b: b["g"])
+        soc_str = resolve_device_soc(
+            d["pid"],
+            d["id"],
+            d["targets"],
+            d["group_keys"],
+            d["supported"],
+            d["titles"],
+            local_soc_map,
+        )
         flash_obj, warn_list = build_flash_and_warnings(
-            d["pid"], d["vendor"], d["families"], d["builds"], groups_out, d["id"]
+            d["pid"],
+            d["vendor"],
+            d["families"],
+            d["builds"],
+            groups_out,
+            d["id"],
+            official_itb=bool(d.get("prefer_itb")),
+            all_known_pids=all_known_pids,
         )
         devices_out.append({
             "id": d["id"],
@@ -1470,6 +1930,7 @@ def build_portal_dataset(repo: str, grouped: dict[str, list[dict]]) -> tuple[dic
             "name": d["name"],
             "titles": d["titles"],
             "vendor": d["vendor"],
+            "soc": soc_str,
             "supported": d["supported"],
             "aliases": d["aliases"],
             "families": fams,
@@ -1479,7 +1940,7 @@ def build_portal_dataset(repo: str, grouped: dict[str, list[dict]]) -> tuple[dic
         })
 
     return {
-        "v": 3,
+        "v": 4,
         "repo": repo,
         "portal_url": PORTAL_URL,
         "generated_at": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
@@ -1625,15 +2086,25 @@ def render_release_body_for_search(
         if aliases:
             display_col += f" ({_md_escape_cell(', '.join(aliases))})"
 
+        raw_imgs = [im for im in (pinfo.get("images") or []) if isinstance(im, dict)]
+        off_itb = any(
+            classify_file(str(im.get("name") or ""), str(im.get("type") or "")) == "sysupgrade"
+            and str(im.get("name") or "").lower().endswith(".itb")
+            for im in raw_imgs
+        )
+        off_bin = any(
+            classify_file(str(im.get("name") or ""), str(im.get("type") or "")) == "sysupgrade"
+            and str(im.get("name") or "").lower().endswith(".bin")
+            for im in raw_imgs
+        )
         seen_f: set[str] = set()
         dl_items: list[tuple[str, str, str]] = []
-        for im in (pinfo.get("images") or []):
-            if not isinstance(im, dict):
-                continue
+        for im in raw_imgs:
             fname = str(im.get("name") or "").strip()
             if (
                 not fname
                 or fname.lower().endswith((".manifest", ".buildinfo", ".json"))
+                or ORPHAN_RAM_BL2_RE.search(fname)
                 or fname not in assets_by_name
                 or fname in seen_f
             ):
@@ -1651,7 +2122,9 @@ def render_release_body_for_search(
                 if (
                     aname in seen_f
                     or aname.lower().endswith((".manifest", ".buildinfo", ".json"))
+                    or ORPHAN_RAM_BL2_RE.search(aname)
                     or not aname.startswith(mp)
+                    or (off_itb and not off_bin and aname.lower().endswith("-sysupgrade.bin"))
                     or any(
                         len(op) > len(img_prefix) and (aname.startswith(op + "-") or aname.startswith(op + "."))
                         for op in all_prefixes
