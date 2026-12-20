@@ -42,20 +42,13 @@ ACTIVE_CACHE_PREFIXES = sorted(
         "ccache-v2-master-passwall-ramips-mt7621-",
         "ccache-v2-master-passwall-ipq40xx-generic-",
         "ccache-v2-master-passwall-x86-64-",
-        "ccache-v2-filogic-wed-25.12-mediatek-filogic-mt7981-pw0-",
-        "ccache-v2-filogic-wed-25.12-mediatek-filogic-mt7981-pw1-",
-        "ccache-v2-filogic-wed-25.12-mediatek-filogic-mt7986-pw0-",
-        "ccache-v2-filogic-wed-25.12-mediatek-filogic-mt7986-pw1-",
-        "ccache-v2-qualcomm-nss-25.12-qualcomm-ipq60xx-pw0-",
-        "ccache-v2-qualcomm-nss-25.12-qualcomm-ipq60xx-pw1-",
-        "ccache-v2-qualcomm-nss-25.12-qualcomm-ipq807x-pw0-",
-        "ccache-v2-qualcomm-nss-25.12-qualcomm-ipq807x-pw1-",
-        "ccache-v2-qualcommbe-wifi7-qualcommbe-ipq95xx-pw0-",
-        "ccache-v2-qualcommbe-wifi7-qualcommbe-ipq95xx-pw1-",
-        "ccache-v2-qualcommbe-wifi7-qualcommbe-ipq53xx-pw0-",
-        "ccache-v2-qualcommbe-wifi7-qualcommbe-ipq53xx-pw1-",
-        "ccache-v2-rockchip-rockchip-armv8-pw0-",
-        "ccache-v2-rockchip-rockchip-armv8-pw1-",
+        "ccache-v2-filogic-wed-25.12-mediatek-filogic-mt7981-",
+        "ccache-v2-filogic-wed-25.12-mediatek-filogic-mt7986-",
+        "ccache-v2-qualcomm-nss-25.12-qualcomm-ipq60xx-",
+        "ccache-v2-qualcomm-nss-25.12-qualcomm-ipq807x-",
+        "ccache-v2-qualcommbe-wifi7-qualcommbe-ipq95xx-",
+        "ccache-v2-qualcommbe-wifi7-qualcommbe-ipq53xx-",
+        "ccache-v2-rockchip-rockchip-armv8-",
         "dl-v2-shared-",
     ],
     key=len,
@@ -75,34 +68,13 @@ LEGACY_TO_V2_MAP = {
     "wrt-master-passwall-ramips-mt7621-": ("ccache-v2-master-passwall-ramips-mt7621-",),
     "wrt-master-passwall-ipq40xx-generic-": ("ccache-v2-master-passwall-ipq40xx-generic-",),
     "wrt-master-passwall-x86-64-": ("ccache-v2-master-passwall-x86-64-",),
-    "wrt612-filogic-wed-25.12-mediatek-filogic-mt7981-": (
-        "ccache-v2-filogic-wed-25.12-mediatek-filogic-mt7981-pw0-",
-        "ccache-v2-filogic-wed-25.12-mediatek-filogic-mt7981-pw1-",
-    ),
-    "wrt612-filogic-wed-25.12-mediatek-filogic-mt7986-": (
-        "ccache-v2-filogic-wed-25.12-mediatek-filogic-mt7986-pw0-",
-        "ccache-v2-filogic-wed-25.12-mediatek-filogic-mt7986-pw1-",
-    ),
-    "wrt612-qualcomm-nss-25.12-qualcomm-ipq60xx-": (
-        "ccache-v2-qualcomm-nss-25.12-qualcomm-ipq60xx-pw0-",
-        "ccache-v2-qualcomm-nss-25.12-qualcomm-ipq60xx-pw1-",
-    ),
-    "wrt612-qualcomm-nss-25.12-qualcomm-ipq807x-": (
-        "ccache-v2-qualcomm-nss-25.12-qualcomm-ipq807x-pw0-",
-        "ccache-v2-qualcomm-nss-25.12-qualcomm-ipq807x-pw1-",
-    ),
-    "wrt618-qualcommbe-wifi7-qualcommbe-ipq95xx-": (
-        "ccache-v2-qualcommbe-wifi7-qualcommbe-ipq95xx-pw0-",
-        "ccache-v2-qualcommbe-wifi7-qualcommbe-ipq95xx-pw1-",
-    ),
-    "wrt618-qualcommbe-wifi7-qualcommbe-ipq53xx-": (
-        "ccache-v2-qualcommbe-wifi7-qualcommbe-ipq53xx-pw0-",
-        "ccache-v2-qualcommbe-wifi7-qualcommbe-ipq53xx-pw1-",
-    ),
-    "wrt-rockchip-rockchip-armv8-": (
-        "ccache-v2-rockchip-rockchip-armv8-pw0-",
-        "ccache-v2-rockchip-rockchip-armv8-pw1-",
-    ),
+    "wrt612-filogic-wed-25.12-mediatek-filogic-mt7981-": ("ccache-v2-filogic-wed-25.12-mediatek-filogic-mt7981-",),
+    "wrt612-filogic-wed-25.12-mediatek-filogic-mt7986-": ("ccache-v2-filogic-wed-25.12-mediatek-filogic-mt7986-",),
+    "wrt612-qualcomm-nss-25.12-qualcomm-ipq60xx-": ("ccache-v2-qualcomm-nss-25.12-qualcomm-ipq60xx-",),
+    "wrt612-qualcomm-nss-25.12-qualcomm-ipq807x-": ("ccache-v2-qualcomm-nss-25.12-qualcomm-ipq807x-",),
+    "wrt618-qualcommbe-wifi7-qualcommbe-ipq95xx-": ("ccache-v2-qualcommbe-wifi7-qualcommbe-ipq95xx-",),
+    "wrt618-qualcommbe-wifi7-qualcommbe-ipq53xx-": ("ccache-v2-qualcommbe-wifi7-qualcommbe-ipq53xx-",),
+    "wrt-rockchip-rockchip-armv8-": ("ccache-v2-rockchip-rockchip-armv8-",),
 }
 
 
@@ -427,23 +399,35 @@ def purge_superseded_caches(repo: str, sibling_builds_active: bool = False) -> N
 
     default_ref = f"refs/heads/{os.environ.get('DEFAULT_BRANCH', 'master').strip() or 'master'}"
     caches.sort(key=lambda c: str(c.get("created_at") or ""), reverse=True)
+
+    def _is_pw_split_key(prefix: str, key: str) -> bool:
+        return prefix != "dl-v2-shared-" and bool(re.match(rf"^{re.escape(prefix)}pw[01]-", key))
+
+    has_unified_by_scope: set[tuple[str, str]] = set()
     newest_default_v2_ts: dict[str, str] = {}
-    has_default_dl = False
     for c in caches:
         ckey = str(c.get("key") or "")
         cref = str(c.get("ref") or "")
         cts = str(c.get("created_at") or "")
-        if cref != default_ref:
-            continue
         matched = next((p for p in ACTIVE_CACHE_PREFIXES if ckey.startswith(p)), None)
-        if matched == "dl-v2-shared-":
-            has_default_dl = True
-        elif matched and matched.startswith("ccache-v2-") and matched not in newest_default_v2_ts:
-            newest_default_v2_ts[matched] = cts
+        if matched:
+            if not _is_pw_split_key(matched, ckey):
+                has_unified_by_scope.add((cref, matched))
+            if cref == default_ref and matched.startswith("ccache-v2-") and matched not in newest_default_v2_ts:
+                newest_default_v2_ts[matched] = cts
 
+    def _rollover_rank(c: dict) -> tuple[int, str]:
+        ckey = str(c.get("key") or "")
+        cts = str(c.get("created_at") or "")
+        matched = next((p for p in ACTIVE_CACHE_PREFIXES if ckey.startswith(p)), None)
+        if matched and _is_pw_split_key(matched, ckey):
+            tier = 1 if ckey.startswith(f"{matched}pw1-") else 0
+        else:
+            tier = 2
+        return (tier, cts)
+
+    caches.sort(key=_rollover_rank, reverse=True)
     kept = set()
-    dl_default_kept = 0
-    dl_other_kept = 0
     deleted = 0
     for c in caches:
         cid = str(c.get("id", ""))
@@ -462,21 +446,20 @@ def purge_superseded_caches(repo: str, sibling_builds_active: bool = False) -> N
             continue
         matched = next((p for p in ACTIVE_CACHE_PREFIXES if ckey.startswith(p)), None)
         if matched:
+            scope_key = (cref, matched)
             if matched == "dl-v2-shared-":
-                if cref == default_ref and dl_default_kept < (1 if dl_other_kept > 0 else 2):
-                    dl_default_kept += 1
-                    kept.add((f"dl-def-{dl_default_kept}", matched))
-                    continue
-                if cref != default_ref and dl_other_kept < (1 if has_default_dl else 2) and (dl_default_kept + dl_other_kept) < 2:
-                    dl_other_kept += 1
-                    kept.add((f"dl-oth-{dl_other_kept}", matched))
-                    continue
-                if _gh_cache_delete_safe(repo, cid):
+                if scope_key not in kept:
+                    kept.add(scope_key)
+                elif _gh_cache_delete_safe(repo, cid):
                     deleted += 1
                 continue
-            scope_key = (cref, matched)
+            is_split = _is_pw_split_key(matched, ckey)
             def_ts = newest_default_v2_ts.get(matched, "")
-            if scope_key not in kept and (cref == default_ref or not def_ts):
+            if (
+                scope_key not in kept
+                and (not is_split or scope_key not in has_unified_by_scope)
+                and (cref == default_ref or not def_ts or cts > def_ts)
+            ):
                 kept.add(scope_key)
             elif _gh_cache_delete_safe(repo, cid):
                 deleted += 1
