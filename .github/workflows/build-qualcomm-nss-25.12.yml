@@ -302,33 +302,38 @@ jobs:
           PYEOF
           df -h
 
-      - name: Restore Kernel 6.12 Build Cache (qualcomm-nss-25.12 / ${{ matrix.id }})
+      - name: Compute 3-Tier CI Cache Keys (qualcomm-nss-25.12 / ${{ matrix.id }})
+        id: cache-keys
+        run: |
+          python3 .github/scripts/ci-cache-helper.py compute-keys \
+            --branch qualcomm-nss-25.12 --matrix-id "${{ matrix.id }}" --passwall "${{ matrix.passwall }}"
+
+      - name: Restore Pure ccache (qualcomm-nss-25.12 / ${{ matrix.id }})
         id: cache-restore
         uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5
         with:
-          path: |
-            /mnt/build_wrt/.ccache
-            /mnt/build_wrt/staging_dir/host*
-            /mnt/build_wrt/staging_dir/tool*
-          key: wrt612-qualcomm-nss-25.12-${{ matrix.id }}-${{ hashFiles('tools/**', 'toolchain/**', 'feeds.conf.default', 'feeds.lock', matrix.config) }}
+          path: /mnt/build_wrt/.ccache
+          key: ${{ steps.cache-keys.outputs.ccache_key }}
           restore-keys: |
-            wrt612-qualcomm-nss-25.12-${{ matrix.id }}-
+            ${{ steps.cache-keys.outputs.ccache_abi_prefix }}
+            ${{ steps.cache-keys.outputs.ccache_sibling_prefix }}
+            ${{ steps.cache-keys.outputs.ccache_family_prefix }}
 
-      - name: Prepare Restored Build Cache
-        if: steps.cache-restore.outputs.cache-matched-key != ''
+      - name: Restore Shared Source Tarball Cache (dl)
+        id: dl-cache-restore
+        uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5
+        with:
+          path: /mnt/build_wrt/dl_cache_stage
+          key: ${{ steps.cache-keys.outputs.dl_key }}
+          restore-keys: |
+            ${{ steps.cache-keys.outputs.dl_prefix }}
+
+      - name: Hydrate Cached Source Tarballs into dl/
+        if: steps.dl-cache-restore.outputs.cache-matched-key != ''
         run: |
-          if [ "${{ steps.cache-restore.outputs.cache-hit }}" = "true" ]; then
-            echo ">> [CACHE EXACT HIT] Restoring host/toolchain timestamps cleanly."
-            find /mnt/build_wrt/staging_dir -type d -name "stamp" -not -path "*target*" | while read -r DIR; do
-              find "$DIR" -type f -exec touch {} +
-            done
-            mkdir -p tmp
-            echo "1" > tmp/.build
-          else
-            echo ">> [CACHE FALLBACK] Pruning stale host*/tool* (keeping .ccache only) to avoid toolchain drift."
-            rm -rf /mnt/build_wrt/staging_dir/host* /mnt/build_wrt/staging_dir/tool* \
-                   /mnt/build_wrt/build_dir/host* /mnt/build_wrt/build_dir/toolchain-*
-          fi
+          python3 .github/scripts/ci-cache-helper.py restore-dl-stage \
+            --stage-dir /mnt/build_wrt/dl_cache_stage --dl-dir /mnt/build_wrt/dl
+          rm -rf /mnt/build_wrt/dl_cache_stage
 
       - name: Prepare Feeds, Kernel 6.12 Patches & Decrypt Assets
         env:
@@ -511,21 +516,69 @@ jobs:
           bash .github/scripts/prepare-rust.sh
           echo ">> [qualcomm-nss-25.12] Active target devices count: $(grep -c '^CONFIG_TARGET_DEVICE_.*=y$' .config || echo 0)"
 
+      - name: Restore Precompiled Toolchain from Release Cache
+        id: tc-cache
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: python3 .github/scripts/ci-cache-helper.py restore-toolchain
+
       - name: Download Package Sources
+        id: dl-download
         run: |
           find dl/ -size -1024c -delete 2>/dev/null || true
-          make download -j$(nproc)
+          before_dl=$(python3 .github/scripts/ci-cache-helper.py count-eligible-dl --dl-dir dl)
+          if [ "${{ steps.tc-cache.outputs.toolchain_hit }}" = "true" ]; then
+            goals=(package/download target/download)
+          else
+            goals=(tools/flock/compile tools/zstd/compile tools/download toolchain/download package/download target/download)
+          fi
+          for goal in "${goals[@]}"; do
+            dl_ok=0
+            for attempt in 1 2 3; do
+              if make -j"$(nproc)" "$goal"; then dl_ok=1; break; fi
+              sleep 5
+            done
+            [ "$dl_ok" -eq 1 ] || make -j1 V=s "$goal"
+          done
           find dl/ -size -1024c -exec ls -l {} \;
           find dl/ -size -1024c -exec rm -f {} \;
+          after_dl=$(python3 .github/scripts/ci-cache-helper.py count-eligible-dl --dl-dir dl)
+          echo "dl_grew=$(( after_dl > before_dl ? 1 : 0 ))" >> "$GITHUB_OUTPUT"
+
+      - name: Build & Stage Base Toolchain on Cache Miss
+        id: tc-stage
+        if: steps.tc-cache.outputs.toolchain_hit != 'true' && inputs.modem_revision == ''
+        env:
+          CCACHE_DIR: /mnt/build_wrt/.ccache
+          CCACHE_COMPILERCHECK: content
+          CCACHE_NOHASHDIR: "true"
+          CCACHE_COMPRESS: 1
+          CMAKE_POLICY_VERSION_MINIMUM: "3.5"
+        run: |
+          python3 .github/scripts/ci-cache-helper.py build-and-stage-toolchain \
+            --stage-dir /mnt/build_wrt/toolchain-stage \
+            --spec-file "${{ steps.tc-cache.outputs.toolchain_spec_file }}"
+
+      - name: Upload Staged Base Toolchain Artifact (1d)
+        if: steps.tc-stage.outputs.staged == 'true'
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: toolchain-stage-${{ matrix.tag_prefix }}-r${{ github.run_id }}-a${{ github.run_attempt }}
+          path: /mnt/build_wrt/toolchain-stage/*
+          if-no-files-found: ignore
+          retention-days: 1
 
       - name: Compile Kernel 6.12 Firmware (qualcomm-nss-25.12 / ${{ matrix.id }})
         id: compile
         env:
           CCACHE_DIR: /mnt/build_wrt/.ccache
-          CCACHE_MAXSIZE: 750M
+          CCACHE_COMPILERCHECK: content
+          CCACHE_NOHASHDIR: "true"
+          CCACHE_MAXSIZE: 350M
           CCACHE_COMPRESS: 1
           CMAKE_POLICY_VERSION_MINIMUM: "3.5"
         run: |
+          rm -rf /mnt/build_wrt/toolchain-stage
           echo "Compiling [qualcomm-nss-25.12] ${{ matrix.title }} with $(nproc) threads..."
           BUILD_DATE=$(date +'%Y.%m.%d-%H%M')
           echo "BUILD_DATE=$BUILD_DATE" >> "$GITHUB_ENV"
@@ -533,8 +586,9 @@ jobs:
           printf 'OTA_GROUP=%s\nOTA_BRANCH=%s\nOTA_STACK=%s\nOTA_PASSWALL=%s\nOTA_SOURCE_SHA=%s\nOTA_VERSION=%s\n' \
             "${{ matrix.tag_prefix }}" "qualcomm-nss-25.12" "${{ env.EXPECTED_BUILD_STACK }}" "${{ matrix.passwall }}" \
             "${{ env.RELEASE_SOURCE_SHA }}" "${BUILD_DATE}-r${{ github.run_id }}-a${{ github.run_attempt }}" > files/etc/doanduy_ota
-          make -j$(nproc) || make -j1 V=s
-          ccache -M 750M -c || true
+          ccache -M 350M || true
+          make -j"$(nproc)" -l"$(($(nproc) + 2))" || make -j1 V=s
+          ccache -M 350M -c || true
           ccache -s || true
           echo "status=success" >> "$GITHUB_OUTPUT"
 
@@ -549,21 +603,32 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
-      - name: Save Kernel 6.12 Build Cache (qualcomm-nss-25.12 / ${{ matrix.id }})
-        if: always() && !cancelled() && inputs.modem_revision == '' && steps.cache-restore.outputs.cache-hit != 'true' && (matrix.passwall == false || inputs.passwall == 'true')
+      - name: Save Pure ccache (qualcomm-nss-25.12 / ${{ matrix.id }})
+        if: always() && !cancelled() && inputs.modem_revision == '' && steps.cache-restore.outputs.cache-hit != 'true' && (steps.compile.outputs.status == 'success' || steps.tc-stage.outputs.staged == 'true')
         uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5
         with:
-          key: wrt612-qualcomm-nss-25.12-${{ matrix.id }}-${{ hashFiles('tools/**', 'toolchain/**', 'feeds.conf.default', 'feeds.lock', matrix.config) }}
-          path: |
-            /mnt/build_wrt/.ccache
-            /mnt/build_wrt/staging_dir/host*
-            /mnt/build_wrt/staging_dir/tool*
+          key: ${{ steps.cache-keys.outputs.ccache_key }}
+          path: /mnt/build_wrt/.ccache
+
+      - name: Stage Bounded Source Tarballs for dl Cache
+        id: dl-stage
+        if: steps.compile.outputs.status == 'success' && inputs.modem_revision == '' && steps.dl-download.outputs.dl_grew == '1'
+        run: |
+          python3 .github/scripts/ci-cache-helper.py prepare-dl-stage \
+            --dl-dir /mnt/build_wrt/dl --stage-dir /mnt/build_wrt/dl_cache_stage
+
+      - name: Save Shared Source Tarball Cache (dl)
+        if: steps.compile.outputs.status == 'success' && inputs.modem_revision == '' && steps.dl-download.outputs.dl_grew == '1'
+        uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5
+        with:
+          key: ${{ steps.cache-keys.outputs.dl_key }}
+          path: /mnt/build_wrt/dl_cache_stage
 
       - name: Prepare Firmware Artifacts
         id: organize
         if: steps.compile.outputs.status == 'success'
         run: |
-          rm -rf /mnt/build_wrt/build_dir /mnt/build_wrt/dl /mnt/build_wrt/tmp \
+          rm -rf /mnt/build_wrt/build_dir /mnt/build_wrt/dl /mnt/build_wrt/dl_cache_stage /mnt/build_wrt/tmp \
                  /mnt/build_wrt/staging_dir/target-* /mnt/build_wrt/staging_dir/packages "$GITHUB_WORKSPACE/tmp"
           cd "${{ matrix.target_dir }}"
           rm -rf packages kernel-debug.tar.zst
@@ -983,45 +1048,7 @@ jobs:
             done
             [ "$apt_ok" -eq 1 ] || exit 1
           fi
-          failed=0
-          while IFS=$'\t' read -r aid aname receipt_file expected_tag; do
-            [ -n "$aid" ] || continue
-            dir="/mnt/fb_work/fb_${aid}"
-            zip="/mnt/fb_work/fb_${aid}.zip"
-            rm -rf "$dir" "$zip" && mkdir -p "$dir"
-            dl_ok=0
-            for attempt in 1 2 3; do
-              sas_url=$(curl -fsS -o /dev/null -w '%{redirect_url}' \
-                -H "Authorization: Bearer $ART_TOKEN" \
-                -H "Accept: application/vnd.github+json" \
-                -H "X-GitHub-Api-Version: 2022-11-28" \
-                "https://api.github.com/repos/$GITHUB_REPOSITORY/actions/artifacts/$aid/zip" || true)
-              [ -n "$sas_url" ] || { sleep 10; continue; }
-              rm -f "$zip" "${zip}.aria2"
-              if aria2c -x 8 -s 8 -k 16M --file-allocation=none --max-tries=1 --timeout=60 --connect-timeout=20 --summary-interval=15 -d /mnt/fb_work -o "fb_${aid}.zip" "$sas_url"; then
-                dl_ok=1
-                break
-              fi
-              sleep 10
-            done
-            if [ "$dl_ok" -ne 1 ] || ! unzip -q "$zip" -d "$dir"; then
-              echo "::error::Failed to download/extract fallback artifact $aname ($aid)" >&2
-              rm -rf "$dir" "$zip"
-              failed=$((failed + 1))
-              continue
-            fi
-            rm -f "$zip"
-            if EXPECTED_PRODUCER_RECEIPT_FILE="$receipt_file" EXPECTED_RELEASE_TAG="$expected_tag" python3 "$GITHUB_WORKSPACE/.github/scripts/publish-release.py" --publish-fallback "$dir"; then
-              GH_TOKEN="$ART_TOKEN" gh api -X DELETE "repos/$GITHUB_REPOSITORY/actions/artifacts/$aid" || true
-            else
-              echo "::error::Fallback publish failed for $aname ($aid)" >&2
-              failed=$((failed + 1))
-            fi
-            rm -rf "$dir"
-          done < "${{ runner.temp }}/fallback_artifacts.tsv"
-          if [ "$failed" -gt 0 ]; then
-            exit 1
-          fi
+          python3 "$GITHUB_WORKSPACE/.github/scripts/publish-fallback-batch.py" "${{ runner.temp }}/fallback_artifacts.tsv"
 
       - name: Fail if Any Staged Sibling Artifact Was Missing
         if: ${{ !cancelled() && steps.check.outputs.has_missing == 'true' }}
@@ -1033,59 +1060,30 @@ jobs:
     name: "Roll Old [qualcomm-nss-25.12] Caches"
     permissions:
       actions: write
-      contents: read
+      contents: write
+    concurrency:
+      group: duydoan-toolchain-cache-rollover
+      cancel-in-progress: false
     needs: [plan, build, release-fallback]
-    if: ${{ !cancelled() }}
+    if: ${{ always() && !cancelled() && needs.plan.result == 'success' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
     env:
+      ART_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      REL_TOKEN: ${{ secrets.RELEASE_TOKEN || secrets.GITHUB_TOKEN }}
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       GH_REPO: ${{ github.repository }}
+      DEFAULT_BRANCH: ${{ github.event.repository.default_branch || 'master' }}
     steps:
-      - name: Prune Superseded Caches Safely (Keep Latest Per Ref/Prefix)
-        run: |
-          python3 - << 'PYCACHE'
-          import json, os, subprocess, sys
+      - name: Checkout Cache Helper Script
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2 (Node 24)
+        with:
+          ref: ${{ needs.plan.outputs.source_sha }}
+          persist-credentials: false
+          sparse-checkout: .github/scripts
 
-          repo = os.environ["GH_REPO"]
-          prefixes = "for prefix in wrt612-qualcomm-nss-25.12-qualcomm-ipq60xx- wrt612-qualcomm-nss-25.12-qualcomm-ipq807x-;".replace("for prefix in ", "").rstrip(";").split()
-
-          raw = subprocess.check_output(
-              ["gh", "api", f"repos/{repo}/actions/caches?per_page=100", "--paginate"],
-              text=True,
-          ).strip()
-          caches = []
-          dec, idx = json.JSONDecoder(), 0
-          while idx < len(raw):
-              while idx < len(raw) and raw[idx].isspace():
-                  idx += 1
-              if idx >= len(raw):
-                  break
-              obj, idx = dec.raw_decode(raw, idx)
-              caches.extend(obj.get("actions_caches", []))
-          caches.sort(key=lambda c: str(c.get("created_at") or ""), reverse=True)
-
-          for prefix in prefixes:
-              kept_refs = set()
-              for c in caches:
-                  ckey = str(c.get("key") or "")
-                  if not ckey.startswith(prefix):
-                      continue
-                  cid = str(c.get("id") or "")
-                  cref = str(c.get("ref") or "")
-                  if cref not in kept_refs:
-                      kept_refs.add(cref)
-                      print(f"Keep latest cache: {ckey} (ref={cref}, id={cid})")
-                      continue
-                  print(f"Delete superseded cache: {ckey} (ref={cref}, id={cid})")
-                  res = subprocess.run(
-                      ["gh", "api", "-X", "DELETE", f"repos/{repo}/actions/caches/{cid}"],
-                      capture_output=True, text=True,
-                  )
-                  if res.returncode != 0 and "HTTP 404" not in (res.stderr or ""):
-                      print(f"::error::Failed deleting cache {cid}: {res.stderr.strip()}", file=sys.stderr)
-                      sys.exit(1)
-          PYCACHE
+      - name: Publish Staged Toolchains & Prune Superseded Caches
+        run: python3 "$GITHUB_WORKSPACE/.github/scripts/ci-cache-helper.py" rollover --repo "$GH_REPO" --run-id "${{ github.run_id }}"
 
       - name: Sync Firmware Finder Portal (Standalone Build Only)
         if: >-

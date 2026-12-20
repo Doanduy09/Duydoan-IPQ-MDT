@@ -28,6 +28,33 @@ GENERATED_TAG_RE = re.compile(r"(.+-)\d{4}\.\d{2}\.\d{2}-\d{4}(?:-r\d+-a\d+)?")
 
 ACTIVE_CACHE_PREFIXES = sorted(
     [
+        "ccache-v2-master-mediatek-filogic-",
+        "ccache-v2-master-mediatek-mt7622-",
+        "ccache-v2-master-qualcommax-ipq50xx-",
+        "ccache-v2-master-ramips-mt7621-",
+        "ccache-v2-master-ipq40xx-generic-",
+        "ccache-v2-master-x86-64-",
+        "ccache-v2-master-passwall-mediatek-filogic-",
+        "ccache-v2-master-passwall-mediatek-mt7622-",
+        "ccache-v2-master-passwall-qualcommax-ipq50xx-",
+        "ccache-v2-master-passwall-ramips-mt7621-",
+        "ccache-v2-master-passwall-ipq40xx-generic-",
+        "ccache-v2-master-passwall-x86-64-",
+        "ccache-v2-filogic-wed-25.12-mediatek-filogic-mt7981-pw0-",
+        "ccache-v2-filogic-wed-25.12-mediatek-filogic-mt7981-pw1-",
+        "ccache-v2-filogic-wed-25.12-mediatek-filogic-mt7986-pw0-",
+        "ccache-v2-filogic-wed-25.12-mediatek-filogic-mt7986-pw1-",
+        "ccache-v2-qualcomm-nss-25.12-qualcomm-ipq60xx-pw0-",
+        "ccache-v2-qualcomm-nss-25.12-qualcomm-ipq60xx-pw1-",
+        "ccache-v2-qualcomm-nss-25.12-qualcomm-ipq807x-pw0-",
+        "ccache-v2-qualcomm-nss-25.12-qualcomm-ipq807x-pw1-",
+        "ccache-v2-qualcommbe-wifi7-qualcommbe-ipq95xx-pw0-",
+        "ccache-v2-qualcommbe-wifi7-qualcommbe-ipq95xx-pw1-",
+        "ccache-v2-qualcommbe-wifi7-qualcommbe-ipq53xx-pw0-",
+        "ccache-v2-qualcommbe-wifi7-qualcommbe-ipq53xx-pw1-",
+        "ccache-v2-rockchip-rockchip-armv8-pw0-",
+        "ccache-v2-rockchip-rockchip-armv8-pw1-",
+        "dl-v2-shared-",
         "wrt-master-mediatek-filogic-",
         "wrt-master-mediatek-mt7622-",
         "wrt-master-qualcommax-ipq50xx-",
@@ -220,7 +247,7 @@ def _get_published_max_rid_by_prefix(repo: str) -> dict[str, int]:
         if r.get("isDraft") or r.get("isPrerelease"):
             continue
         tag = str(r.get("tagName") or "")
-        if tag in {"ota-manifest", "app-manifest"}:
+        if tag in {"ota-manifest", "app-manifest", "toolchain-cache"}:
             continue
         gm = GENERATED_TAG_RE.fullmatch(tag)
         rm = RUN_ATTEMPT_IN_TAG_RE.search(tag)
@@ -308,6 +335,17 @@ RETIRED_CACHE_PREFIXES = (
 )
 
 
+def _gh_cache_delete_safe(repo: str, cid: str) -> bool:
+    try:
+        return subprocess.run(
+            ["gh", "cache", "delete", cid, "--repo", repo],
+            capture_output=True,
+            timeout=45,
+        ).returncode == 0
+    except subprocess.TimeoutExpired:
+        return False
+
+
 def purge_superseded_caches(repo: str) -> None:
     try:
         caches = gh_paginated(f"repos/{repo}/actions/caches?per_page=100", "actions_caches")
@@ -315,13 +353,31 @@ def purge_superseded_caches(repo: str) -> None:
         print(f"[WARN] cache list failed: {exc}", flush=True)
         return
 
+    default_ref = f"refs/heads/{os.environ.get('DEFAULT_BRANCH', 'master').strip() or 'master'}"
     caches.sort(key=lambda c: str(c.get("created_at") or ""), reverse=True)
+    newest_default_v2_ts: dict[str, str] = {}
+    has_default_dl = False
+    for c in caches:
+        ckey = str(c.get("key") or "")
+        cref = str(c.get("ref") or "")
+        cts = str(c.get("created_at") or "")
+        if cref != default_ref:
+            continue
+        matched = next((p for p in ACTIVE_CACHE_PREFIXES if ckey.startswith(p)), None)
+        if matched == "dl-v2-shared-":
+            has_default_dl = True
+        elif matched and matched.startswith("ccache-v2-") and matched not in newest_default_v2_ts:
+            newest_default_v2_ts[matched] = cts
+
     kept = set()
+    dl_default_kept = 0
+    dl_other_kept = 0
     deleted = 0
     for c in caches:
         cid = str(c.get("id", ""))
         ckey = c.get("key", "")
         cref = c.get("ref", "")
+        cts = str(c.get("created_at") or "")
         if not cid:
             continue
         is_obsolete_612 = ckey.startswith("wrt612-filogic-wed-25.12-mediatek-filogic-") and not (
@@ -329,15 +385,28 @@ def purge_superseded_caches(repo: str) -> None:
             or ckey.startswith("wrt612-filogic-wed-25.12-mediatek-filogic-mt7986-")
         )
         if any(ckey.startswith(rp) for rp in RETIRED_CACHE_PREFIXES) or is_obsolete_612:
-            if subprocess.run(["gh", "cache", "delete", cid, "--repo", repo], capture_output=True).returncode == 0:
+            if _gh_cache_delete_safe(repo, cid):
                 deleted += 1
             continue
         matched = next((p for p in ACTIVE_CACHE_PREFIXES if ckey.startswith(p)), None)
         if matched:
+            if matched == "dl-v2-shared-":
+                if cref == default_ref and dl_default_kept < (1 if dl_other_kept > 0 else 2):
+                    dl_default_kept += 1
+                    kept.add((f"dl-def-{dl_default_kept}", matched))
+                    continue
+                if cref != default_ref and dl_other_kept < (1 if has_default_dl else 2) and (dl_default_kept + dl_other_kept) < 2:
+                    dl_other_kept += 1
+                    kept.add((f"dl-oth-{dl_other_kept}", matched))
+                    continue
+                if _gh_cache_delete_safe(repo, cid):
+                    deleted += 1
+                continue
             scope_key = (cref, matched)
-            if scope_key not in kept:
+            def_ts = newest_default_v2_ts.get(matched, "")
+            if scope_key not in kept and (cref == default_ref or not matched.startswith("ccache-v2-") or not def_ts or cts > def_ts):
                 kept.add(scope_key)
-            elif subprocess.run(["gh", "cache", "delete", cid, "--repo", repo], capture_output=True).returncode == 0:
+            elif _gh_cache_delete_safe(repo, cid):
                 deleted += 1
     print(f">> [PRE-CLEAN] Purged {deleted} stale/superseded cache(s); kept {len(kept)} active cache(s).", flush=True)
 
