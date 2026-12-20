@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
-# [VERIFIED-GOLDEN: parallel-fallback-release-publisher-v1 | 2026-12-20 | DO NOT MODIFY UNLESS TARGETED]
+# [VERIFIED-GOLDEN: parallel-fallback-release-publisher-v2 | 2026-12-20 | DO NOT MODIFY UNLESS TARGETED]
 """
-Parallel GitHub Release Batch Publisher for multi-target workflows (cuts 19.5m -> ~6-8m):
-  Phase A (Parallel, up to 3 workers): Download each staged fallback artifact zip via aria2c,
-          extract, and upload/publish its distinct GitHub Release tag (DOANDUY_SKIP_OTA_AND_CLEAN=1).
+Parallel GitHub Release Batch Publisher for multi-target workflows (cuts 18m -> ~2.5m):
+  Phase A (Parallel, up to 4 tag workers x paced multi-thread asset uploaders): Download each staged
+          fallback artifact zip via aria2c, extract, and upload/publish its distinct GitHub Release tag.
   Phase B (Serial, 1 worker): Atomically update the shared `ota-manifest` release, run post-publish
           superseded-release cleanup, and delete the consumed `release-fallback-*` artifact.
 """
@@ -108,13 +108,31 @@ def download_and_extract(aid: str, aname: str, work_root: Path, repo: str, art_t
     return target_dir
 
 
-def publish_single_tag(row: tuple[str, str, str, str], work_root: Path, repo: str, art_token: str, publisher: str) -> tuple[str, str, str, str, Path]:
+def publish_single_tag(
+    row: tuple[str, str, str, str],
+    work_root: Path,
+    repo: str,
+    art_token: str,
+    publisher: str,
+    active_tag_workers: int = 1,
+) -> tuple[str, str, str, str, Path]:
     aid, aname, receipt_file, expected_tag = row
     target_dir = download_and_extract(aid, aname, work_root, repo, art_token)
     env = os.environ.copy()
     env["EXPECTED_PRODUCER_RECEIPT_FILE"] = receipt_file
     env["EXPECTED_RELEASE_TAG"] = expected_tag
     env["DOANDUY_SKIP_OTA_AND_CLEAN"] = "1"
+    # Coordinate per-tag upload threads & start pacing so aggregate POST rate stays ~5.5-6.2 req/s (zero GitHub 403 secondary rate limits)
+    if active_tag_workers >= 4:
+        def_threads, def_interval = "2", "0.64"
+    elif active_tag_workers == 3:
+        def_threads, def_interval = "2", "0.48"
+    elif active_tag_workers == 2:
+        def_threads, def_interval = "3", "0.34"
+    else:
+        def_threads, def_interval = "4", "0.18"
+    env.setdefault("DOANDUY_ASSET_UPLOAD_THREADS", def_threads)
+    env.setdefault("DOANDUY_UPLOAD_INTERVAL", def_interval)
     try:
         rc = subprocess.run([sys.executable, publisher, "--publish-fallback", str(target_dir)], env=env, timeout=1800).returncode
     except subprocess.TimeoutExpired as exc:
@@ -163,13 +181,13 @@ def main() -> int:
     scripts_dir = Path(__file__).resolve().parent
     publisher = str(scripts_dir / "publish-release.py")
     cleaner = str(scripts_dir / "ci-clean.py")
-    max_workers = min(int(os.environ.get("DOANDUY_PUBLISH_WORKERS", "3")), len(rows))
+    max_workers = min(int(os.environ.get("DOANDUY_PUBLISH_WORKERS", "4")), len(rows))
 
     print(f">> [PARALLEL PUBLISH] Phase A: publishing {len(rows)} release tag(s) across {max_workers} worker(s)...", flush=True)
     succeeded: list[tuple[str, str, str, str, Path]] = []
     failed = 0
     with ThreadPoolExecutor(max_workers=max_workers) as pool:
-        futs = {pool.submit(publish_single_tag, r, work_root, repo, art_token, publisher): r for r in rows}
+        futs = {pool.submit(publish_single_tag, r, work_root, repo, art_token, publisher, max_workers): r for r in rows}
         for fut in as_completed(futs):
             aid, aname, _, expected_tag = futs[fut]
             try:

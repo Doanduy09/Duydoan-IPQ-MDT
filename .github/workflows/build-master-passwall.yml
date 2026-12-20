@@ -318,6 +318,7 @@ jobs:
           path: /mnt/build_wrt/dl_cache_stage
           key: ${{ steps.cache-keys.outputs.dl_key }}
           restore-keys: |
+            ${{ steps.cache-keys.outputs.dl_branch_prefix }}
             ${{ steps.cache-keys.outputs.dl_prefix }}
 
       - name: Hydrate Cached Source Tarballs into dl/
@@ -598,10 +599,7 @@ jobs:
         id: tc-stage
         if: steps.tc-cache.outputs.toolchain_hit != 'true' && inputs.modem_revision == ''
         env:
-          CCACHE_DIR: /mnt/build_wrt/.ccache
-          CCACHE_COMPILERCHECK: content
-          CCACHE_NOHASHDIR: "true"
-          CCACHE_COMPRESS: 1
+          CCACHE_DISABLE: "1"
           CMAKE_POLICY_VERSION_MINIMUM: "3.5"
         run: |
           python3 .github/scripts/ci-cache-helper.py build-and-stage-toolchain \
@@ -623,7 +621,7 @@ jobs:
           CCACHE_DIR: /mnt/build_wrt/.ccache
           CCACHE_COMPILERCHECK: content
           CCACHE_NOHASHDIR: "true"
-          CCACHE_MAXSIZE: ${{ (matrix.id == 'mediatek-filogic' || matrix.id == 'qualcommax-ipq50xx') && '280M' || '220M' }}
+          CCACHE_MAXSIZE: ${{ (matrix.id == 'mediatek-filogic' || matrix.id == 'qualcommax-ipq50xx') && '650M' || '450M' }}
           CCACHE_COMPRESS: 1
           CMAKE_POLICY_VERSION_MINIMUM: "3.5"
           DOANDUY_CI_PRUNE_HOST_BUILD: "1"
@@ -678,8 +676,11 @@ jobs:
         id: organize
         if: steps.compile.outputs.status == 'success'
         run: |
-          rm -rf /mnt/build_wrt/build_dir /mnt/build_wrt/dl /mnt/build_wrt/dl_cache_stage /mnt/build_wrt/tmp \
-                 /mnt/build_wrt/staging_dir/target-* /mnt/build_wrt/staging_dir/packages "$GITHUB_WORKSPACE/tmp"
+          rm -rf /mnt/build_wrt/dl_cache_stage /mnt/build_wrt/toolchain-stage "$GITHUB_WORKSPACE/tmp"
+          AVAIL_END_GB=$({ df -BG --output=avail /mnt/build_wrt 2>/dev/null || true; } | tail -n1 | tr -dc '0-9')
+          if [ "${AVAIL_END_GB:-99}" -lt 15 ]; then
+            rm -rf /mnt/build_wrt/build_dir /mnt/build_wrt/dl /mnt/build_wrt/tmp /mnt/build_wrt/staging_dir/target-*
+          fi
           cd "${{ matrix.target_dir }}"
           rm -rf packages kernel-debug.tar.zst
           echo "FIRMWARE=$PWD" >> "$GITHUB_ENV"

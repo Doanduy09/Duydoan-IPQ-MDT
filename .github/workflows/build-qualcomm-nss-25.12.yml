@@ -184,8 +184,14 @@ jobs:
                       "copy_itb_to_bin": d["copy_itb_to_bin"],
                   })
           rep_idx = next((i for i, x in enumerate(include) if x.get("passwall")), 0)
+          ccache_writer_by_id = {}
+          for idx, it in enumerate(include):
+              mid = it["id"]
+              if mid not in ccache_writer_by_id or it.get("passwall"):
+                  ccache_writer_by_id[mid] = idx
           for idx, it in enumerate(include):
               it["save_shared_dl"] = (idx == rep_idx)
+              it["save_ccache"] = (idx == ccache_writer_by_id[it["id"]])
           print(json.dumps({"include": include}))
           PYEOF
           MATRIX=$(cat matrix.json)
@@ -311,6 +317,8 @@ jobs:
           key: ${{ steps.cache-keys.outputs.ccache_key }}
           restore-keys: |
             ${{ steps.cache-keys.outputs.ccache_abi_prefix }}
+            ${{ steps.cache-keys.outputs.ccache_legacy_pw1_prefix }}
+            ${{ steps.cache-keys.outputs.ccache_legacy_pw0_prefix }}
             ${{ steps.cache-keys.outputs.ccache_sibling_prefix }}
             ${{ steps.cache-keys.outputs.ccache_family_prefix }}
 
@@ -321,6 +329,7 @@ jobs:
           path: /mnt/build_wrt/dl_cache_stage
           key: ${{ steps.cache-keys.outputs.dl_key }}
           restore-keys: |
+            ${{ steps.cache-keys.outputs.dl_branch_prefix }}
             ${{ steps.cache-keys.outputs.dl_prefix }}
 
       - name: Hydrate Cached Source Tarballs into dl/
@@ -544,10 +553,7 @@ jobs:
         id: tc-stage
         if: steps.tc-cache.outputs.toolchain_hit != 'true' && inputs.modem_revision == ''
         env:
-          CCACHE_DIR: /mnt/build_wrt/.ccache
-          CCACHE_COMPILERCHECK: content
-          CCACHE_NOHASHDIR: "true"
-          CCACHE_COMPRESS: 1
+          CCACHE_DISABLE: "1"
           CMAKE_POLICY_VERSION_MINIMUM: "3.5"
         run: |
           python3 .github/scripts/ci-cache-helper.py build-and-stage-toolchain \
@@ -555,7 +561,7 @@ jobs:
             --spec-file "${{ steps.tc-cache.outputs.toolchain_spec_file }}"
 
       - name: Upload Staged Base Toolchain Artifact (1d)
-        if: steps.tc-stage.outputs.staged == 'true'
+        if: steps.tc-stage.outputs.staged == 'true' && matrix.save_ccache == true
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: toolchain-stage-${{ matrix.tag_prefix }}-r${{ github.run_id }}-a${{ github.run_attempt }}
@@ -569,7 +575,7 @@ jobs:
           CCACHE_DIR: /mnt/build_wrt/.ccache
           CCACHE_COMPILERCHECK: content
           CCACHE_NOHASHDIR: "true"
-          CCACHE_MAXSIZE: 280M
+          CCACHE_MAXSIZE: 650M
           CCACHE_COMPRESS: 1
           CMAKE_POLICY_VERSION_MINIMUM: "3.5"
           DOANDUY_CI_PRUNE_HOST_BUILD: "1"
@@ -600,7 +606,7 @@ jobs:
           retention-days: 7
 
       - name: Save Pure ccache (qualcomm-nss-25.12 / ${{ matrix.id }})
-        if: always() && !cancelled() && inputs.modem_revision == '' && steps.cache-restore.outputs.cache-hit != 'true' && (steps.compile.outputs.status == 'success' || steps.tc-stage.outputs.staged == 'true')
+        if: always() && !cancelled() && inputs.modem_revision == '' && matrix.save_ccache == true && steps.cache-restore.outputs.cache-hit != 'true' && (steps.compile.outputs.status == 'success' || steps.tc-stage.outputs.staged == 'true')
         uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5
         with:
           key: ${{ steps.cache-keys.outputs.ccache_key }}
@@ -624,8 +630,11 @@ jobs:
         id: organize
         if: steps.compile.outputs.status == 'success'
         run: |
-          rm -rf /mnt/build_wrt/build_dir /mnt/build_wrt/dl /mnt/build_wrt/dl_cache_stage /mnt/build_wrt/tmp \
-                 /mnt/build_wrt/staging_dir/target-* /mnt/build_wrt/staging_dir/packages "$GITHUB_WORKSPACE/tmp"
+          rm -rf /mnt/build_wrt/dl_cache_stage /mnt/build_wrt/toolchain-stage "$GITHUB_WORKSPACE/tmp"
+          AVAIL_END_GB=$({ df -BG --output=avail /mnt/build_wrt 2>/dev/null || true; } | tail -n1 | tr -dc '0-9')
+          if [ "${AVAIL_END_GB:-99}" -lt 15 ]; then
+            rm -rf /mnt/build_wrt/build_dir /mnt/build_wrt/dl /mnt/build_wrt/tmp /mnt/build_wrt/staging_dir/target-*
+          fi
           cd "${{ matrix.target_dir }}"
           rm -rf packages kernel-debug.tar.zst
           if [ "${{ matrix.copy_itb_to_bin }}" = "true" ]; then
