@@ -1440,8 +1440,13 @@ def main() -> int:
     argv = sys.argv[1:]
     if argv == ["--stage-fallback"]:
         return stage_fallback()
+    ota_and_clean_only = False
     if len(argv) == 2 and argv[0] == "--publish-fallback":
         load_fallback_env(argv[1])
+        argv = []
+    elif len(argv) == 2 and argv[0] == "--publish-ota-and-clean":
+        load_fallback_env(argv[1])
+        ota_and_clean_only = True
         argv = []
 
     repo = (os.environ.get("GH_REPO") or os.environ.get("GITHUB_REPOSITORY") or "").strip()
@@ -1484,11 +1489,24 @@ def main() -> int:
                 record.write("\n")
     # The publishing job also verifies the asset set immediately before touching GitHub.
     assets = collect_assets(fw_dir)
+    checksum_path = os.path.join(fw_dir, "sha256sums")
+    if ota_and_clean_only:
+        verify_prepared_checksums(checksum_path, assets, {})
+        expected_remote_meta = {
+            os.path.basename(p): (os.path.getsize(p), sha256_file_hex(p))
+            for p in [checksum_path, *assets]
+        }
+        publish_ota_manifest(repo, tag, source_sha, fw_dir, expected_remote_meta)
+        cleaner = os.path.join(os.path.dirname(os.path.abspath(__file__)), "ci-clean.py")
+        if os.path.isfile(cleaner):
+            res = subprocess.run([sys.executable, cleaner, "--post-publish", "--tag", tag], env=os.environ.copy())
+            if res.returncode != 0:
+                print(f"[WARN] Post-publish cleanup exited {res.returncode} (non-fatal)", flush=True)
+        return 0
     expected_stack = (os.environ.get("EXPECTED_BUILD_STACK") or "").strip()
     expected_checksums = verify_rom_release_gate(
         assets, has_pw, prepare_only=prepare_only, tag=tag, expected_stack=expected_stack
     )
-    checksum_path = os.path.join(fw_dir, "sha256sums")
     if prepare_only or legacy_workflow:
         write_checksums(fw_dir, assets, expected_checksums)
     if prepare_only:
@@ -1502,7 +1520,7 @@ def main() -> int:
         return 0
     verify_prepared_checksums(checksum_path, assets, expected_checksums)
     assets.insert(0, checksum_path)
-    expected_remote_meta: dict[str, tuple[int, str]] = {}
+    expected_remote_meta = {}
     for p in assets:
         expected_remote_meta[os.path.basename(p)] = (os.path.getsize(p), sha256_file_hex(p))
 
@@ -1533,6 +1551,9 @@ def main() -> int:
         publish_draft_pinned(repo, tag, release_id, source_sha)
         verify_published_release(repo, tag, release_id, source_sha)
         print(f">> Successfully published {tag} (id={release_id}, {len(assets)} assets verified)!", flush=True)
+
+    if os.environ.get("DOANDUY_SKIP_OTA_AND_CLEAN") == "1":
+        return 0
 
     publish_ota_manifest(repo, tag, source_sha, fw_dir, expected_remote_meta)
 

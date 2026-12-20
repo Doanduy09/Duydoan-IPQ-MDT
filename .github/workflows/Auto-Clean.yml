@@ -243,7 +243,7 @@ jobs:
           fallback_pub_active = False
           for st in ("in_progress", "queued", "waiting", "pending", "requested"):
               try:
-                  for r in json.loads(subprocess.check_output(["gh", "run", "list", "--repo", repo, "--status", st, "--limit", "100", "--json", "databaseId,workflowName"], text=True)):
+                  for r in json.loads(subprocess.check_output(["gh", "run", "list", "--repo", repo, "--status", st, "--limit", "100", "--json", "databaseId,workflowName"], text=True, timeout=45)):
                       active_ids.add(int(r["databaseId"]))
                       if "Publish Pending Fallback" in str(r.get("workflowName") or ""):
                           fallback_pub_active = True
@@ -255,6 +255,7 @@ jobs:
               fb_raw = subprocess.check_output(
                   ["gh", "api", f"repos/{repo}/actions/artifacts?per_page=100", "--paginate"],
                   text=True,
+                  timeout=90,
               ).strip()
               fb_dec = json.JSONDecoder()
               fb_idx = 0
@@ -310,7 +311,7 @@ jobs:
           failed = []
           for release in releases:
               tag = release["tagName"]
-              if tag in {"ota-manifest", "app-manifest"}:
+              if tag in {"ota-manifest", "app-manifest", "toolchain-cache"}:
                   continue
               match = generated_tag.fullmatch(tag)
               if not (match and match[1] in prefixes):
@@ -393,9 +394,12 @@ jobs:
                       continue
                   # Giữ lại ít nhất 2 bản phát hành đã hoàn tất mới nhất mỗi nhóm để luôn có bản quay lui
                   print(f"Deleting superseded release {tag}", flush=True)
-                  result = subprocess.run(["gh", "release", "delete", tag, "--repo", repo, "--yes", "--cleanup-tag"], capture_output=True, text=True)
-                  rerr_l = (result.stderr or "").lower()
-                  if result.returncode and "release not found" not in rerr_l and "http 404" not in rerr_l:
+                  try:
+                      result = subprocess.run(["gh", "release", "delete", tag, "--repo", repo, "--yes", "--cleanup-tag"], capture_output=True, text=True, timeout=60)
+                      rerr_l = (result.stderr or "").lower()
+                      if result.returncode and "release not found" not in rerr_l and "http 404" not in rerr_l:
+                          failed.append(tag)
+                  except subprocess.TimeoutExpired:
                       failed.append(tag)
           if failed:
               raise SystemExit(f"Could not delete releases: {', '.join(failed)}")
@@ -421,6 +425,7 @@ jobs:
                   active_out = subprocess.check_output(
                       ["gh", "run", "list", "--repo", repo, "--status", st, "--limit", "50", "--json", "databaseId,workflowName"],
                       text=True,
+                      timeout=45,
                   )
                   others = [
                       int(r["databaseId"])
@@ -438,6 +443,33 @@ jobs:
                   raise SystemExit(0)
 
           active_prefixes = [
+              "ccache-v2-master-mediatek-filogic-",
+              "ccache-v2-master-mediatek-mt7622-",
+              "ccache-v2-master-qualcommax-ipq50xx-",
+              "ccache-v2-master-ramips-mt7621-",
+              "ccache-v2-master-ipq40xx-generic-",
+              "ccache-v2-master-x86-64-",
+              "ccache-v2-master-passwall-mediatek-filogic-",
+              "ccache-v2-master-passwall-mediatek-mt7622-",
+              "ccache-v2-master-passwall-qualcommax-ipq50xx-",
+              "ccache-v2-master-passwall-ramips-mt7621-",
+              "ccache-v2-master-passwall-ipq40xx-generic-",
+              "ccache-v2-master-passwall-x86-64-",
+              "ccache-v2-filogic-wed-25.12-mediatek-filogic-mt7981-pw0-",
+              "ccache-v2-filogic-wed-25.12-mediatek-filogic-mt7981-pw1-",
+              "ccache-v2-filogic-wed-25.12-mediatek-filogic-mt7986-pw0-",
+              "ccache-v2-filogic-wed-25.12-mediatek-filogic-mt7986-pw1-",
+              "ccache-v2-qualcomm-nss-25.12-qualcomm-ipq60xx-pw0-",
+              "ccache-v2-qualcomm-nss-25.12-qualcomm-ipq60xx-pw1-",
+              "ccache-v2-qualcomm-nss-25.12-qualcomm-ipq807x-pw0-",
+              "ccache-v2-qualcomm-nss-25.12-qualcomm-ipq807x-pw1-",
+              "ccache-v2-qualcommbe-wifi7-qualcommbe-ipq95xx-pw0-",
+              "ccache-v2-qualcommbe-wifi7-qualcommbe-ipq95xx-pw1-",
+              "ccache-v2-qualcommbe-wifi7-qualcommbe-ipq53xx-pw0-",
+              "ccache-v2-qualcommbe-wifi7-qualcommbe-ipq53xx-pw1-",
+              "ccache-v2-rockchip-rockchip-armv8-pw0-",
+              "ccache-v2-rockchip-rockchip-armv8-pw1-",
+              "dl-v2-shared-",
               "wrt-master-mediatek-filogic-",
               "wrt-master-mediatek-mt7622-",
               "wrt-master-qualcommax-ipq50xx-",
@@ -465,6 +497,7 @@ jobs:
               raw = subprocess.check_output(
                   ["gh", "api", f"repos/{repo}/actions/caches?per_page=100", "--paginate"],
                   text=True,
+                  timeout=90,
               ).strip()
               dec = json.JSONDecoder()
               idx = 0
@@ -479,6 +512,27 @@ jobs:
               print(f"Cache list warning: {e}")
               raise SystemExit(0)
 
+          def safe_del_cache(cid_s):
+              try:
+                  subprocess.run(["gh", "cache", "delete", cid_s, "--repo", repo], check=False, timeout=45)
+              except subprocess.TimeoutExpired:
+                  print(f"[WARN] Timed out deleting cache {cid_s}")
+
+          default_ref = "refs/heads/master"
+          newest_default_v2_ts = {}
+          has_default_dl = False
+          for c in caches:
+              ckey = str(c.get("key") or "")
+              cref = str(c.get("ref") or "")
+              cts = str(c.get("created_at") or "")
+              if cref != default_ref:
+                  continue
+              matched = next((p for p in sorted_prefixes if ckey.startswith(p)), None)
+              if matched == "dl-v2-shared-":
+                  has_default_dl = True
+              elif matched and matched.startswith("ccache-v2-") and matched not in newest_default_v2_ts:
+                  newest_default_v2_ts[matched] = cts
+
           retired_prefixes = (
               "ccache-25-",
               "wrt-x86-64-",
@@ -488,10 +542,13 @@ jobs:
               "wrt-master-passwall-qualcomm-ipq807x-",
           )
           kept = set()
+          dl_default_kept = 0
+          dl_other_kept = 0
           for c in caches:
               cid = str(c.get("id", ""))
               ckey = c.get("key", "")
               cref = c.get("ref", "")
+              cts = str(c.get("created_at") or "")
               if not cid:
                   continue
               is_obsolete_612 = ckey.startswith("wrt612-filogic-wed-25.12-mediatek-filogic-") and not (
@@ -500,17 +557,31 @@ jobs:
               )
               if any(ckey.startswith(rp) for rp in retired_prefixes) or is_obsolete_612:
                   print(f"Delete retired cache: {ckey} [{cref}] (id={cid})")
-                  subprocess.run(["gh", "cache", "delete", cid, "--repo", repo], check=False)
+                  safe_del_cache(cid)
                   continue
               matched = next((p for p in sorted_prefixes if ckey.startswith(p)), None)
               if matched:
+                  if matched == "dl-v2-shared-":
+                      if cref == default_ref and dl_default_kept < (1 if dl_other_kept > 0 else 2):
+                          dl_default_kept += 1
+                          kept.add((f"dl-def-{dl_default_kept}", matched))
+                          print(f"Keep default-branch shared dl cache: {ckey} [{cref}] (id={cid})")
+                      elif cref != default_ref and dl_other_kept < (1 if has_default_dl else 2) and (dl_default_kept + dl_other_kept) < 2:
+                          dl_other_kept += 1
+                          kept.add((f"dl-oth-{dl_other_kept}", matched))
+                          print(f"Keep shared dl cache: {ckey} [{cref}] (id={cid})")
+                      else:
+                          print(f"Delete older shared dl cache: {ckey} [{cref}] (id={cid})")
+                          safe_del_cache(cid)
+                      continue
                   scope_key = (cref, matched)
-                  if scope_key not in kept:
+                  def_ts = newest_default_v2_ts.get(matched, "")
+                  if scope_key not in kept and (cref == default_ref or not matched.startswith("ccache-v2-") or not def_ts or cts > def_ts):
                       kept.add(scope_key)
                       print(f"Keep latest cache: {ckey} [{cref}] (id={cid})")
                   else:
                       print(f"Delete superseded cache: {ckey} [{cref}] (id={cid})")
-                      subprocess.run(["gh", "cache", "delete", cid, "--repo", repo], check=False)
+                      safe_del_cache(cid)
           PYEOF
 
       - name: Purge Completed Workflow Artifacts (Protect In-Progress Runs)
