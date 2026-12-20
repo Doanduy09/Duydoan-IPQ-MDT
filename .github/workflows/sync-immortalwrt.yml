@@ -658,7 +658,13 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
+      - name: Detect Cancelled Workflow State
+        id: cancel_chk
+        if: ${{ cancelled() }}
+        run: echo "cancelled=true" >> "$GITHUB_OUTPUT"
+
       - name: Checkout Master Repo Context
+        if: ${{ always() }}
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2 (Node 24)
         with:
           ref: master
@@ -666,6 +672,7 @@ jobs:
 
       - name: Promote Passed Candidates & Guard Failed Branches
         id: promote
+        if: ${{ always() }}
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TG_BOT_TOKEN: ${{ secrets.TG_BOT_TOKEN }}
@@ -674,7 +681,7 @@ jobs:
           RUN_ID: ${{ github.run_id }}
           PREP_RESULT: ${{ needs.prepare_candidates.result }}
           META_JSON: ${{ needs.collect_trial_matrix.outputs.meta_json }}
-          WORKFLOW_CANCELLED: ${{ cancelled() }}
+          WORKFLOW_CANCELLED: ${{ steps.cancel_chk.outputs.cancelled == 'true' }}
         run: |
           python3 - << 'PYPROMO'
           import json, os, subprocess, sys, urllib.request
