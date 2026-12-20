@@ -468,29 +468,42 @@ jobs:
           done
           exit 1
 
-      - name: Restore Read-Only Cache from Production Branch
+      - name: Compute Read-Only 3-Tier Cache Keys (${{ matrix.branch }})
+        id: cache-keys
+        run: |
+          pw_flag="false"
+          if [ "${{ matrix.branch }}" = "master-passwall" ] || [ "${{ matrix.branch }}" = "rockchip" ]; then
+            pw_flag="true"
+          fi
+          python3 .github/scripts/ci-cache-helper.py compute-keys \
+            --branch "${{ matrix.branch }}" --matrix-id "${{ matrix.trial_id }}" --passwall "$pw_flag"
+
+      - name: Restore Read-Only Pure ccache from Production Branch
         id: cache-restore
         uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5
         with:
-          path: |
-            /mnt/build_wrt/.ccache
-            /mnt/build_wrt/staging_dir/host*
-            /mnt/build_wrt/staging_dir/tool*
-          key: ${{ matrix.trial_cache_prefix }}${{ hashFiles('tools/**', 'toolchain/**', 'feeds.conf.default', 'feeds.lock', matrix.trial_config) }}
+          path: /mnt/build_wrt/.ccache
+          key: ${{ steps.cache-keys.outputs.ccache_key }}
           restore-keys: |
-            ${{ matrix.trial_cache_prefix }}
+            ${{ steps.cache-keys.outputs.ccache_abi_prefix }}
+            ${{ steps.cache-keys.outputs.ccache_sibling_prefix }}
+            ${{ steps.cache-keys.outputs.ccache_family_prefix }}
 
-      - name: Refresh Restored Cache Timestamps
-        if: steps.cache-restore.outputs.cache-matched-key != ''
+      - name: Restore Shared Source Tarball Cache (dl)
+        id: dl-cache-restore
+        uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5
+        with:
+          path: /mnt/build_wrt/dl_cache_stage
+          key: ${{ steps.cache-keys.outputs.dl_key }}
+          restore-keys: |
+            ${{ steps.cache-keys.outputs.dl_prefix }}
+
+      - name: Hydrate Cached Source Tarballs into dl/
+        if: steps.dl-cache-restore.outputs.cache-matched-key != ''
         run: |
-          if [ "${{ steps.cache-restore.outputs.cache-hit }}" = "true" ]; then
-            find /mnt/build_wrt/staging_dir -type d -name "stamp" -not -path "*target*" | while read -r DIR; do
-              find "$DIR" -type f -exec touch {} +
-            done
-            mkdir -p tmp && echo "1" > tmp/.build
-          else
-            rm -rf /mnt/build_wrt/staging_dir/host* /mnt/build_wrt/staging_dir/tool* /mnt/build_wrt/build_dir/host* /mnt/build_wrt/build_dir/toolchain-*
-          fi
+          python3 .github/scripts/ci-cache-helper.py restore-dl-stage \
+            --stage-dir /mnt/build_wrt/dl_cache_stage --dl-dir /mnt/build_wrt/dl
+          rm -rf /mnt/build_wrt/dl_cache_stage
 
       - name: Prepare Feeds, Build Host & Single Representative Device Config
         run: |
@@ -580,12 +593,26 @@ jobs:
             exit 1
           fi
 
+      - name: Restore Precompiled Toolchain from Release Cache
+        id: tc-cache
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: python3 .github/scripts/ci-cache-helper.py restore-toolchain
+
       - name: Compile Representative Firmware (${{ matrix.trial_profile }})
+        env:
+          CCACHE_DIR: /mnt/build_wrt/.ccache
+          CCACHE_COMPILERCHECK: content
+          CCACHE_NOHASHDIR: "true"
+          CCACHE_COMPRESS: 1
+          CMAKE_POLICY_VERSION_MINIMUM: "3.5"
         run: |
           set -euo pipefail
-          make tools/install -j"$(nproc)" BUILD_LOG=1
-          make toolchain/install -j"$(nproc)" BUILD_LOG=1
-          make -j"$(nproc)" BUILD_LOG=1
+          if [ "${{ steps.tc-cache.outputs.toolchain_hit }}" != "true" ]; then
+            make tools/install -j"$(nproc)" -l"$(($(nproc) + 2))" BUILD_LOG=1
+            make toolchain/install -j"$(nproc)" -l"$(($(nproc) + 2))" BUILD_LOG=1
+          fi
+          make -j"$(nproc)" -l"$(($(nproc) + 2))" BUILD_LOG=1
           imgs=$(find bin/targets -type f \( -name "*${{ matrix.trial_profile }}*" -o -name "*.itb" -o -name "*.img.gz" -o -name "*.bin" -o -name "*.ubi" \) | head -n 5 || true)
           if [ -z "$imgs" ]; then
             echo "::error::Trial compile produced no firmware images for ${{ matrix.trial_profile }}" >&2
