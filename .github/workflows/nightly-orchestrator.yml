@@ -1,11 +1,12 @@
 # SPDX-License-Identifier: MIT
-# [VERIFIED-GOLDEN: github-native-nightly-orchestrator-v3-26groups | 2026-12-19 | DO NOT MODIFY UNLESS TARGETED]
+# [VERIFIED-GOLDEN: github-native-nightly-orchestrator-v4-smart26g | 2026-12-20 | DO NOT MODIFY UNLESS TARGETED]
 name: "[2-System] 01 - Lịch Build Tự Động Hằng Đêm (Nightly Orchestrator)"
-run-name: "[2-System] Nightly Orchestrator (${{ inputs.dry_run && 'DRY-RUN' || 'MAX 18/20 SLOTS' }})"
+run-name: "[2-System] Nightly Orchestrator (${{ inputs.dry_run && 'DRY-RUN' || (inputs.force_all && 'FORCE-ALL 26G' || 'SMART 18/20 SLOTS') }})"
 
 on:
   schedule:
-    - cron: '11 17 * * *'
+    # 23:37 ICT hằng đêm (16:37 UTC) — Khởi chạy trước đỉnh nghẽn 00:00 UTC của GitHub, hoàn tất khoảng ~01:00-01:15 ICT
+    - cron: '37 16 * * *'
   workflow_dispatch:
     inputs:
       run_sync:
@@ -13,31 +14,35 @@ on:
         required: false
         default: true
         type: boolean
-      dry_run:
-        description: 'Chỉ kiểm tra slot, quyền & release (không kích hoạt build thật)'
+      force_all:
+        description: 'Ép build lại đủ 26/26 nhóm kể cả nhánh ổn định chưa có commit firmware mới'
         required: false
         default: false
         type: boolean
-
-concurrency:
-  group: duydoan-nightly-orchestrator
-  cancel-in-progress: false
+      dry_run:
+        description: 'Chỉ kiểm tra slot, quyền, Change-Gate & release (không kích hoạt build thật)'
+        required: false
+        default: false
+        type: boolean
 
 permissions:
   contents: read
 
 jobs:
   dedup_gate:
+    concurrency:
+      group: duydoan-nightly-dedup
+      cancel-in-progress: false
     permissions:
       actions: read
       contents: read
-    name: "Phase 0: Same-Day ICT Deduplication Guard"
+    name: "Phase 0: Instant Monotonic Deduplication Guard"
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
       should_run: ${{ steps.chk.outputs.should_run }}
     steps:
-      - name: Prevent Delayed Schedule Double-Nightly Runs
+      - name: Prevent Delayed Schedule Double-Nightly Runs (5s Fast Exit)
         id: chk
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -48,31 +53,63 @@ jobs:
           python3 - << 'PYDEDUP'
           import datetime, json, os, subprocess
           ev = os.environ.get("EV_NAME", "")
+          repo = os.environ["REPO"]
           self_id = int(os.environ.get("SELF_RUN_ID", "0") or 0)
           out_p = os.environ["GITHUB_OUTPUT"]
           if ev != "schedule":
               open(out_p, "a").write("should_run=true\n")
               raise SystemExit(0)
-          ict = datetime.timezone(datetime.timedelta(hours=7))
-          now_ict = datetime.datetime.now(ict)
-          today_ict = now_ict.strftime("%Y-%m-%d")
-          raw = subprocess.check_output(
-              ["gh", "run", "list", "-R", os.environ["REPO"], "--workflow", "nightly-orchestrator.yml",
-               "--limit", "10", "--json", "databaseId,createdAt,status,conclusion,displayTitle"],
-              text=True,
-          )
+          now_utc = datetime.datetime.now(datetime.timezone.utc)
+          try:
+              raw = subprocess.check_output(
+                  ["gh", "run", "list", "-R", repo, "--workflow", "nightly-orchestrator.yml",
+                   "--limit", "15", "--json", "databaseId,createdAt,status,conclusion,displayTitle,event"],
+                  text=True,
+                  timeout=30,
+              )
+          except Exception as exc:
+              print(f"[DEDUP WARN] Run list lookup failed ({exc}); proceeding fail-open.")
+              open(out_p, "a").write("should_run=true\n")
+              raise SystemExit(0)
+
+          def did_phase2_succeed(run_id: int) -> bool:
+              try:
+                  jraw = subprocess.check_output(
+                      ["gh", "api", f"repos/{repo}/actions/runs/{run_id}/jobs?per_page=20"],
+                      text=True,
+                      timeout=30,
+                  )
+                  jobs = (json.loads(jraw) or {}).get("jobs") or []
+                  return any(
+                      "Phase 2:" in str(j.get("name") or "") and j.get("conclusion") == "success"
+                      for j in jobs
+                  )
+              except Exception:
+                  return True
+
           for r in json.loads(raw or "[]"):
               rid = int(r.get("databaseId") or 0)
-              if rid == self_id:
+              if rid == self_id or rid <= 0:
+                  continue
+              if r.get("event") != "schedule":
                   continue
               if "DRY-RUN" in str(r.get("displayTitle") or ""):
                   continue
-              dt = datetime.datetime.fromisoformat(r["createdAt"].replace("Z", "+00:00")).astimezone(ict)
-              age_h = (now_ict - dt).total_seconds() / 3600.0
-              if (dt.strftime("%Y-%m-%d") == today_ict or age_h <= 14.0) and (
-                  r.get("status") != "completed" or r.get("conclusion") == "success"
-              ):
-                  print(f"[DEDUP] Skipping delayed schedule run {self_id}: run {rid} already covered {today_ict} ({r.get('status')}/{r.get('conclusion')}).")
+              dt = datetime.datetime.fromisoformat(r["createdAt"].replace("Z", "+00:00"))
+              age_h = (now_utc - dt).total_seconds() / 3600.0
+              if not (0.0 <= age_h <= 16.0):
+                  continue
+              st = str(r.get("status") or "")
+              conc = str(r.get("conclusion") or "")
+              if st != "completed":
+                  # Deterministic tie-breaker: earlier/lower run_id wins; newer duplicate fast-exits
+                  if self_id <= 0 or rid < self_id:
+                      print(f"[DEDUP] Fast-exiting delayed schedule run {self_id}: earlier schedule run {rid} already active ({st}, {age_h:.1f}h ago).")
+                      open(out_p, "a").write("should_run=false\n")
+                      raise SystemExit(0)
+                  continue
+              if conc == "success" and did_phase2_succeed(rid):
+                  print(f"[DEDUP] Fast-exiting delayed schedule run {self_id}: schedule run {rid} already completed Phase 2 {age_h:.1f}h ago.")
                   open(out_p, "a").write("should_run=false\n")
                   raise SystemExit(0)
           open(out_p, "a").write("should_run=true\n")
@@ -80,6 +117,9 @@ jobs:
 
   trial_sync:
     needs: [dedup_gate]
+    concurrency:
+      group: duydoan-nightly-sync
+      cancel-in-progress: false
     permissions:
       actions: write
       contents: read
@@ -125,11 +165,14 @@ jobs:
               except Exception:
                   pass
 
-          def gh_cmd(args, stdin_text=None, retries=3):
+          def gh_cmd(args, stdin_text=None, retries=3, timeout=60):
               for attempt in range(retries):
-                  p = subprocess.run(["gh", *args], input=stdin_text, capture_output=True, text=True)
-                  if p.returncode == 0:
-                      return p.stdout
+                  try:
+                      p = subprocess.run(["gh", *args], input=stdin_text, capture_output=True, text=True, timeout=timeout)
+                      if p.returncode == 0:
+                          return p.stdout
+                  except subprocess.TimeoutExpired:
+                      pass
                   time.sleep(3)
               return None
 
@@ -171,12 +214,15 @@ jobs:
           PYSYNC
 
   build_orchestrate:
+    concurrency:
+      group: duydoan-nightly-orchestrator
+      cancel-in-progress: false
     permissions:
       actions: write
       contents: write
-    name: "Phase 2: Dynamic 18/20 Slot-Packed Build, Verify 26 Groups & Auto-Clean"
+    name: "Phase 2: Smart Change-Gate, LPT 18/20 Slot Build & Verify 26 Groups"
     needs: [dedup_gate, trial_sync]
-    if: ${{ !cancelled() && needs.dedup_gate.outputs.should_run == 'true' }}
+    if: ${{ always() && !cancelled() && needs.dedup_gate.result == 'success' && needs.dedup_gate.outputs.should_run == 'true' && needs.trial_sync.result != 'cancelled' }}
     runs-on: ubuntu-latest
     timeout-minutes: 350
     steps:
@@ -187,7 +233,7 @@ jobs:
             .github/scripts/build-board-catalog.py
           sparse-checkout-cone-mode: false
 
-      - name: Run Single-Deadline Controller (18/20 Slots, Exact Dispatch ID, 26-Group Gate)
+      - name: Run Single-Deadline Controller (Smart Change-Gate, LPT 18/20 Slots, 26-Group Gate)
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           OTA_USIGN_SECKEY: ${{ secrets.OTA_USIGN_SECKEY }}
@@ -196,6 +242,7 @@ jobs:
           REPO: ${{ github.repository }}
           SELF_RUN_ID: ${{ github.run_id }}
           SYNC_CONC: ${{ needs.trial_sync.outputs.sync_conc || 'skipped' }}
+          FORCE_ALL: ${{ github.event_name == 'workflow_dispatch' && inputs.force_all == true }}
           DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run == true }}
         run: |
           python3 - << 'PYORCH'
@@ -204,6 +251,7 @@ jobs:
           REPO = os.environ["REPO"]
           SELF_RUN_ID = int(os.environ.get("SELF_RUN_ID", "0") or 0)
           SYNC_CONC = os.environ.get("SYNC_CONC", "skipped")
+          FORCE_ALL = os.environ.get("FORCE_ALL", "false").lower() == "true"
           DRY_RUN = os.environ.get("DRY_RUN", "false").lower() == "true"
           TG_TOKEN = os.environ.get("TG_BOT_TOKEN", "")
           TG_CHAT = os.environ.get("TG_CHAT_ID", "")
@@ -217,13 +265,82 @@ jobs:
           BUILD_DEADLINE = JOB_START_MONO + 315 * 60
           FALLBACK_DEADLINE = GLOBAL_DEADLINE - 10 * 60
 
-          QUEUE = [
-              ("build-master.yml", 6, {"target": "all", "release": "true"}),
-              ("build-master-passwall.yml", 6, {"target": "all", "release": "true"}),
-              ("build-filogic-wed-25.12.yml", 4, {"target": "all", "passwall": "both", "release": "true"}),
-              ("build-rockchip.yml", 2, {"passwall": "both", "release": "true"}),
-              ("build-qualcomm-nss-25.12.yml", 4, {"target": "all", "passwall": "both", "release": "true"}),
-              ("build-qualcommbe-wifi7.yml", 4, {"target": "all", "passwall": "both", "release": "true"}),
+          # Ordered by LPT (Longest Processing Time First) so heavy targets start at T=0
+          FULL_QUEUE = [
+              (
+                  "build-master-passwall.yml",
+                  "master-passwall",
+                  6,
+                  {"target": "all", "release": "true"},
+                  [
+                      "Duydoan-Master-Passwall-MediaTek-Filogic-All-",
+                      "Duydoan-Master-Passwall-MediaTek-MT7622-",
+                      "Duydoan-Master-Passwall-Qualcommax-IPQ50xx-",
+                      "Duydoan-Master-Passwall-Ramips-MT7621-",
+                      "Duydoan-Master-Passwall-IPQ40xx-",
+                      "Duydoan-Master-Passwall-x86-64-",
+                  ],
+              ),
+              (
+                  "build-master.yml",
+                  "master",
+                  6,
+                  {"target": "all", "release": "true"},
+                  [
+                      "Duydoan-Master-MediaTek-Filogic-All-",
+                      "Duydoan-Master-MediaTek-MT7622-",
+                      "Duydoan-Master-Qualcommax-IPQ50xx-",
+                      "Duydoan-Master-Ramips-MT7621-",
+                      "Duydoan-Master-IPQ40xx-",
+                      "Duydoan-Master-x86-64-",
+                  ],
+              ),
+              (
+                  "build-filogic-wed-25.12.yml",
+                  "filogic-wed-25.12",
+                  4,
+                  {"target": "all", "passwall": "both", "release": "true"},
+                  [
+                      "Duydoan-6.12-Filogic-MT7981-HNAT-WED-",
+                      "Duydoan-6.12-Filogic-MT7981-HNAT-WED-Passwall-",
+                      "Duydoan-6.12-Filogic-MT7986-HNAT-WED-",
+                      "Duydoan-6.12-Filogic-MT7986-HNAT-WED-Passwall-",
+                  ],
+              ),
+              (
+                  "build-rockchip.yml",
+                  "rockchip",
+                  2,
+                  {"passwall": "both", "release": "true"},
+                  [
+                      "Duydoan-Master-Rockchip-ARMv8-All-",
+                      "Duydoan-Master-Passwall-Rockchip-ARMv8-All-",
+                  ],
+              ),
+              (
+                  "build-qualcomm-nss-25.12.yml",
+                  "qualcomm-nss-25.12",
+                  4,
+                  {"target": "all", "passwall": "both", "release": "true"},
+                  [
+                      "Duydoan-6.12-FullNSS-IPQ60xx-",
+                      "Duydoan-6.12-FullNSS-IPQ60xx-Passwall-",
+                      "Duydoan-6.12-FullNSS-IPQ807x-",
+                      "Duydoan-6.12-FullNSS-IPQ807x-Passwall-",
+                  ],
+              ),
+              (
+                  "build-qualcommbe-wifi7.yml",
+                  "qualcommbe-wifi7",
+                  4,
+                  {"target": "all", "passwall": "both", "release": "true"},
+                  [
+                      "Duydoan-WiFi7-QualcommBE-IPQ95xx-",
+                      "Duydoan-WiFi7-QualcommBE-IPQ95xx-Passwall-",
+                      "Duydoan-WiFi7-QualcommBE-IPQ53xx-",
+                      "Duydoan-WiFi7-QualcommBE-IPQ53xx-Passwall-",
+                  ],
+              ),
           ]
 
           EXPECTED_RELEASE_GROUPS = [
@@ -254,7 +371,18 @@ jobs:
               "Duydoan-WiFi7-QualcommBE-IPQ53xx-",
               "Duydoan-WiFi7-QualcommBE-IPQ53xx-Passwall-",
           ]
-          GENERATED_TAG_RE = re.compile(r"(.+-)\d{4}\.\d{2}\.\d{2}-\d{4}-r(\d+)-a\d+$")
+          GENERATED_TAG_RE = re.compile(r"(.+-)\d{4}\.\d{2}\.\d{2}-\d{4}-r(\d+)-a(\d+)$")
+          SHA40_RE = re.compile(r"^[0-9a-f]{40}$")
+          NON_FIRMWARE_EXACT = {
+              ".github/scripts/build-firmware-portal.py",
+              ".github/scripts/build-board-catalog.py",
+              ".github/scripts/ci-clean.py",
+              ".github/workflows/firmware-finder-pages.yml",
+              ".github/workflows/Auto-Clean.yml",
+              ".github/workflows/nightly-orchestrator.yml",
+              ".github/workflows/issue-triage.yml",
+              ".github/workflows/security-drift-watch.yml",
+          }
 
           def log(msg):
               print(f"[{time.strftime('%H:%M:%S')}] {msg}", flush=True)
@@ -277,12 +405,16 @@ jobs:
               except Exception as exc:
                   log(f"[WARN] Telegram notify failed: {exc}")
 
-          def gh_cmd(args, stdin_text=None, retries=3):
+          def gh_cmd(args, stdin_text=None, retries=3, timeout=60):
               for attempt in range(retries):
-                  p = subprocess.run(["gh", *args], input=stdin_text, capture_output=True, text=True)
-                  if p.returncode == 0:
-                      return p.stdout
-                  log(f"[WARN] gh retry {attempt + 1}/{retries} ({' '.join(args[:4])}): {p.stderr.strip()}")
+                  try:
+                      p = subprocess.run(["gh", *args], input=stdin_text, capture_output=True, text=True, timeout=timeout)
+                      if p.returncode == 0:
+                          return p.stdout
+                      err_msg = p.stderr.strip()
+                  except subprocess.TimeoutExpired:
+                      err_msg = f"timeout after {timeout}s"
+                  log(f"[WARN] gh retry {attempt + 1}/{retries} ({' '.join(args[:4])}): {err_msg}")
                   time.sleep(3)
               return None
 
@@ -373,7 +505,105 @@ jobs:
                   effective_jobs += max(unfinished, exp_cost if (len(jobs) <= 1 and rid in tracked) else 1)
               return tracked_active, effective_jobs, api_errs
 
-          def verify_release_groups(tracked_rids=None):
+          def is_non_firmware_path(p, own_wf):
+              if p in NON_FIRMWARE_EXACT:
+                  return True
+              if p.startswith(".github/workflows/build-") and p != f".github/workflows/{own_wf}":
+                  return True
+              if p.startswith((".github/assets/portal/", ".github/ISSUE_TEMPLATE/", "docs/")):
+                  return True
+              if p.endswith(".md") and ("/" not in p or p.startswith(".github/")):
+                  return True
+              return False
+
+          def latest_releases_by_group():
+              releases = gh_paginated_list(f"repos/{REPO}/releases?per_page=100", None)
+              if releases is None:
+                  return None
+              best = {}
+              for rel in releases:
+                  if rel.get("draft") or rel.get("prerelease"):
+                      continue
+                  tag = str(rel.get("tag_name") or "")
+                  if tag in ("ota-manifest", "app-manifest", "toolchain-cache"):
+                      continue
+                  m = GENERATED_TAG_RE.fullmatch(tag)
+                  if not m:
+                      continue
+                  pref, rid, att = m.group(1), int(m.group(2)), int(m.group(3))
+                  if pref not in EXPECTED_RELEASE_GROUPS or len(rel.get("assets") or []) <= 0:
+                      continue
+                  rank = (rid, att, str(rel.get("published_at") or ""))
+                  prev = best.get(pref)
+                  if prev is None or rank > prev[0]:
+                      best[pref] = (rank, rel)
+              return {k: v[1] for k, v in best.items()}
+
+          def resolve_release_sha(rel):
+              tc = str(rel.get("target_commitish") or "").strip().lower()
+              if SHA40_RE.fullmatch(tc):
+                  return tc
+              tag = str(rel.get("tag_name") or "")
+              ref_obj = gh_api_json(f"repos/{REPO}/git/ref/tags/{tag}") or {}
+              sha = str((ref_obj.get("object") or {}).get("sha") or "").strip().lower()
+              return sha if SHA40_RE.fullmatch(sha) else ""
+
+          def evaluate_smart_queue(force_all):
+              latest_map = latest_releases_by_group()
+              active_q = []
+              skipped_info = []
+              for wf, branch, cost, inputs_dict, grp_list in FULL_QUEUE:
+                  if force_all:
+                      active_q.append((wf, cost, inputs_dict, grp_list, f"{branch}: force_all=true"))
+                      continue
+                  if latest_map is None:
+                      active_q.append((wf, cost, inputs_dict, grp_list, f"{branch}: releases_api_fallback"))
+                      continue
+                  ref_data = gh_api_json(f"repos/{REPO}/git/ref/heads/{branch}") or {}
+                  head_sha = str((ref_data.get("object") or {}).get("sha") or "").strip().lower()
+                  if not SHA40_RE.fullmatch(head_sha):
+                      active_q.append((wf, cost, inputs_dict, grp_list, f"{branch}: head_lookup_fallback"))
+                      continue
+                  missing_grp = [g for g in grp_list if g not in latest_map]
+                  if missing_grp:
+                      active_q.append((wf, cost, inputs_dict, grp_list, f"{branch}: missing {len(missing_grp)} group(s)"))
+                      continue
+                  rel_shas = {resolve_release_sha(latest_map[g]) for g in grp_list}
+                  if "" in rel_shas:
+                      active_q.append((wf, cost, inputs_dict, grp_list, f"{branch}: unverified_release_sha"))
+                      continue
+                  if rel_shas == {head_sha}:
+                      skipped_info.append((wf, branch, grp_list, f"up_to_date@{head_sha[:8]}"))
+                      continue
+                  only_non_fw = True
+                  diff_reason = ""
+                  for rsha in sorted(rel_shas):
+                      if rsha == head_sha:
+                          continue
+                      cmp_obj = gh_api_json(f"repos/{REPO}/compare/{rsha}...{head_sha}")
+                      files = (cmp_obj or {}).get("files")
+                      if (
+                          not cmp_obj
+                          or cmp_obj.get("status") != "ahead"
+                          or not isinstance(files, list)
+                          or len(files) == 0
+                          or len(files) >= 300
+                      ):
+                          only_non_fw = False
+                          diff_reason = f"commit_changed({rsha[:8]}->{head_sha[:8]})"
+                          break
+                      fw_files = [f.get("filename", "") for f in files if not is_non_firmware_path(str(f.get("filename") or ""), wf)]
+                      if fw_files:
+                          only_non_fw = False
+                          diff_reason = f"{len(fw_files)} fw file(s) changed (e.g. {fw_files[0]})"
+                          break
+                  if only_non_fw:
+                      skipped_info.append((wf, branch, grp_list, f"non_fw_only@{head_sha[:8]}"))
+                  else:
+                      active_q.append((wf, cost, inputs_dict, grp_list, f"{branch}: {diff_reason or 'changed'}"))
+              return active_q, skipped_info
+
+          def verify_release_groups(tracked_rids=None, rebuilt_groups=None):
               releases = gh_paginated_list(f"repos/{REPO}/releases?per_page=100", None)
               if releases is None:
                   return [], list(EXPECTED_RELEASE_GROUPS), "releases_api_failed"
@@ -388,7 +618,11 @@ jobs:
                   pref, rid = m.group(1), int(m.group(2))
                   if pref not in EXPECTED_RELEASE_GROUPS:
                       continue
-                  if tracked_rids is not None and rid not in tracked_rids:
+                  must_match_tracked = (
+                      tracked_rids is not None
+                      and (rebuilt_groups is None or pref in rebuilt_groups)
+                  )
+                  if must_match_tracked and rid not in tracked_rids:
                       continue
                   if len(rel.get("assets") or []) <= 0:
                       continue
@@ -396,21 +630,40 @@ jobs:
               missing = [g for g in EXPECTED_RELEASE_GROUPS if g not in matched_by_group]
               return sorted(matched_by_group.keys()), missing, "ok"
 
+          QUEUE_EVAL, SKIPPED_BRANCHES = evaluate_smart_queue(FORCE_ALL)
+          QUEUE = [(wf, cost, inp) for wf, cost, inp, _grps, _why in QUEUE_EVAL]
+          REBUILT_GROUPS = {g for _wf, _c, _inp, grps, _why in QUEUE_EVAL for g in grps}
+          for wf, _c, _inp, _grps, why in QUEUE_EVAL:
+              log(f"[CHANGE-GATE -> BUILD] {wf}: {why}")
+          for wf, br, _grps, why in SKIPPED_BRANCHES:
+              log(f"[CHANGE-GATE -> SKIP ] {wf} ({br}): {why}")
+
           if DRY_RUN:
               ta, eff, errs = count_effective_child_jobs({})
               wf_raw = gh_cmd(["workflow", "list", "-R", REPO, "-a", "--json", "name,state"])
               wf_cnt = len(json.loads(wf_raw)) if wf_raw else 0
               present_g, missing_g, g_err = verify_release_groups(tracked_rids=None)
-              log(f"[DRY-RUN OK] workflows={wf_cnt} tracked_active={ta} effective_child_jobs={eff}/{MAX_CHILD_JOBS} release_groups={len(present_g)}/{len(EXPECTED_RELEASE_GROUPS)} api_errs={errs}")
-              summary(f"### Dry-Run Verified\n- Workflows visible: `{wf_cnt}`\n- Tracked active runs: `{ta}`, effective child jobs: `{eff}/{MAX_CHILD_JOBS}`\n- Current published groups: `{len(present_g)}/{len(EXPECTED_RELEASE_GROUPS)}` (missing: `{missing_g}`)\n- API errors: `{errs}`")
+              q_names = [x[0] for x in QUEUE]
+              s_names = [f"{x[0]} ({x[3]})" for x in SKIPPED_BRANCHES]
+              log(f"[DRY-RUN OK] workflows={wf_cnt} tracked_active={ta} effective_child_jobs={eff}/{MAX_CHILD_JOBS} to_build={len(QUEUE)} skipped_up_to_date={len(SKIPPED_BRANCHES)} release_groups={len(present_g)}/{len(EXPECTED_RELEASE_GROUPS)} api_errs={errs}")
+              summary(
+                  f"### Dry-Run Verified\n"
+                  f"- Workflows visible: `{wf_cnt}`\n"
+                  f"- Tracked active runs: `{ta}`, effective child jobs: `{eff}/{MAX_CHILD_JOBS}`\n"
+                  f"- Smart Change-Gate (`force_all={FORCE_ALL}`): to_build=`{len(QUEUE)}` (`{q_names}`), skipped_up_to_date=`{len(SKIPPED_BRANCHES)}` (`{s_names}`)\n"
+                  f"- Current published groups: `{len(present_g)}/{len(EXPECTED_RELEASE_GROUPS)}` (missing: `{missing_g}`)\n"
+                  f"- API errors: `{errs}`"
+              )
               sys.exit(0 if errs == 0 and g_err == "ok" and wf_cnt >= 8 else 1)
 
-          log(f">>> [PHASE 2 START] Sync={SYNC_CONC}, MAX_CHILD_JOBS={MAX_CHILD_JOBS}, BUILD_BUDGET={(BUILD_DEADLINE - JOB_START_MONO)/60:.0f}m, GLOBAL_CAP=345m")
+          log(f">>> [PHASE 2 START] Sync={SYNC_CONC}, force_all={FORCE_ALL}, to_build={len(QUEUE)}/6, skipped_up_to_date={len(SKIPPED_BRANCHES)}/6, MAX_CHILD_JOBS={MAX_CHILD_JOBS}")
           tracked = {}
           pending = list(QUEUE)
           build_timed_out = False
 
-          while time.monotonic() < GLOBAL_DEADLINE:
+          while pending or tracked:
+              if time.monotonic() >= GLOBAL_DEADLINE:
+                  break
               ta, eff, errs = count_effective_child_jobs(tracked)
               if not pending and ta == 0 and errs == 0:
                   log(f"[SLOTS] All {len(tracked)} tracked builds completed (effective_other_jobs={eff}/{MAX_CHILD_JOBS}).")
@@ -493,7 +746,13 @@ jobs:
               failed += 1
               lines.append(f"❌ {wf}: <b>not_dispatched (deadline)</b>")
 
-          present_g, missing_g, g_err = verify_release_groups(tracked_rids=set(tracked.keys()))
+          for wf, br, _grps, why in SKIPPED_BRANCHES:
+              lines.append(f"⏭️ {wf} (<code>{br}</code>): <b>skipped ({why})</b>")
+
+          present_g, missing_g, g_err = verify_release_groups(
+              tracked_rids=set(tracked.keys()),
+              rebuilt_groups=REBUILT_GROUPS,
+          )
           total_exp_g = len(EXPECTED_RELEASE_GROUPS)
           if g_err != "ok":
               failed += 1
@@ -502,22 +761,32 @@ jobs:
               failed += len(missing_g)
               lines.append(f"❌ Thiếu {len(missing_g)}/{total_exp_g} nhóm release: <code>{', '.join(missing_g)}</code>")
           else:
-              lines.append(f"✅ Đã phát hành đủ <b>{total_exp_g}/{total_exp_g}</b> nhóm firmware có asset hợp lệ.")
+              lines.append(f"✅ Đã xác thực đủ <b>{total_exp_g}/{total_exp_g}</b> nhóm firmware hợp lệ (build mới: {len(REBUILT_GROUPS)}, giữ nguyên không đổi: {total_exp_g - len(REBUILT_GROUPS)}).")
 
           if failed == 0 and len(tracked) == len(QUEUE) and not missing_g and fb_conc in ("not_needed", "success"):
-              if os.path.isfile(".github/scripts/build-board-catalog.py"):
-                  log(">>> [STEP 3.5/4] Updating unified 560+ board catalog (ota-manifest/catalog.json)...")
-                  subprocess.run(["python3", ".github/scripts/build-board-catalog.py"], check=False)
-              log(f">>> [STEP 4/4] All 6/6 builds & {total_exp_g}/{total_exp_g} release groups verified -> Dispatching Auto-Clean.yml...")
-              ac_id = dispatch_exact("Auto-Clean.yml", {})
-              clean_note = f"Triggered ({total_exp_g}/{total_exp_g} verified, run={ac_id})"
+              if len(QUEUE) == 0 and fb_conc == "not_needed":
+                  log(f">>> [STEP 4/4] All 6 branches & {total_exp_g}/{total_exp_g} release groups already at latest firmware commit -> 0 builds needed.")
+                  clean_note = "Skipped (0 changes today)"
+              else:
+                  if os.path.isfile(".github/scripts/build-board-catalog.py"):
+                      log(">>> [STEP 3.5/4] Updating unified 560+ board catalog (ota-manifest/catalog.json)...")
+                      try:
+                          subprocess.run(["python3", ".github/scripts/build-board-catalog.py"], check=False, timeout=180)
+                      except subprocess.TimeoutExpired:
+                          log("[WARN] build-board-catalog.py timed out after 180s")
+                  log(f">>> [STEP 4/4] All {len(QUEUE)}/{len(QUEUE)} scheduled builds & {total_exp_g}/{total_exp_g} release groups verified -> Dispatching Auto-Clean.yml...")
+                  ac_id = dispatch_exact("Auto-Clean.yml", {})
+                  clean_note = f"Triggered ({total_exp_g}/{total_exp_g} verified, run={ac_id})"
           else:
               log(f">>> [STEP 4/4] Skipping Auto-Clean.yml (failed={failed}, tracked={len(tracked)}/{len(QUEUE)}, missing_groups={len(missing_g)}, fallback={fb_conc})")
               clean_note = "Skipped to preserve rollback"
               if present_g:
                   if os.path.isfile(".github/scripts/build-board-catalog.py"):
                       log(">>> [STEP 4.5/4] Partial wave succeeded -> Updating catalog.json for published groups...")
-                      subprocess.run(["python3", ".github/scripts/build-board-catalog.py"], check=False)
+                      try:
+                          subprocess.run(["python3", ".github/scripts/build-board-catalog.py"], check=False, timeout=180)
+                      except subprocess.TimeoutExpired:
+                          log("[WARN] build-board-catalog.py timed out after 180s")
                   try:
                       log(">>> [STEP 4.6/4] Partial wave succeeded -> Dispatching firmware-finder-pages.yml...")
                       subprocess.run(
