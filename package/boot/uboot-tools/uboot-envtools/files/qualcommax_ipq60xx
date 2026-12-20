@@ -11,7 +11,8 @@ case "$board" in
 anysafe,e1|\
 8devices,mango-dvk|\
 8devices,mango-dvk-sfp|\
-cambiumnetworks,xe3-4)
+cambiumnetworks,xe3-4|\
+wallys,dr6018s)
 	ubootenv_add_mtd "0:APPSBLENV" "0x0" "0x10000" "0x10000"
 	;;
 glinet,gl-ax1800|\
@@ -31,6 +32,7 @@ netgear,wax214|\
 netgear,wax610|\
 netgear,wax610y|\
 tplink,eap610-outdoor|\
+tplink,eap620-hd-v2|\
 tplink,eap620-hd-v3|\
 tplink,eap623od-hd-v1|\
 tplink,eap625-outdoor-hd-v1)

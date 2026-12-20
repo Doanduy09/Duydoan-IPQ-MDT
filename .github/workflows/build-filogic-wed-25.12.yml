@@ -96,6 +96,7 @@ jobs:
           EVENT_REF: ${{ github.ref }}
           EVENT_SHA: ${{ github.sha }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PROBE_RELEASE_TOKEN: ${{ secrets.RELEASE_TOKEN }}
           HAS_RELEASE_TOKEN: ${{ secrets.RELEASE_TOKEN != '' }}
           RELEASE_ENABLED: ${{ github.event_name != 'workflow_dispatch' || inputs.release != false }}
           DEFAULT_BRANCH: ${{ github.event.repository.default_branch || 'master' }}
@@ -108,11 +109,17 @@ jobs:
             sha=${result%%$'\t'*}
           fi
           [[ "$sha" =~ ^[0-9a-f]{40}$ ]]
+          if [[ "$RELEASE_ENABLED" == "true" && "$HAS_RELEASE_TOKEN" == "true" ]]; then
+            if ! GH_TOKEN="$PROBE_RELEASE_TOKEN" gh api "repos/$GITHUB_REPOSITORY" --jq '.permissions.push' 2>/dev/null | grep -Fxq 'true'; then
+              echo "::warning::RELEASE_TOKEN invalid/expired; falling back to GITHUB_TOKEN"
+              HAS_RELEASE_TOKEN="false"
+            fi
+          fi
           if [[ "$RELEASE_ENABLED" == "true" && "$HAS_RELEASE_TOKEN" != "true" ]]; then
             wf_src=$(gh api "repos/$GITHUB_REPOSITORY/contents/.github/workflows?ref=$sha" --jq '[.[] | {name, sha}] | sort_by(.name)' 2>/dev/null || true)
             wf_def=$(gh api "repos/$GITHUB_REPOSITORY/contents/.github/workflows?ref=$DEFAULT_BRANCH" --jq '[.[] | {name, sha}] | sort_by(.name)' 2>/dev/null || true)
             if [[ -z "$wf_src" || -z "$wf_def" || "$wf_src" != "$wf_def" ]]; then
-              echo "::error::RELEASE_TOKEN secret is not configured and .github/workflows at $sha differs from $DEFAULT_BRANCH; GITHUB_TOKEN cannot create a release/tag for modified workflow files (HTTP 403). Sync .github/workflows with $DEFAULT_BRANCH or set RELEASE_TOKEN." >&2
+              echo "::error::RELEASE_TOKEN is unset or expired and .github/workflows at $sha differs from $DEFAULT_BRANCH; GITHUB_TOKEN cannot create a release/tag for modified workflow files (HTTP 403). Sync .github/workflows with $DEFAULT_BRANCH or refresh RELEASE_TOKEN." >&2
               exit 1
             fi
           fi
@@ -144,7 +151,6 @@ jobs:
                   "base_title": "MediaTek Filogic MT7981 AX3000 (mt_wifi + HNAT + WED Kernel 6.12)",
                   "short_release": "[25.12 · MT7981] Filogic AX3000 · K6.12 mt_wifi HNAT/WED",
                   "tag_base": "Duydoan-6.12-Filogic-MT7981-HNAT-WED",
-                  "copy_itb_to_bin": True,
               },
               {
                   "id": "mediatek-filogic-mt7986",
@@ -153,7 +159,6 @@ jobs:
                   "base_title": "MediaTek Filogic MT7986 AX4200/AX6000 ASUS & Others (mt_wifi + HNAT + WED Kernel 6.12)",
                   "short_release": "[25.12 · MT7986] Filogic AX4200/AX6000 · K6.12 mt_wifi HNAT/WED",
                   "tag_base": "Duydoan-6.12-Filogic-MT7986-HNAT-WED",
-                  "copy_itb_to_bin": True,
               },
           ]
 
@@ -174,8 +179,10 @@ jobs:
                       "job_title": f"[filogic-wed-25.12] {d['base_title']} {badge}",
                       "tag_prefix": tag_prefix,
                       "release_title": f"{d['short_release']} · {short_pw}",
-                      "copy_itb_to_bin": d["copy_itb_to_bin"],
                   })
+          rep_idx = next((i for i, x in enumerate(include) if x.get("passwall")), 0)
+          for idx, it in enumerate(include):
+              it["save_shared_dl"] = (idx == rep_idx)
           print(json.dumps({"include": include}))
           PYEOF
           MATRIX=$(cat matrix.json)
@@ -284,22 +291,7 @@ jobs:
             exit 1
           fi
 
-          python3 - << 'PYEOF'
-          import json, os, re
-          mf = "scripts/projectsmirrors.json"
-          if os.path.isfile(mf):
-              with open(mf, "r", encoding="utf-8") as f:
-                  data = json.load(f)
-              bad = re.compile(r"(\.cn/|tencent|aliyun)", re.I)
-              for k, v in list(data.items()):
-                  if isinstance(v, list):
-                      filtered = [u for u in v if not bad.search(str(u))]
-                      if filtered:
-                          data[k] = filtered
-              with open(mf, "w", encoding="utf-8") as f:
-                  json.dump(data, f, indent="\t")
-                  f.write("\n")
-          PYEOF
+          bash .github/scripts/prepare-build-host.sh --mirrors-only
           df -h
 
       - name: Compute 3-Tier CI Cache Keys (filogic-wed-25.12 / ${{ matrix.id }})
@@ -559,9 +551,10 @@ jobs:
           CCACHE_DIR: /mnt/build_wrt/.ccache
           CCACHE_COMPILERCHECK: content
           CCACHE_NOHASHDIR: "true"
-          CCACHE_MAXSIZE: 350M
+          CCACHE_MAXSIZE: 280M
           CCACHE_COMPRESS: 1
           CMAKE_POLICY_VERSION_MINIMUM: "3.5"
+          DOANDUY_CI_PRUNE_HOST_BUILD: "1"
         run: |
           rm -rf /mnt/build_wrt/toolchain-stage
           echo "Compiling [filogic-wed-25.12] ${{ matrix.title }} with $(nproc) threads..."
@@ -571,9 +564,9 @@ jobs:
           printf 'OTA_GROUP=%s\nOTA_BRANCH=%s\nOTA_STACK=%s\nOTA_PASSWALL=%s\nOTA_SOURCE_SHA=%s\nOTA_VERSION=%s\n' \
             "${{ matrix.tag_prefix }}" "filogic-wed-25.12" "${{ env.EXPECTED_BUILD_STACK }}" "${{ matrix.passwall }}" \
             "${{ env.RELEASE_SOURCE_SHA }}" "${BUILD_DATE}-r${{ github.run_id }}-a${{ github.run_attempt }}" > files/etc/doanduy_ota
-          ccache -M 350M || true
+          ccache -M "$CCACHE_MAXSIZE" || true
           make -j"$(nproc)" -l"$(($(nproc) + 2))" || make -j1 V=s
-          ccache -M 350M -c || true
+          ccache -M "$CCACHE_MAXSIZE" -c || true
           ccache -s || true
           echo "status=success" >> "$GITHUB_OUTPUT"
 
@@ -597,13 +590,13 @@ jobs:
 
       - name: Stage Bounded Source Tarballs for dl Cache
         id: dl-stage
-        if: steps.compile.outputs.status == 'success' && inputs.modem_revision == '' && steps.dl-download.outputs.dl_grew == '1'
+        if: steps.compile.outputs.status == 'success' && inputs.modem_revision == '' && steps.dl-download.outputs.dl_grew == '1' && matrix.save_shared_dl == true
         run: |
           python3 .github/scripts/ci-cache-helper.py prepare-dl-stage \
             --dl-dir /mnt/build_wrt/dl --stage-dir /mnt/build_wrt/dl_cache_stage
 
       - name: Save Shared Source Tarball Cache (dl)
-        if: steps.compile.outputs.status == 'success' && inputs.modem_revision == '' && steps.dl-download.outputs.dl_grew == '1'
+        if: steps.compile.outputs.status == 'success' && inputs.modem_revision == '' && steps.dl-download.outputs.dl_grew == '1' && matrix.save_shared_dl == true
         uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5
         with:
           key: ${{ steps.cache-keys.outputs.dl_key }}
@@ -617,14 +610,6 @@ jobs:
                  /mnt/build_wrt/staging_dir/target-* /mnt/build_wrt/staging_dir/packages "$GITHUB_WORKSPACE/tmp"
           cd "${{ matrix.target_dir }}"
           rm -rf packages kernel-debug.tar.zst
-          if [ "${{ matrix.copy_itb_to_bin }}" = "true" ]; then
-            for itb in *sysupgrade.itb; do
-              case "$itb" in
-                *initramfs*|*viettel_32x6*|*viettel_nr3053*|*-ubootmod*) continue ;;
-              esac
-              [ -f "$itb" ] && [ ! -f "${itb%.itb}.bin" ] && cp -f "$itb" "${itb%.itb}.bin"
-            done
-          fi
           echo "FIRMWARE=$PWD" >> "$GITHUB_ENV"
           [ -n "${BUILD_DATE:-}" ] || echo "BUILD_DATE=$(date +'%Y.%m.%d-%H%M')" >> "$GITHUB_ENV"
           echo "status=success" >> "$GITHUB_OUTPUT"
@@ -1005,6 +990,7 @@ jobs:
         if: steps.check.outputs.has_fallback == 'true'
         env:
           ART_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          FALLBACK_GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GH_TOKEN: ${{ secrets.RELEASE_TOKEN || secrets.GITHUB_TOKEN }}
           OTA_USIGN_SECKEY: ${{ secrets.OTA_USIGN_SECKEY }}
           HAS_RELEASE_TOKEN: ${{ secrets.RELEASE_TOKEN != '' }}
@@ -1012,11 +998,18 @@ jobs:
           EXPECTED_RELEASE_SOURCE_SHA: ${{ needs.plan.outputs.source_sha }}
         run: |
           set -euo pipefail
+          if [[ "$HAS_RELEASE_TOKEN" == "true" ]]; then
+            if ! gh api "repos/$GITHUB_REPOSITORY" --jq '.permissions.push' 2>/dev/null | grep -Fxq 'true'; then
+              echo "::warning::RELEASE_TOKEN invalid/expired; falling back to GITHUB_TOKEN"
+              export GH_TOKEN="$ART_TOKEN"
+              HAS_RELEASE_TOKEN="false"
+            fi
+          fi
           if [[ "$HAS_RELEASE_TOKEN" != "true" ]]; then
             wf_src=$(GH_TOKEN="$ART_TOKEN" gh api "repos/$GITHUB_REPOSITORY/contents/.github/workflows?ref=$EXPECTED_RELEASE_SOURCE_SHA" --jq '[.[] | {name, sha}] | sort_by(.name)')
             wf_def=$(GH_TOKEN="$ART_TOKEN" gh api "repos/$GITHUB_REPOSITORY/contents/.github/workflows?ref=$DEFAULT_BRANCH" --jq '[.[] | {name, sha}] | sort_by(.name)')
             if [[ "$wf_src" != "$wf_def" ]]; then
-              echo "::error::Workflow drift detected before publish: .github/workflows at $EXPECTED_RELEASE_SOURCE_SHA differs from $DEFAULT_BRANCH and RELEASE_TOKEN is unset (GITHUB_TOKEN would hit HTTP 403)." >&2
+              echo "::error::Workflow drift detected before publish: .github/workflows at $EXPECTED_RELEASE_SOURCE_SHA differs from $DEFAULT_BRANCH and RELEASE_TOKEN is unset/expired (GITHUB_TOKEN would hit HTTP 403)." >&2
               exit 1
             fi
           fi
@@ -1059,6 +1052,7 @@ jobs:
     timeout-minutes: 20
     env:
       ART_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      FALLBACK_GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       REL_TOKEN: ${{ secrets.RELEASE_TOKEN || secrets.GITHUB_TOKEN }}
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       GH_REPO: ${{ github.repository }}

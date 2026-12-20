@@ -22,6 +22,7 @@ preinit_mount_factory_partitions() {
 		preinit_mount_factory_data "runtime_data"
 		;;
 	tplink,eap610-outdoor|\
+	tplink,eap620-hd-v2|\
 	tplink,eap620-hd-v3|\
 	tplink,eap620hd-v1|\
 	tplink,eap623od-hd-v1|\

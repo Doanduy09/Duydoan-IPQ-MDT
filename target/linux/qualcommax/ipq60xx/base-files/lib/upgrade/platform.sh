@@ -31,8 +31,34 @@ platform_check_image() {
 	return 0;
 }
 
+RAMFS_COPY_BIN="$RAMFS_COPY_BIN yafut"
+
+platform_do_upgrade_mikrotik_nand() {
+	local fw_mtd board_dir
+
+	CI_KERNPART=none
+
+	fw_mtd=$(find_mtd_part kernel)
+	fw_mtd="${fw_mtd/block/}"
+	[ -n "$fw_mtd" ] || return 1
+
+	board_dir=$(tar tf "$1" | grep -m 1 '^sysupgrade-.*/$')
+	board_dir=${board_dir%/}
+	[ -n "$board_dir" ] || return 1
+
+	mtd erase kernel || return 1
+
+	tar xf "$1" "${board_dir}/kernel" -O | \
+		yafut -d "$fw_mtd" -w -i - -o kernel -m 0755 || return 1
+
+	nand_do_upgrade "$1"
+}
+
 platform_do_upgrade() {
 	case "$(board_name)" in
+	mikrotik,chateau-5g-r17-ax)
+		platform_do_upgrade_mikrotik_nand "$1"
+		;;
 	alfa-network,ap120c-ax)
 		CI_UBIPART="rootfs_1"
 		alfa_bootconfig_rootfs_rotate "0:BOOTCONFIG" "148"
@@ -82,10 +108,18 @@ platform_do_upgrade() {
 		nand_do_upgrade "$1"
 		;;
 	tplink,eap610-outdoor|\
+	tplink,eap620-hd-v2|\
 	tplink,eap620-hd-v3|\
 	tplink,eap623od-hd-v1|\
 	tplink,eap625-outdoor-hd-v1)
 		tplink_do_upgrade "$1"
+		;;
+	wallys,dr6018s)
+		CI_UBIPART="rootfs"
+		remove_oem_ubi_volume debug
+		remove_oem_ubi_volume wifi_fw
+		remove_oem_ubi_volume ubi_rootfs
+		nand_do_upgrade "$1"
 		;;
 	yuncore,fap650)
 		[ "$(fw_printenv -n owrt_env_ver 2>/dev/null)" != "7" ] && yuncore_fap650_env_setup

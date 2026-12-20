@@ -21,7 +21,8 @@ ipq807x_setup_interfaces()
 	zte,mf269-stock)
 		ucidef_set_interfaces_lan_wan "lan" "wan"
 		;;
-	asus,rt-ax89x)
+	asus,rt-ax89x-b1|\
+	asus,rt-ax89x-b2)
 		ucidef_set_interfaces_lan_wan "lan1 lan2 lan3 lan4 lan5 lan6 lan7 lan8 10g-sfp 10g-copper" "wan"
 		;;
 	arcadyan,aw1000|\
@@ -29,6 +30,7 @@ ipq807x_setup_interfaces()
 	dynalink,dl-wrx36|\
 	linksys,mx5300|\
 	linksys,mx8500|\
+	netgear,rbr850|\
 	xiaomi,ax9000|\
 	xiaomi,ax9000-stock|\
 	zbtlink,zbt-z800ax)
@@ -57,6 +59,9 @@ ipq807x_setup_interfaces()
 		;;
 	netgear,rax120v2)
 		ucidef_set_interfaces_lan_wan "lan1 lan2 lan3 lan4 lan5" "wan"
+		;;
+	netgear,rbs850)
+		ucidef_set_interface_lan "lan1 lan2 lan3 lan4" "dhcp"
 		;;
 	netgear,sxr80|\
 	netgear,sxs80)

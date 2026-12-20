@@ -70,6 +70,9 @@ kt,ar06-012h)
 	ucidef_set_led_netdev "wan-port-link" "WAN-PORT-LINK-TRAFFIC" "green:wan" "wan" "link link_10 link_100 link_1000 half_duplex full_duplex tx rx"
 	ucidef_set_led_netdev "wlan" "WLAN" "green:wifi" "phy0-ap0" "link tx rx"
 	;;
+mikrotik,chateau-5g-r17-ax)
+	ucidef_set_led_netdev "eth" "ETH" "green:lan" "br-lan" "tx rx link"
+	;;
 esac
 
 board_config_flush
