@@ -1,0 +1,42 @@
+// SPDX-License-Identifier: GPL-2.0-or-later OR MIT
+
+/dts-v1/;
+
+#include "ipq5018-cudy-p5.dtsi"
+
+/ {
+	model = "Cudy P5";
+	compatible = "cudy,p5", "qcom,ipq5018";
+
+	gpio-export {
+		modem-power {
+			gpio-export,name = "modem-power";
+			gpio-export,output = <0>;
+			gpios = <&tlmm 35 GPIO_ACTIVE_LOW>;
+		};
+
+		modem-reset {
+			gpio-export,name = "modem-reset";
+			gpio-export,output = <0>;
+			gpios = <&tlmm 30 GPIO_ACTIVE_HIGH>;
+		};
+	};
+};
+
+&qpic_nand {
+	nand@0 {
+		partitions {
+			partition@7c0000 {
+				label = "rootfs";
+				reg = <0x07c0000 0x2400000>;
+				linux,rootfs;
+			};
+
+			partition@2bc0000 {
+				label = "rootfs_1";
+				reg = <0x2bc0000 0x2400000>;
+				read-only;
+			};
+		};
+	};
+};

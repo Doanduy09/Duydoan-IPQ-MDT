@@ -1,8 +1,111 @@
 #!/usr/bin/env bash
-# [VERIFIED-GOLDEN: part2-prepare-build-host | 2026-11-26 | DO NOT MODIFY UNLESS TARGETED]
+# [VERIFIED-GOLDEN: part2-prepare-build-host | 2026-12-20 | DO NOT MODIFY UNLESS TARGETED]
 # SPDX-License-Identifier: MIT
-# Reuse GitHub runner Go, LLVM/BPF, and skip Host Python PGO to cut OpenWrt build time.
+# Strip Mainland China slow/blocked mirrors across all branches (projectsmirrors.json & download.pl),
+# reuse GitHub runner Go, LLVM/BPF, and skip Host Python PGO to cut OpenWrt build time.
 set -euo pipefail
+
+# Idempotently sanitize tarball mirrors in scripts/projectsmirrors.json AND scripts/download.pl (LEDE/25.12/master).
+python3 - << 'PYMIRROR'
+import json, os, re, shutil, subprocess, sys
+
+BAD_MIRROR_RE = re.compile(
+    r"https?://(?:[^/\"'\s]+\.)?(?:aliyun\.com|aliyuncs\.com|tencent\.com|myqcloud\.com|huaweicloud\.com|163\.com|sohu\.com|cooluc\.com|ghproxy\.com|gh-proxy\.com|ghp\.ci|gitee\.com|coding\.net|openwrt\.ai|[a-z0-9-]+\.cn)(?=[/\"'\s]|$)",
+    re.I,
+)
+
+mf = "scripts/projectsmirrors.json"
+if os.path.isfile(mf):
+    with open(mf, "r", encoding="utf-8") as f:
+        data = json.load(f)
+    changed = False
+    for k, v in list(data.items()):
+        if isinstance(v, list):
+            filtered = [u for u in v if not BAD_MIRROR_RE.search(str(u))]
+            if filtered and filtered != v:
+                data[k] = filtered
+                changed = True
+    if changed:
+        with open(mf, "w", encoding="utf-8", newline="\n") as f:
+            json.dump(data, f, indent="\t")
+            f.write("\n")
+        print(f"Mirror guard: stripped China mirrors from {mf}")
+
+dl_pl = "scripts/download.pl"
+if os.path.isfile(dl_pl):
+    with open(dl_pl, "r", encoding="utf-8") as f:
+        orig = f.read()
+    if BAD_MIRROR_RE.search(orig):
+        FALLBACK_BY_TAG = {
+            "@GNU": '"https://ftp.gnu.org/gnu/$1"',
+            "@KERNEL": '"https://cdn.kernel.org/pub/$dir"',
+            "@DEBIAN": '"https://ftp.debian.org/debian/$1"',
+            "@APACHE": '"https://archive.apache.org/dist/$1"',
+            "@GNOME": '"https://download.gnome.org/sources/$1"',
+            "@SAVANNAH": '"https://download.savannah.nongnu.org/releases/$1"',
+            "@SF": '"https://downloads.sourceforge.net/$1"',
+        }
+        out_lines = []
+        cur_tag = ""
+        cur_indent = "\t\t"
+        tag_kept = 0
+        tag_stripped = 0
+
+        def flush_fallback_if_empty():
+            global tag_kept, tag_stripped
+            if cur_tag and tag_stripped > 0 and tag_kept == 0 and cur_tag in FALLBACK_BY_TAG:
+                out_lines.append(f"{cur_indent}push @mirrors, {FALLBACK_BY_TAG[cur_tag]};\n")
+            tag_kept = 0
+            tag_stripped = 0
+
+        in_kernel_foreach = False
+        tag_re = re.compile(r"\\@(GNU|KERNEL|DEBIAN|APACHE|GNOME|SAVANNAH|SF)\b")
+        push_re = re.compile(r"^([ \t]*)push\s+\@mirrors\s*,.*;\s*(?:#.*)?$")
+        for ln in orig.splitlines(keepends=True):
+            exp_ln = ln.expandtabs(8)
+            lead_spaces = len(exp_ln) - len(exp_ln.lstrip(" "))
+            if cur_tag == "@KERNEL" and in_kernel_foreach and re.match(r"^\s*}\s*$", ln) and lead_spaces <= 16:
+                flush_fallback_if_empty()
+                in_kernel_foreach = False
+            elif lead_spaces <= 8 and (re.match(r"^\s*}\s*els(?:if|e)\b", ln) or (cur_tag and re.match(r"^\s*}\s*$", ln))):
+                flush_fallback_if_empty()
+                cur_tag = ""
+                in_kernel_foreach = False
+            m_tag = tag_re.search(ln)
+            if m_tag:
+                cur_tag = "@" + m_tag.group(1)
+                in_kernel_foreach = False
+            if cur_tag == "@KERNEL" and re.search(r"\bforeach\s+my\s+\$dir\b", ln):
+                in_kernel_foreach = True
+            m_push = push_re.match(ln)
+            if m_push:
+                cur_indent = m_push.group(1)
+                if BAD_MIRROR_RE.search(ln):
+                    tag_stripped += 1
+                    continue
+                tag_kept += 1
+            out_lines.append(ln)
+        flush_fallback_if_empty()
+        patched = "".join(out_lines)
+        if patched != orig:
+            bak = dl_pl + ".bak"
+            shutil.copyfile(dl_pl, bak)
+            with open(dl_pl, "w", encoding="utf-8", newline="\n") as f:
+                f.write(patched)
+            if shutil.which("perl"):
+                chk = subprocess.run(["perl", "-c", dl_pl], capture_output=True, text=True)
+                if chk.returncode != 0:
+                    shutil.move(bak, dl_pl)
+                    print(f"::error::perl -c failed after patching {dl_pl}: {chk.stderr}", file=sys.stderr)
+                    sys.exit(1)
+            if os.path.exists(bak):
+                os.remove(bak)
+            print(f"Mirror guard: stripped China mirrors from {dl_pl}")
+PYMIRROR
+
+if [ "${1:-}" = "--mirrors-only" ]; then
+	exit 0
+fi
 
 GO_ROOT=$(go env GOROOT)
 test -x "$GO_ROOT/bin/go"

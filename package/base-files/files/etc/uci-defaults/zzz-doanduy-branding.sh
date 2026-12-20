@@ -55,7 +55,7 @@ uci -q set uhttpd.main.network_timeout='120'
 uci -q set uhttpd.main.script_timeout='180'
 uci -q commit uhttpd
 if uci -q get rpcd.@rpcd[0] >/dev/null 2>&1; then
-    uci -q set rpcd.@rpcd[0].timeout='120'
+    uci -q set rpcd.@rpcd[0].timeout='180'
     uci -q commit rpcd
 fi
 

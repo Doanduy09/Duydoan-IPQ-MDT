@@ -3,7 +3,7 @@
 PART_NAME=firmware
 REQUIRE_IMAGE_METADATA=1
 
-RAMFS_COPY_BIN='dumpimage fw_printenv fw_setenv head seq'
+RAMFS_COPY_BIN='cmp dumpimage fw_printenv fw_setenv head seq'
 RAMFS_COPY_DATA='/etc/fw_env.config /var/lock/fw_printenv.lock'
 
 fritzbox_remove_oem_ubi_volumes() {
@@ -172,8 +172,99 @@ linksys_mx_pre_upgrade() {
 	fi
 }
 
+cudy_p5_set_bootslot() {
+	local bootconfig_idx
+	local bootconfig1_idx
+	local image="/tmp/cudy-p5-bootconfig.bin"
+	local verify="/tmp/cudy-p5-bootconfig.verify"
+	local idx
+
+	bootconfig_idx="$(find_mtd_index "0:bootconfig")"
+	bootconfig1_idx="$(find_mtd_index "0:bootconfig1")"
+
+	if [ -z "$bootconfig_idx" ] || [ -z "$bootconfig1_idx" ]; then
+		echo "cannot find Cudy P5 bootconfig partitions"
+		return 1
+	fi
+
+	dd if="/dev/mtd$bootconfig_idx" of="$image" bs=128k count=2 2>/dev/null || {
+		echo "failed to read bootconfig"
+		return 1
+	}
+
+	validate_bootconfig_magic "$image" || return 1
+	set_bootconfig_primaryboot "$image" rootfs 0 || return 1
+
+	if [ "$(get_bootconfig_primaryboot "$image" rootfs)" != "0" ]; then
+		echo "failed to prepare rootfs_1 boot selection"
+		return 1
+	fi
+
+	for idx in "$bootconfig1_idx" "$bootconfig_idx"; do
+		mtd write "$image" "/dev/mtd$idx" 2>/dev/null || {
+			echo "failed to write /dev/mtd$idx"
+			return 1
+		}
+
+		dd if="/dev/mtd$idx" of="$verify" bs=128k count=2 2>/dev/null || {
+			echo "failed to read back /dev/mtd$idx"
+			return 1
+		}
+
+		cmp -s "$image" "$verify" || {
+			echo "bootconfig verification failed for /dev/mtd$idx"
+			return 1
+		}
+	done
+
+	rm -f "$image" "$verify"
+	return 0
+}
+
+cudy_p5_do_upgrade() {
+	CI_UBIPART="rootfs"
+
+	remove_oem_ubi_volume ubi_rootfs
+	sync
+
+	if ! nand_do_flash_file "$1"; then
+		echo "failed to write OpenWrt rootfs slot"
+		nand_do_upgrade_failed
+		return 1
+	fi
+
+	if ! cudy_p5_set_bootslot; then
+		echo "OpenWrt rootfs slot was written, but boot slot selection failed"
+		nand_do_upgrade_failed
+		return 1
+	fi
+
+	nand_do_upgrade_success
+}
+
+cudy_p5_check_single_rootfs() {
+	local idx
+
+	idx="$(find_mtd_index rootfs)"
+	if [ -z "$idx" ] || [ "$(cat "/sys/class/mtd/mtd$idx/size")" != 126091264 ]; then
+		echo "Cudy P5 U-Boot mod requires a 120.25 MiB rootfs partition"
+		return 1
+	fi
+}
+
 platform_check_image() {
-	return 0;
+	case "$(board_name)" in
+	cudy,p5-ubootmod)
+		cudy_p5_check_single_rootfs &&
+			nand_do_platform_check "$(board_name)" "$1"
+		;;
+	cudy,p5)
+		nand_do_platform_check "$(board_name)" "$1"
+		;;
+	*)
+		return 0
+		;;
+	esac
 }
 
 platform_pre_upgrade() {
@@ -189,6 +280,17 @@ platform_pre_upgrade() {
 
 platform_do_upgrade() {
 	case "$(board_name)" in
+	cudy,p5)
+		cudy_p5_do_upgrade "$1"
+		;;
+	cudy,p5-ubootmod)
+		cudy_p5_check_single_rootfs || {
+			nand_do_upgrade_failed
+			return 1
+		}
+		CI_UBIPART="rootfs"
+		nand_do_upgrade "$1"
+		;;
 	avm,fritzbox-4050)
 		sync
 		CI_KERNPART="fit0"
@@ -331,6 +433,38 @@ platform_do_upgrade() {
 		remove_oem_ubi_volume ubi_rootfs
 		remove_oem_ubi_volume bt_fw
 		remove_oem_ubi_volume wifi_fw
+		nand_do_upgrade "$1"
+		;;
+	xiaomi,cr8806)
+		local slot=0
+
+		CI_UBIPART="rootfs"
+		if grep -q 'ubi.mtd=rootfs_1' /proc/cmdline; then
+			CI_UBIPART="rootfs_1"
+			slot=1
+		fi
+		printf '%s\n' \
+			"flag_last_success $slot" \
+			"flag_ota_reboot 0" \
+			"flag_try_sys1_failed 0" \
+			"flag_try_sys2_failed 0" \
+			"flag_boot_rootfs $slot" \
+			"boot_wait on" \
+			"uart_en 1" > /tmp/xiaomi-env
+		fw_setenv -s /tmp/xiaomi-env
+		nand_do_upgrade "$1"
+		;;
+	xiaomi,redmi-ax3000-ubootmod)
+		printf '%s\n' \
+			"flag_last_success 0" \
+			"flag_ota_reboot 0" \
+			"flag_try_sys1_failed 0" \
+			"flag_try_sys2_failed 0" \
+			"flag_boot_rootfs 0" \
+			"boot_wait on" \
+			"uart_en 1" > /tmp/xiaomi-env
+		fw_setenv -s /tmp/xiaomi-env
+		CI_UBIPART="rootfs"
 		nand_do_upgrade "$1"
 		;;
 	xiaomi,ax6000|\

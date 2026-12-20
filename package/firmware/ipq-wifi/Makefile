@@ -13,6 +13,11 @@ PKG_FLAGS:=nonshared
 
 include $(INCLUDE_DIR)/package.mk
 
+define Build/Prepare
+	$(call Build/Prepare/Default)
+	$(if $(wildcard ./files/board-*),$(CP) ./files/board-* $(PKG_BUILD_DIR)/)
+endef
+
 define Build/Compile
 endef
 
@@ -44,6 +49,7 @@ ALLWIFIBOARDS:= \
 	cmcc_mr3000d-ci \
 	cmcc_rm2-6 \
 	compex_wpq873 \
+	cudy_p5 \
 	dynalink_dl-wrx36 \
 	edgecore_eap102 \
 	edimax_cax1800 \
@@ -125,6 +131,7 @@ ALLWIFIBOARDS:= \
 	xiaomi_aiot-ac2350 \
 	xiaomi_ax3600 \
 	xiaomi_ax6000 \
+	xiaomi_cr8806 \
 	xiaomi_ax9000 \
 	xiaomi_redmi-ax5400 \
 	xunison_exigo-hub-d50-5g \
@@ -265,6 +272,7 @@ $(eval $(call generate-ipq-wifi-package,cambiumnetworks_xe34,Cambium Networks XE
 $(eval $(call generate-ipq-wifi-package,cmcc_mr3000d-ci,CMCC MR3000D-CI))
 $(eval $(call generate-ipq-wifi-package,cmcc_rm2-6,CMCC RM2-6))
 $(eval $(call generate-ipq-wifi-package,compex_wpq873,Compex WPQ-873))
+$(eval $(call generate-ipq-wifi-package,cudy_p5,Cudy P5))
 $(eval $(call generate-ipq-wifi-package,dynalink_dl-wrx36,Dynalink DL-WRX36))
 $(eval $(call generate-ipq-wifi-package,edgecore_eap102,Edgecore EAP102))
 $(eval $(call generate-ipq-wifi-package,edimax_cax1800,Edimax CAX1800))
@@ -346,6 +354,7 @@ $(eval $(call generate-ipq-wifi-package,wallys_dr6018s,Wallys DR6018S))
 $(eval $(call generate-ipq-wifi-package,xiaomi_aiot-ac2350,Xiaomi AIoT AC2350))
 $(eval $(call generate-ipq-wifi-package,xiaomi_ax3600,Xiaomi AX3600))
 $(eval $(call generate-ipq-wifi-package,xiaomi_ax6000,Xiaomi AX6000))
+$(eval $(call generate-ipq-wifi-package,xiaomi_cr8806,Xiaomi CR8806))
 $(eval $(call generate-ipq-wifi-package,xiaomi_ax9000,Xiaomi AX9000))
 $(eval $(call generate-ipq-wifi-package,xiaomi_redmi-ax5400,Xiaomi Redmi AX5400))
 $(eval $(call generate-ipq-wifi-package,xunison_exigo-hub-d50-5g,Xunison Exigo Hub D50 5G))

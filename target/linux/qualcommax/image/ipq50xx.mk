@@ -122,6 +122,44 @@ define Device/cmcc_rax3000q
 endef
 TARGET_DEVICES += cmcc_rax3000q
 
+define Device/cudy_p5
+	$(call Device/FitImageLzma)
+	$(call Device/UbiFit)
+	DEVICE_VENDOR := Cudy
+	DEVICE_MODEL := P5
+	DEVICE_DTS := ipq5018-cudy-p5
+	DEVICE_DTS_CONFIG := config@mp03.3
+	SOC := ipq5018
+	BLOCKSIZE := 128k
+	PAGESIZE := 2048
+	IMAGE_SIZE := 36864k
+	NAND_SIZE := 128m
+	DEVICE_PACKAGES := \
+		ath11k-firmware-ipq5018-qcn6122 \
+		ipq-wifi-cudy_p5 \
+		zram-swap \
+		kmod-usb3 \
+		kmod-usb-serial-option \
+		kmod-usb-net-qmi-wwan \
+		kmod-usb-net-cdc-ether \
+		kmod-usb-net-cdc-mbim \
+		uqmi \
+		umbim \
+		kmod-mhi-pci-generic \
+		kmod-mhi-net \
+		kmod-mhi-wwan-ctrl \
+		kmod-mhi-wwan-mbim
+endef
+TARGET_DEVICES += cudy_p5
+
+define Device/cudy_p5-ubootmod
+	$(call Device/cudy_p5)
+	DEVICE_VARIANT := U-Boot mod
+	DEVICE_DTS := ipq5018-cudy-p5-ubootmod
+	IMAGE_SIZE := 123136k
+endef
+TARGET_DEVICES += cudy_p5-ubootmod
+
 define Device/elecom_wrc-x3000gs2
 	$(call Device/FitImageLzma)
 	DEVICE_VENDOR := ELECOM
@@ -470,6 +508,62 @@ define Device/xiaomi_ax6000
 		ipq-wifi-xiaomi_ax6000
 endef
 TARGET_DEVICES += xiaomi_ax6000
+
+define Device/xiaomi_cr8806
+	$(call Device/FitImage)
+	$(call Device/UbiFit)
+	DEVICE_VENDOR := Xiaomi
+	DEVICE_MODEL := CR8806
+	DEVICE_VARIANT := M79
+	DEVICE_ALT0_VENDOR := Xiaomi
+	DEVICE_ALT0_MODEL := CR8808
+	DEVICE_ALT0_VARIANT := M79
+	DEVICE_ALT1_VENDOR := Xiaomi
+	DEVICE_ALT1_MODEL := CR8809
+	DEVICE_ALT1_VARIANT := M79
+	DEVICE_ALT2_VENDOR := Xiaomi
+	DEVICE_ALT2_MODEL := Redmi AX3000
+	DEVICE_ALT2_VARIANT := M81
+	DEVICE_DTS := ipq5018-cr8806
+	DEVICE_DTS_CONFIG := config@mp02.1
+	SOC := ipq5018
+	BLOCKSIZE := 128k
+	PAGESIZE := 2048
+	IMAGE_SIZE := 36864k
+	NAND_SIZE := 128m
+	DEVICE_PACKAGES := \
+		ath11k-firmware-ipq5018-qcn6122 \
+		ipq-wifi-xiaomi_cr8806
+endef
+TARGET_DEVICES += xiaomi_cr8806
+
+define Device/xiaomi_redmi-ax3000-ubootmod
+	$(call Device/FitImage)
+	$(call Device/UbiFit)
+	DEVICE_VENDOR := Xiaomi
+	DEVICE_MODEL := Redmi AX3000
+	DEVICE_VARIANT := M81 (single rootfs layout)
+	DEVICE_ALT0_VENDOR := Xiaomi
+	DEVICE_ALT0_MODEL := CR8806
+	DEVICE_ALT0_VARIANT := M79 (single rootfs layout)
+	DEVICE_ALT1_VENDOR := Xiaomi
+	DEVICE_ALT1_MODEL := CR8808
+	DEVICE_ALT1_VARIANT := M79 (single rootfs layout)
+	DEVICE_ALT2_VENDOR := Xiaomi
+	DEVICE_ALT2_MODEL := CR8809
+	DEVICE_ALT2_VARIANT := M79 (single rootfs layout)
+	DEVICE_DTS := ipq5018-redmi-ax3000-ubootmod
+	DEVICE_DTS_CONFIG := config@mp02.1
+	SOC := ipq5018
+	BLOCKSIZE := 128k
+	PAGESIZE := 2048
+	IMAGE_SIZE := 120320k
+	NAND_SIZE := 128m
+	DEVICE_PACKAGES := \
+		ath11k-firmware-ipq5018-qcn6122 \
+		ipq-wifi-xiaomi_cr8806
+endef
+TARGET_DEVICES += xiaomi_redmi-ax3000-ubootmod
 
 define Device/xiaomi_redmi-ax5400
 	$(call Device/xiaomi_ipq50xx_ax_base)

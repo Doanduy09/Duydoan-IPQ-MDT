@@ -11,6 +11,7 @@ case "$board" in
 cmcc,mr3000d-ci|\
 cmcc,pz-l8|\
 cmcc,rax3000q|\
+cudy,p5-ubootmod|\
 elecom,wrc-x3000gs2|\
 elecom,wrc-x3000gst2|\
 glinet,gl-x2000|\
@@ -44,6 +45,8 @@ yuncore,ax850)
 	ubootenv_add_mtd "0:APPSBLENV" "0x0" "0x10000" "0x10000"
 	;;
 xiaomi,ax6000|\
+xiaomi,cr8806|\
+xiaomi,redmi-ax3000-ubootmod|\
 xiaomi,redmi-ax5400)
 	ubootenv_add_mtd "0:appsblenv" "0x0" "0x10000" "0x20000"
 	ubootenv_add_sys_mtd "bdata" "0x0" "0x10000" "0x20000"
