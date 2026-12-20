@@ -1,17 +1,18 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
-# [VERIFIED-GOLDEN: gh-release-batched-publisher-v26g | 2026-12-19 | DO NOT MODIFY UNLESS TARGETED]
+# [VERIFIED-GOLDEN: gh-release-batched-publisher-v27-parallel | 2026-12-20 | DO NOT MODIFY UNLESS TARGETED]
 """
-Atomic & Secondary-Rate-Limit-Resilient GitHub Release Publisher for OpenWrt CI.
+Atomic & Secondary-Rate-Limit-Resilient Parallel GitHub Release Publisher for OpenWrt CI.
 1. Filters only top-level regular files in FIRMWARE_DIR (skips u-boot-* dirs & release_notes.md).
 2. Creates a draft pinned to the checked-out firmware source commit.
-3. Uploads assets in paced batches (15 files/batch, 1.5s pacing) with exponential backoff
-   on GitHub secondary rate limits (HTTP 403/429/5xx) and per-file fallback.
-4. Publishes release (--draft=false) only after 100% of assets succeed.
+3. Uploads assets concurrently with token-bucket start pacing (~5.5-6.2 req/s aggregate) +
+   Retry-After & exponential backoff on HTTP 403/422/429/5xx.
+4. Publishes release (--draft=false) only after 100% of assets & SHA-256 digests match.
 """
 
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor, as_completed
 import datetime
 import hashlib
 import json
@@ -23,13 +24,19 @@ import subprocess
 import sys
 import tarfile
 import tempfile
+import threading
 import time
 import urllib.error
 import urllib.parse
 import urllib.request
 
 BATCH_SIZE = 15
-PACE_SECONDS = 1.5
+PACE_SECONDS = 0.0
+DEFAULT_ASSET_UPLOAD_THREADS = 3
+DEFAULT_UPLOAD_START_INTERVAL = 0.20
+_REMOTE_MAP_LOCK = threading.Lock()
+_UPLOAD_PACE_LOCK = threading.Lock()
+_NEXT_UPLOAD_TS = 0.0
 BACKOFF_SCHEDULE = [20, 45, 90, 150, 240]
 SKIP_NAMES = {"release_notes.md", "release-fallback.json"}
 ORPHAN_RAM_BL2_RE = re.compile(r"(?:^|[-_])ram-[a-z0-9_-]*-bl2\.bin$", re.I)
@@ -299,7 +306,11 @@ def write_checksums(fw_dir: str, assets: list[str], expected: dict[str, str]) ->
 CHECKSUM_LINE_RE = re.compile(r"^([0-9a-f]{64}) \*(.+)$")
 
 
-def verify_prepared_checksums(checksum_path: str, assets: list[str], expected: dict[str, str]) -> None:
+def verify_prepared_checksums(
+    checksum_path: str,
+    assets: list[str],
+    expected: dict[str, str],
+) -> dict[str, tuple[int, str]]:
     prepared: dict[str, str] = {}
     with open(checksum_path, encoding="utf-8") as checksums:
         for raw_line in checksums:
@@ -324,6 +335,9 @@ def verify_prepared_checksums(checksum_path: str, assets: list[str], expected: d
     if set(prepared) != set(assets_by_name):
         raise RuntimeError("[ROM GATE] Asset set changed after checksum generation")
 
+    verified_meta: dict[str, tuple[int, str]] = {
+        os.path.basename(checksum_path): (os.path.getsize(checksum_path), sha256_file_hex(checksum_path))
+    }
     for name, path in assets_by_name.items():
         actual = sha256_file_hex(path)
         if actual != prepared[name]:
@@ -334,6 +348,8 @@ def verify_prepared_checksums(checksum_path: str, assets: list[str], expected: d
             raise RuntimeError(
                 f"[ROM GATE] Pre-upload SHA-256 disagrees with profiles.json for {name}: expected {expected[name]}, got {actual}"
             )
+        verified_meta[name] = (os.path.getsize(path), actual)
+    return verified_meta
 
 
 def verify_rom_release_gate(
@@ -916,16 +932,40 @@ def _delete_remote_asset_by_id(repo: str, asset_id: int, fname: str) -> None:
         )
 
 
+def _pace_upload_start(min_interval: float) -> None:
+    global _NEXT_UPLOAD_TS
+    if min_interval <= 0:
+        return
+    with _UPLOAD_PACE_LOCK:
+        now = time.monotonic()
+        wait = _NEXT_UPLOAD_TS - now
+        _NEXT_UPLOAD_TS = max(now, _NEXT_UPLOAD_TS) + min_interval
+    if wait > 0:
+        time.sleep(wait)
+
+
+def _parse_retry_after_seconds(hdr_text: str) -> float:
+    for ln in (hdr_text or "").splitlines():
+        k, sep, v = ln.partition(":")
+        if sep and k.strip().lower() == "retry-after":
+            val = v.strip()
+            if val.isdigit():
+                return min(float(val), 300.0)
+    return 0.0
+
+
 def _upload_single_asset_by_release_id(
     repo: str,
     release_id: int,
     filepath: str,
     expected_meta: dict[str, tuple[int, str]],
     remote_by_name: dict[str, dict],
+    min_interval: float = 0.0,
 ) -> None:
     fname = os.path.basename(filepath)
     exp_size, exp_sha = expected_meta.get(fname, (os.path.getsize(filepath), ""))
-    existing = remote_by_name.get(fname)
+    with _REMOTE_MAP_LOCK:
+        existing = remote_by_name.get(fname)
     if existing:
         ex_state = str(existing.get("state") or "").lower()
         ex_size = int(existing.get("size", -1))
@@ -933,18 +973,21 @@ def _upload_single_asset_by_release_id(
         if ex_state == "uploaded" and ex_size == exp_size and (not exp_sha or ex_dig == f"sha256:{exp_sha}"):
             return
         _delete_remote_asset_by_id(repo, int(existing.get("id") or 0), fname)
-        remote_by_name.pop(fname, None)
+        with _REMOTE_MAP_LOCK:
+            remote_by_name.pop(fname, None)
 
     qname = urllib.parse.quote(fname, safe="")
     upload_url = f"https://uploads.github.com/repos/{repo}/{f'releases/{release_id}/assets'}?name={qname}"
     max_attempts = len(BACKOFF_SCHEDULE) + 1
     with tempfile.NamedTemporaryFile(prefix="gh_up_", suffix=".json", delete=False) as tf:
         resp_file = tf.name
+    hdr_file = f"{resp_file}.hdr"
     try:
         for attempt in range(1, max_attempts + 1):
             token = (os.environ.get("GH_TOKEN") or os.environ.get("GITHUB_TOKEN") or "").strip()
             if not token:
                 raise RuntimeError("Missing GH_TOKEN/GITHUB_TOKEN for direct release asset upload")
+            _pace_upload_start(min_interval)
             try:
                 cres = subprocess.run(
                     [
@@ -954,6 +997,8 @@ def _upload_single_asset_by_release_id(
                         "20",
                         "--max-time",
                         "300",
+                        "-D",
+                        hdr_file,
                         "-o",
                         resp_file,
                         "-w",
@@ -979,13 +1024,18 @@ def _upload_single_asset_by_release_id(
                 )
                 http_code = (cres.stdout or "").strip()
                 body_txt = ""
+                hdr_txt = ""
                 if os.path.isfile(resp_file):
                     with open(resp_file, "r", encoding="utf-8", errors="replace") as rf:
                         body_txt = rf.read().strip()
+                if os.path.isfile(hdr_file):
+                    with open(hdr_file, "r", encoding="utf-8", errors="replace") as hf:
+                        hdr_txt = hf.read()
             except subprocess.TimeoutExpired:
                 cres = None
                 http_code = "000"
                 body_txt = "Timeout after 320s"
+                hdr_txt = ""
 
             if cres is not None and cres.returncode == 0 and http_code in ("200", "201"):
                 try:
@@ -994,7 +1044,8 @@ def _upload_single_asset_by_release_id(
                     asset_obj = {}
                 state = str(asset_obj.get("state") or "").lower()
                 if state == "uploaded":
-                    remote_by_name[fname] = asset_obj
+                    with _REMOTE_MAP_LOCK:
+                        remote_by_name[fname] = asset_obj
                     return
                 bad_id = int(asset_obj.get("id") or 0)
                 if bad_id > 0:
@@ -1005,13 +1056,14 @@ def _upload_single_asset_by_release_id(
                 err = f"HTTP {http_code} {stderr_part} {body_txt[:240]}".strip()
 
             if "422" in http_code or "already_exists" in body_txt.lower():
-                for a in _fetch_remote_release_assets(repo, release_id):
-                    if a.get("name"):
-                        remote_by_name[str(a["name"])] = a
-                conflict = remote_by_name.get(fname)
+                fresh_assets = _fetch_remote_release_assets(repo, release_id)
+                with _REMOTE_MAP_LOCK:
+                    for a in fresh_assets:
+                        if a.get("name"):
+                            remote_by_name[str(a["name"])] = a
+                    conflict = remote_by_name.pop(fname, None)
                 if conflict:
                     _delete_remote_asset_by_id(repo, int(conflict.get("id") or 0), fname)
-                    remote_by_name.pop(fname, None)
 
             if attempt < max_attempts and (
                 cres is None
@@ -1019,7 +1071,9 @@ def _upload_single_asset_by_release_id(
                 or is_retryable(err)
                 or "non-uploaded state" in err
             ):
-                wait_s = (3.0 if http_code == "422" else BACKOFF_SCHEDULE[attempt - 1]) + random.uniform(0.5, 4.0)
+                ra_sec = _parse_retry_after_seconds(hdr_txt)
+                base_wait = 3.0 if http_code == "422" else float(BACKOFF_SCHEDULE[attempt - 1])
+                wait_s = max(base_wait, ra_sec) + random.uniform(0.5, 4.0)
                 print(
                     f"[WARN] upload {fname} -> release_id={release_id} failed (attempt {attempt}/{max_attempts}): "
                     f"{err[:220]} -> sleeping {wait_s:.1f}s before retry...",
@@ -1029,10 +1083,11 @@ def _upload_single_asset_by_release_id(
                 continue
             raise RuntimeError(f"upload asset {fname} (release_id={release_id}) failed after {attempt} attempt(s): {err}")
     finally:
-        try:
-            os.remove(resp_file)
-        except OSError:
-            pass
+        for tmp_f in (resp_file, hdr_file):
+            try:
+                os.remove(tmp_f)
+            except OSError:
+                pass
 
 
 def upload_batch(
@@ -1051,8 +1106,25 @@ def upload_batch(
         return
     exp_map = expected_meta if expected_meta is not None else {}
     rem_map = remote_by_name if remote_by_name is not None else {}
-    for fp in batch_paths:
-        _upload_single_asset_by_release_id(repo, release_id, fp, exp_map, rem_map)
+    upload_threads = max(1, min(6, int(os.environ.get("DOANDUY_ASSET_UPLOAD_THREADS", str(DEFAULT_ASSET_UPLOAD_THREADS)))))
+    min_interval = max(0.0, float(os.environ.get("DOANDUY_UPLOAD_INTERVAL", str(DEFAULT_UPLOAD_START_INTERVAL))))
+    if upload_threads <= 1 or len(batch_paths) <= 1:
+        for fp in batch_paths:
+            _upload_single_asset_by_release_id(repo, release_id, fp, exp_map, rem_map, min_interval=min_interval)
+        return
+
+    done_cnt = 0
+    total_files = len(batch_paths)
+    with ThreadPoolExecutor(max_workers=min(upload_threads, total_files)) as pool:
+        futs = {
+            pool.submit(_upload_single_asset_by_release_id, repo, release_id, fp, exp_map, rem_map, min_interval): fp
+            for fp in batch_paths
+        }
+        for fut in as_completed(futs):
+            fut.result()
+            done_cnt += 1
+            if done_cnt == total_files or done_cnt % 40 == 0:
+                print(f"   [{tag}] Uploaded {done_cnt}/{total_files} asset(s) to release_id={release_id}...", flush=True)
 
 
 def resolve_notes_file(fw_dir: str, notes_file: str) -> str:
@@ -1730,11 +1802,7 @@ def main() -> int:
     assets = collect_assets(fw_dir)
     checksum_path = os.path.join(fw_dir, "sha256sums")
     if ota_and_clean_only:
-        verify_prepared_checksums(checksum_path, assets, {})
-        expected_remote_meta = {
-            os.path.basename(p): (os.path.getsize(p), sha256_file_hex(p))
-            for p in [checksum_path, *assets]
-        }
+        expected_remote_meta = verify_prepared_checksums(checksum_path, assets, {})
         publish_ota_manifest(repo, tag, source_sha, fw_dir, expected_remote_meta)
         cleaner = os.path.join(os.path.dirname(os.path.abspath(__file__)), "ci-clean.py")
         if os.path.isfile(cleaner):
@@ -1757,15 +1825,12 @@ def main() -> int:
                 output.writelines(f"{path}\n" for path in [checksum_path, *assets])
                 output.write("ASSET_PATHS\n")
         return 0
-    verify_prepared_checksums(checksum_path, assets, expected_checksums)
+    expected_remote_meta = verify_prepared_checksums(checksum_path, assets, expected_checksums)
     assets.insert(0, checksum_path)
-    expected_remote_meta = {}
-    for p in assets:
-        expected_remote_meta[os.path.basename(p)] = (os.path.getsize(p), sha256_file_hex(p))
 
-    total_batches = (len(assets) + BATCH_SIZE - 1) // BATCH_SIZE
+    upload_threads = max(1, min(6, int(os.environ.get("DOANDUY_ASSET_UPLOAD_THREADS", str(DEFAULT_ASSET_UPLOAD_THREADS)))))
     print(
-        f">> Publishing release {tag} on {repo}: {len(assets)} files across {total_batches} batch(es).",
+        f">> Publishing release {tag} on {repo}: {len(assets)} files ({upload_threads} parallel upload thread(s)).",
         flush=True,
     )
 
@@ -1781,24 +1846,22 @@ def main() -> int:
             for a in _fetch_remote_release_assets(repo, release_id)
             if a.get("name")
         }
-        for idx in range(total_batches):
-            batch = assets[idx * BATCH_SIZE : (idx + 1) * BATCH_SIZE]
-            print(
-                f">> Uploading batch {idx + 1}/{total_batches} ({len(batch)} files) directly to release_id={release_id}...",
-                flush=True,
-            )
+        if release_id > 0:
             upload_batch(
                 repo,
                 tag,
                 release_id,
-                batch,
-                idx + 1,
-                total_batches,
+                assets,
+                1,
+                1,
                 expected_meta=expected_remote_meta,
                 remote_by_name=existing_remote_by_name,
             )
-            if idx + 1 < total_batches:
-                time.sleep(PACE_SECONDS)
+        else:
+            total_batches = (len(assets) + BATCH_SIZE - 1) // BATCH_SIZE
+            for idx in range(total_batches):
+                batch = assets[idx * BATCH_SIZE : (idx + 1) * BATCH_SIZE]
+                upload_batch(repo, tag, release_id, batch, idx + 1, total_batches)
 
         verify_remote_assets(repo, tag, release_id, expected_remote_meta, allow_prune=True)
         publish_draft_pinned(repo, tag, release_id, source_sha)
