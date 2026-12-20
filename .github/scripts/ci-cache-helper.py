@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
-# [VERIFIED-GOLDEN: ci-3tier-toolchain-ccache-dl-helper-v1 | 2026-12-20 | DO NOT MODIFY UNLESS TARGETED]
+# [VERIFIED-GOLDEN: ci-3tier-toolchain-ccache-dl-helper-v2 | 2026-12-20 | DO NOT MODIFY UNLESS TARGETED]
 """
 3-Tier OpenWrt/ImmortalWrt CI Cache Manager for Doanduy09/Duydoan-IPQ-MDT:
   Tier 1 (0 GB Actions Cache quota): Base staging_dir/{host,toolchain-*} packed as
@@ -30,7 +30,36 @@ import urllib.error
 import urllib.request
 
 TOOLCHAIN_RELEASE_TAG = "toolchain-cache"
-TOOLCHAIN_ASSET_RE = re.compile(r"^toolchain-([a-z0-9_]+-[a-z0-9_]+)-([0-9a-f]{20})\.tar\.zst$")
+TOOLCHAIN_ASSET_RE = re.compile(r"^toolchain-([a-z0-9_.-]+)-([0-9a-f]{20})\.tar\.zst$")
+
+# Exact (git HEAD:tools, git HEAD:toolchain) provenance map for the 6 precompiled v1 archives built on 2026-12-20.
+# Ensures 0-minute zero-rebuild migration today while guaranteeing automatic invalidation if tools/ or toolchain/ ever changes.
+VERIFIED_V1_LEGACY_TOOLCHAINS: dict[str, tuple[str, str]] = {
+    "toolchain-mediatek-filogic-0c5b01b2a67a77118ccc.tar.zst": (
+        "7f1429dd1f6d3283b615a4f2869037dcf8ab0035",
+        "d7f9307fd62286b45f9ad1d6da85c4790b5b9c4c",
+    ),
+    "toolchain-qualcommax-ipq60xx-1c0fe367332d06af40fc.tar.zst": (
+        "7f1429dd1f6d3283b615a4f2869037dcf8ab0035",
+        "ef4104412deb3b794aad392b3484fc252d772f9b",
+    ),
+    "toolchain-qualcommax-ipq807x-7577090e85f3fb025842.tar.zst": (
+        "7f1429dd1f6d3283b615a4f2869037dcf8ab0035",
+        "ef4104412deb3b794aad392b3484fc252d772f9b",
+    ),
+    "toolchain-qualcommbe-ipq53xx-a7e43d053d986b285f6c.tar.zst": (
+        "98d26d790b8173dd07f33d5d1cd51dd393f11ead",
+        "6b100c638f760693805f81ff72638db6c80ab8f8",
+    ),
+    "toolchain-qualcommbe-ipq95xx-bcf5951758296f35781c.tar.zst": (
+        "98d26d790b8173dd07f33d5d1cd51dd393f11ead",
+        "6b100c638f760693805f81ff72638db6c80ab8f8",
+    ),
+    "toolchain-rockchip-armv8-a37ce7f79c80d8bc6ca7.tar.zst": (
+        "af9c4396f92d2e40288e0491989021688feba184",
+        "75057d828da0be2c8e05dc1908bdc484a9f54bfb",
+    ),
+}
 DL_EXCLUDE_PREFIXES = (
     "linux-",
     "gcc-",
@@ -59,24 +88,17 @@ CCACHE_ACTIVE_PREFIXES = (
     "ccache-v2-master-passwall-ramips-mt7621-",
     "ccache-v2-master-passwall-ipq40xx-generic-",
     "ccache-v2-master-passwall-x86-64-",
-    "ccache-v2-filogic-wed-25.12-mediatek-filogic-mt7981-pw0-",
-    "ccache-v2-filogic-wed-25.12-mediatek-filogic-mt7981-pw1-",
-    "ccache-v2-filogic-wed-25.12-mediatek-filogic-mt7986-pw0-",
-    "ccache-v2-filogic-wed-25.12-mediatek-filogic-mt7986-pw1-",
-    "ccache-v2-qualcomm-nss-25.12-qualcomm-ipq60xx-pw0-",
-    "ccache-v2-qualcomm-nss-25.12-qualcomm-ipq60xx-pw1-",
-    "ccache-v2-qualcomm-nss-25.12-qualcomm-ipq807x-pw0-",
-    "ccache-v2-qualcomm-nss-25.12-qualcomm-ipq807x-pw1-",
-    "ccache-v2-qualcommbe-wifi7-qualcommbe-ipq95xx-pw0-",
-    "ccache-v2-qualcommbe-wifi7-qualcommbe-ipq95xx-pw1-",
-    "ccache-v2-qualcommbe-wifi7-qualcommbe-ipq53xx-pw0-",
-    "ccache-v2-qualcommbe-wifi7-qualcommbe-ipq53xx-pw1-",
-    "ccache-v2-rockchip-rockchip-armv8-pw0-",
-    "ccache-v2-rockchip-rockchip-armv8-pw1-",
+    "ccache-v2-filogic-wed-25.12-mediatek-filogic-mt7981-",
+    "ccache-v2-filogic-wed-25.12-mediatek-filogic-mt7986-",
+    "ccache-v2-qualcomm-nss-25.12-qualcomm-ipq60xx-",
+    "ccache-v2-qualcomm-nss-25.12-qualcomm-ipq807x-",
+    "ccache-v2-qualcommbe-wifi7-qualcommbe-ipq95xx-",
+    "ccache-v2-qualcommbe-wifi7-qualcommbe-ipq53xx-",
+    "ccache-v2-rockchip-rockchip-armv8-",
     "dl-v2-shared-",
 )
 
-# Map each legacy monolithic wrt* prefix to the new ccache-v2-* prefix(es) that supersede it.
+# Map each legacy monolithic wrt* prefix to the unified ccache-v2-* prefix that supersedes it.
 LEGACY_TO_V2_MAP = {
     "wrt-master-mediatek-filogic-": ("ccache-v2-master-mediatek-filogic-",),
     "wrt-master-mediatek-mt7622-": ("ccache-v2-master-mediatek-mt7622-",),
@@ -90,34 +112,13 @@ LEGACY_TO_V2_MAP = {
     "wrt-master-passwall-ramips-mt7621-": ("ccache-v2-master-passwall-ramips-mt7621-",),
     "wrt-master-passwall-ipq40xx-generic-": ("ccache-v2-master-passwall-ipq40xx-generic-",),
     "wrt-master-passwall-x86-64-": ("ccache-v2-master-passwall-x86-64-",),
-    "wrt612-filogic-wed-25.12-mediatek-filogic-mt7981-": (
-        "ccache-v2-filogic-wed-25.12-mediatek-filogic-mt7981-pw0-",
-        "ccache-v2-filogic-wed-25.12-mediatek-filogic-mt7981-pw1-",
-    ),
-    "wrt612-filogic-wed-25.12-mediatek-filogic-mt7986-": (
-        "ccache-v2-filogic-wed-25.12-mediatek-filogic-mt7986-pw0-",
-        "ccache-v2-filogic-wed-25.12-mediatek-filogic-mt7986-pw1-",
-    ),
-    "wrt612-qualcomm-nss-25.12-qualcomm-ipq60xx-": (
-        "ccache-v2-qualcomm-nss-25.12-qualcomm-ipq60xx-pw0-",
-        "ccache-v2-qualcomm-nss-25.12-qualcomm-ipq60xx-pw1-",
-    ),
-    "wrt612-qualcomm-nss-25.12-qualcomm-ipq807x-": (
-        "ccache-v2-qualcomm-nss-25.12-qualcomm-ipq807x-pw0-",
-        "ccache-v2-qualcomm-nss-25.12-qualcomm-ipq807x-pw1-",
-    ),
-    "wrt618-qualcommbe-wifi7-qualcommbe-ipq95xx-": (
-        "ccache-v2-qualcommbe-wifi7-qualcommbe-ipq95xx-pw0-",
-        "ccache-v2-qualcommbe-wifi7-qualcommbe-ipq95xx-pw1-",
-    ),
-    "wrt618-qualcommbe-wifi7-qualcommbe-ipq53xx-": (
-        "ccache-v2-qualcommbe-wifi7-qualcommbe-ipq53xx-pw0-",
-        "ccache-v2-qualcommbe-wifi7-qualcommbe-ipq53xx-pw1-",
-    ),
-    "wrt-rockchip-rockchip-armv8-": (
-        "ccache-v2-rockchip-rockchip-armv8-pw0-",
-        "ccache-v2-rockchip-rockchip-armv8-pw1-",
-    ),
+    "wrt612-filogic-wed-25.12-mediatek-filogic-mt7981-": ("ccache-v2-filogic-wed-25.12-mediatek-filogic-mt7981-",),
+    "wrt612-filogic-wed-25.12-mediatek-filogic-mt7986-": ("ccache-v2-filogic-wed-25.12-mediatek-filogic-mt7986-",),
+    "wrt612-qualcomm-nss-25.12-qualcomm-ipq60xx-": ("ccache-v2-qualcomm-nss-25.12-qualcomm-ipq60xx-",),
+    "wrt612-qualcomm-nss-25.12-qualcomm-ipq807x-": ("ccache-v2-qualcomm-nss-25.12-qualcomm-ipq807x-",),
+    "wrt618-qualcommbe-wifi7-qualcommbe-ipq95xx-": ("ccache-v2-qualcommbe-wifi7-qualcommbe-ipq95xx-",),
+    "wrt618-qualcommbe-wifi7-qualcommbe-ipq53xx-": ("ccache-v2-qualcommbe-wifi7-qualcommbe-ipq53xx-",),
+    "wrt-rockchip-rockchip-armv8-": ("ccache-v2-rockchip-rockchip-armv8-",),
 }
 
 
@@ -215,32 +216,48 @@ def cmd_compute_keys(args: argparse.Namespace) -> int:
     run_id = os.environ.get("GITHUB_RUN_ID", "local")
     run_att = os.environ.get("GITHUB_RUN_ATTEMPT", "1")
 
+    fam_prefix = f"ccache-v2-{branch}-{mid}-"
+    abi_prefix = f"{fam_prefix}{abi_digest}-"
+    legacy_pw1_prefix = f"{fam_prefix}pw1-{abi_digest}-"
+    legacy_pw0_prefix = f"{fam_prefix}pw0-{abi_digest}-"
     if branch in ("master", "master-passwall"):
-        fam_prefix = f"ccache-v2-{branch}-{mid}-"
-        abi_prefix = f"{fam_prefix}{abi_digest}-"
-        sibling_prefix = f"ccache-v2-{'master' if branch == 'master-passwall' else 'master-passwall'}-{mid}-{abi_digest}-"
+        sib_branch = "master" if branch == "master-passwall" else "master-passwall"
+        sibling_prefix = f"ccache-v2-{sib_branch}-{mid}-{abi_digest}-"
     else:
-        pw_tag = "pw1" if pw_bool else "pw0"
-        sib_tag = "pw0" if pw_bool else "pw1"
-        fam_prefix = f"ccache-v2-{branch}-{mid}-{pw_tag}-"
-        abi_prefix = f"{fam_prefix}{abi_digest}-"
-        sibling_prefix = f"ccache-v2-{branch}-{mid}-{sib_tag}-{abi_digest}-"
+        sibling_prefix = legacy_pw1_prefix if pw_bool else legacy_pw0_prefix
 
     ccache_key = f"{abi_prefix}r{run_id}-a{run_att}"
     dl_prefix = "dl-v2-shared-"
-    dl_key = f"{dl_prefix}{branch}-{mid}-r{run_id}-a{run_att}"
+    dl_branch_prefix = f"{dl_prefix}{branch}-"
+    dl_key = f"{dl_branch_prefix}{mid}-r{run_id}-a{run_att}"
 
     out = {
         "ccache_key": ccache_key,
         "ccache_abi_prefix": abi_prefix,
         "ccache_family_prefix": fam_prefix,
         "ccache_sibling_prefix": sibling_prefix,
+        "ccache_legacy_pw1_prefix": legacy_pw1_prefix,
+        "ccache_legacy_pw0_prefix": legacy_pw0_prefix,
         "dl_key": dl_key,
+        "dl_branch_prefix": dl_branch_prefix,
         "dl_prefix": dl_prefix,
     }
     write_gh_output(out)
-    print(f">> [CACHE KEYS] ccache_key={ccache_key} (sibling={sibling_prefix}) | dl_key={dl_key}", flush=True)
+    print(f">> [CACHE KEYS] ccache_key={ccache_key} (pw1_fb={legacy_pw1_prefix}) | dl_key={dl_key}", flush=True)
     return 0
+
+
+def _parse_os_release_id() -> str:
+    if not os.path.isfile("/etc/os-release"):
+        return platform.system().lower()
+    kv: dict[str, str] = {}
+    for ln in Path("/etc/os-release").read_text(encoding="utf-8", errors="replace").splitlines():
+        k, sep, v = ln.partition("=")
+        if sep:
+            kv[k.strip()] = v.strip().strip('"').strip("'")
+    os_id = kv.get("ID", "linux").lower()
+    os_ver = kv.get("VERSION_ID", "").lower()
+    return f"{os_id}-{os_ver}".strip("-")
 
 
 def query_openwrt_toolchain_spec() -> dict[str, str]:
@@ -270,31 +287,25 @@ def query_openwrt_toolchain_spec() -> dict[str, str]:
 
     config_txt = Path(".config").read_text(encoding="utf-8", errors="replace")
     series = re.findall(r"^CONFIG_LINUX_(\d+_\d+)=y$", config_txt, re.M)
+    linux_series = series[0].replace("_", ".") if len(series) == 1 else "unknown"
+
+    # Hash strictly base toolchain/host-tool inputs (never scripts/ or target/linux/<board>/ router profiles/patches)
     paths = [
         "Makefile",
         "rules.mk",
         "config",
         "include/",
-        "scripts",
         "tools",
         "toolchain",
-        "target/linux/generic/",
-        f"target/linux/{board}/",
-        f"target/linux/{board}/{subtarget}/",
     ]
     existing_paths = [p for p in paths if os.path.exists(p.rstrip("/"))]
     trees = run_out(["git", "ls-tree", "HEAD", "--", *existing_paths]).splitlines()
-    if len(series) == 1:
-        suffix = "-" + series[0].replace("_", ".")
+    if linux_series != "unknown":
+        suffix = "-" + linux_series
         trees = [t for t in trees if not re.search(r"-\d+\.\d+$", t) or t.endswith(suffix)]
-    trees = [t for t in trees if not t.endswith(("/base-files", "/dts", "/image"))]
 
-    grep_Targets = [
-        p
-        for p in ("rules.mk", "tools", "toolchain")
-        if os.path.exists(p)
-    ]
-    sym_out = run_out(["git", "grep", "-hoE", "CONFIG_[a-zA-Z0-9_-]+", "HEAD", "--", *grep_Targets])
+    grep_targets = [p for p in ("rules.mk", "tools", "toolchain") if os.path.exists(p)]
+    sym_out = run_out(["git", "grep", "-hoE", "CONFIG_[a-zA-Z0-9_-]+", "HEAD", "--", *grep_targets])
     symbols = set(sym_out.splitlines())
     options = sorted(
         ln
@@ -306,26 +317,36 @@ def query_openwrt_toolchain_spec() -> dict[str, str]:
     )
 
     staging_real = os.path.realpath("staging_dir")
-    os_rel = Path("/etc/os-release").read_text(encoding="utf-8", errors="replace") if os.path.isfile("/etc/os-release") else ""
     host_fp = [
-        "v1",
+        "v2",
         os.getcwd(),
         staging_real,
         platform.machine(),
-        os_rel,
+        _parse_os_release_id(),
         run_out(["gcc", "-dumpfullversion"]),
         run_out(["getconf", "GNU_LIBC_VERSION"]),
     ]
-    # Normalize stamp basenames so fingerprint reflects exact enabled tools & rust config
     tools_stamp_name = os.path.basename(tools_stamp)
     tc_stamp_name = os.path.basename(tc_stamp)
-    payload = [host_fp, trees, board, subtarget, tc_dir, cross, target_cflags, tools_stamp_name, tc_stamp_name, options]
-    digest = hashlib.sha256(json.dumps(payload, sort_keys=True).encode("utf-8")).hexdigest()[:20]
-    asset_name = f"toolchain-{board}-{subtarget}-{digest}.tar.zst"
+    tc_slug = re.sub(r"[^a-z0-9_.-]+", "-", tc_dir.lower()).strip("-")
+    k_slug = f"k{linux_series}" if linux_series != "unknown" else "kany"
+    tools_tree_sha = run_out(["git", "rev-parse", "HEAD:tools"]) if os.path.exists("tools") else ""
+    tc_tree_sha = run_out(["git", "rev-parse", "HEAD:toolchain"]) if os.path.exists("toolchain") else ""
+    core_payload = [host_fp, trees, linux_series, tc_dir, cross, target_cflags]
+    core10 = hashlib.sha256(json.dumps(core_payload, sort_keys=True).encode("utf-8")).hexdigest()[:10]
+    full_payload = [core_payload, tools_stamp_name, tc_stamp_name, options]
+    full10 = hashlib.sha256(json.dumps(full_payload, sort_keys=True).encode("utf-8")).hexdigest()[:10]
+    digest = f"{core10}{full10}"
+    asset_name = f"toolchain-{k_slug}-{tc_slug}-{digest}.tar.zst"
     return {
         "board": board,
         "subtarget": subtarget,
         "target": f"{board}_{subtarget}",
+        "linux_series": linux_series,
+        "tc_slug": tc_slug,
+        "core10": core10,
+        "tools_tree_sha": tools_tree_sha,
+        "tc_tree_sha": tc_tree_sha,
         "toolchain_dir": tc_dir,
         "cross": cross,
         "tools_stamp": tools_stamp,
@@ -338,6 +359,26 @@ def query_openwrt_toolchain_spec() -> dict[str, str]:
     }
 
 
+def _try_synthesize_superset_tools_stamp(stamp_dir: Path, wanted_name: str) -> bool:
+    """Synthesize `.tools_compile_<bits>` only when an extracted archive holds a strict superset of enabled host tools."""
+    m_want = re.fullmatch(r"\.tools_compile_([yn]+)(.*)", wanted_name)
+    if not m_want or not stamp_dir.is_dir():
+        return False
+    want_bits, want_suffix = m_want.group(1), m_want.group(2)
+    if not any(stamp_dir.glob(".*_installed")):
+        return False
+    for cand in stamp_dir.glob(".tools_compile_*"):
+        m_cand = re.fullmatch(r"\.tools_compile_([yn]+)(.*)", cand.name)
+        if not m_cand:
+            continue
+        cand_bits, cand_suffix = m_cand.group(1), m_cand.group(2)
+        if len(cand_bits) == len(want_bits) and cand_suffix == want_suffix:
+            if all(cb == "y" for cb, wb in zip(cand_bits, want_bits) if wb == "y"):
+                (stamp_dir / wanted_name).write_text("", encoding="utf-8")
+                return True
+    return False
+
+
 def verify_extracted_toolchain(tmp_dir: Path, spec: dict[str, str]) -> None:
     host_dir = tmp_dir / "host"
     tc_dir = tmp_dir / spec["toolchain_dir"]
@@ -347,9 +388,28 @@ def verify_extracted_toolchain(tmp_dir: Path, spec: dict[str, str]) -> None:
     flock_p = host_dir / "bin" / "flock"
     cross_gcc = tc_dir / "bin" / (spec["cross"] + "gcc")
 
+    if not tools_stamp_p.is_file():
+        _try_synthesize_superset_tools_stamp(host_dir / "stamp", spec["tools_stamp_name"])
+
     for req in (tools_stamp_p, tc_stamp_p, gcc_final_p, flock_p, cross_gcc):
         if not req.is_file():
             raise RuntimeError(f"Toolchain archive missing required file: {req}")
+
+    want_series = spec.get("linux_series", "unknown")
+    if want_series and want_series != "unknown":
+        ver_h = next(
+            (p for p in (tc_dir / "include" / "linux" / "version.h", tc_dir / "usr" / "include" / "linux" / "version.h") if p.is_file()),
+            None,
+        )
+        if ver_h is None:
+            raise RuntimeError(f"Toolchain archive missing linux/version.h under {tc_dir}")
+        m_ver = re.search(r"#define\s+LINUX_VERSION_CODE\s+(\d+)", ver_h.read_text(encoding="utf-8", errors="replace"))
+        if not m_ver:
+            raise RuntimeError(f"Could not parse LINUX_VERSION_CODE in {ver_h}")
+        vcode = int(m_ver.group(1))
+        got_series = f"{vcode >> 16}.{(vcode >> 8) & 0xff}"
+        if got_series != want_series:
+            raise RuntimeError(f"Toolchain kernel headers {got_series} mismatch expected {want_series}")
 
     cmake_p = host_dir / "bin" / "cmake"
     if cmake_p.is_file():
@@ -371,6 +431,45 @@ def verify_extracted_toolchain(tmp_dir: Path, spec: dict[str, str]) -> None:
     test_bin.unlink(missing_ok=True)
 
 
+def _select_toolchain_candidates(rel_assets: list[dict], spec: dict[str, str]) -> list[dict]:
+    uploaded = [a for a in rel_assets if a.get("state") == "uploaded" and a.get("name")]
+    exact_name = spec["asset_name"]
+    exact = [a for a in uploaded if a["name"] == exact_name]
+
+    k_slug = f"k{spec['linux_series']}" if spec.get("linux_series", "unknown") != "unknown" else "kany"
+    # Only reuse v2 superset-tools archives sharing the exact 10-hex core_payload hash (identical Makefile/include/tools/toolchain Git trees)
+    core10 = spec.get("core10", "")
+    core_v2_prefix = f"toolchain-{k_slug}-{spec['tc_slug']}-{core10}" if core10 else ""
+    legacy_exact_prefix = f"toolchain-{spec['board']}-{spec['subtarget']}-"
+    legacy_board_prefix = f"toolchain-{spec['board']}-"
+    cur_trees = (spec.get("tools_tree_sha", ""), spec.get("tc_tree_sha", ""))
+
+    def _sort_newest(items: list[dict]) -> list[dict]:
+        return sorted(items, key=lambda x: str(x.get("updated_at") or x.get("created_at") or ""), reverse=True)
+
+    fallbacks: list[dict] = []
+    seen_ids: set[int] = {int(a["id"]) for a in exact if a.get("id")}
+    if core_v2_prefix:
+        for cand in _sort_newest([a for a in uploaded if str(a["name"]).startswith(core_v2_prefix)]):
+            cid = int(cand.get("id") or 0)
+            if cid and cid not in seen_ids:
+                seen_ids.add(cid)
+                fallbacks.append(cand)
+    for pref in (legacy_exact_prefix, legacy_board_prefix):
+        for cand in _sort_newest([a for a in uploaded if str(a["name"]).startswith(pref)]):
+            cname = str(cand["name"])
+            # Legacy v1 archives are eligible ONLY while tools/ & toolchain/ Git tree SHAs match their verified build provenance
+            if cname not in VERIFIED_V1_LEGACY_TOOLCHAINS:
+                continue
+            if cur_trees != ("", "") and VERIFIED_V1_LEGACY_TOOLCHAINS[cname] != cur_trees:
+                continue
+            cid = int(cand.get("id") or 0)
+            if cid and cid not in seen_ids:
+                seen_ids.add(cid)
+                fallbacks.append(cand)
+    return (exact + fallbacks)[:3]
+
+
 def cmd_restore_toolchain(args: argparse.Namespace) -> int:
     repo = (args.repo or os.environ.get("GITHUB_REPOSITORY") or "").strip()
     spec = query_openwrt_toolchain_spec()
@@ -379,7 +478,7 @@ def cmd_restore_toolchain(args: argparse.Namespace) -> int:
     staging_real.mkdir(parents=True, exist_ok=True)
 
     print(
-        f">> [TOOLCHAIN CACHE] Target={spec['target']} Toolchain={spec['toolchain_dir']} Asset={asset_name}",
+        f">> [TOOLCHAIN CACHE] Target={spec['target']} Kernel={spec['linux_series']} Toolchain={spec['toolchain_dir']} Asset={asset_name}",
         flush=True,
     )
     hit = False
@@ -398,81 +497,88 @@ def cmd_restore_toolchain(args: argparse.Namespace) -> int:
             if rel_res.returncode == 0 and rel_res.stdout.strip():
                 rel = json.loads(rel_res.stdout)
                 rel_assets = list_release_assets(repo, int(rel["id"]), env=gh_env) if rel.get("id") else (rel.get("assets") or [])
-                match = next(
-                    (
-                        a
-                        for a in rel_assets
-                        if a.get("name") == asset_name and a.get("state") == "uploaded"
-                    ),
-                    None,
-                )
-                if match:
-                    t0 = time.monotonic()
-                    Path("tmp").mkdir(parents=True, exist_ok=True)
-                    tmp_build = Path("tmp/.build")
-                    tmp_build.write_text("1\n", encoding="utf-8")
+                candidates = _select_toolchain_candidates(rel_assets, spec)
+                for match in candidates:
+                    cand_name = str(match["name"])
+                    is_exact = cand_name == asset_name
+                    try:
+                        t0 = time.monotonic()
+                        Path("tmp").mkdir(parents=True, exist_ok=True)
+                        tmp_build = Path("tmp/.build")
+                        tmp_build.write_text("1\n", encoding="utf-8")
 
-                    with tempfile.TemporaryDirectory(dir=str(staging_real)) as td:
-                        tmp_p = Path(td)
-                        arc_p = tmp_p / asset_name
-                        asset_url = f"repos/{repo}/releases/assets/{match['id']}"
-                        with arc_p.open("wb") as out_f:
+                        with tempfile.TemporaryDirectory(dir=str(staging_real)) as td:
+                            tmp_p = Path(td)
+                            arc_p = tmp_p / cand_name
+                            asset_url = f"repos/{repo}/releases/assets/{match['id']}"
+                            with arc_p.open("wb") as out_f:
+                                subprocess.run(
+                                    ["gh", "api", "-H", "Accept: application/octet-stream", asset_url],
+                                    stdout=out_f,
+                                    env=gh_env,
+                                    check=True,
+                                    timeout=300,
+                                )
+                            exp_digest = str(match.get("digest") or "")
+                            if exp_digest.startswith("sha256:"):
+                                got_hex = sha256_file(arc_p)
+                                if f"sha256:{got_hex}" != exp_digest.lower():
+                                    raise RuntimeError(f"SHA-256 mismatch on {cand_name}: got {got_hex}, expected {exp_digest}")
                             subprocess.run(
-                                ["gh", "api", "-H", "Accept: application/octet-stream", asset_url],
-                                stdout=out_f,
-                                env=gh_env,
+                                ["tar", "--zstd", "--no-same-owner", "-xf", str(arc_p), "-C", str(tmp_p), "host", spec["toolchain_dir"]],
                                 check=True,
-                                timeout=300,
+                                timeout=180,
                             )
-                        exp_digest = str(match.get("digest") or "")
-                        if exp_digest.startswith("sha256:"):
-                            got_hex = sha256_file(arc_p)
-                            if f"sha256:{got_hex}" != exp_digest.lower():
-                                raise RuntimeError(f"SHA-256 mismatch on {asset_name}: got {got_hex}, expected {exp_digest}")
-                        subprocess.run(
-                            ["tar", "--zstd", "--no-same-owner", "-xf", str(arc_p), "-C", str(tmp_p), "host", spec["toolchain_dir"]],
-                            check=True,
-                            timeout=180,
+                            arc_p.unlink(missing_ok=True)
+                            verify_extracted_toolchain(tmp_p, spec)
+
+                            # Strict monotonic mtimes: source/.config < tmp/.build < sub-stamps/.prereq-build < aggregate stamps <= wall clock
+                            src_mtimes = [
+                                Path(p).stat().st_mtime
+                                for p in (".config", "Makefile", "rules.mk", "tools/Makefile", "toolchain/Makefile")
+                                if Path(p).exists()
+                            ]
+                            base_mtime = max(src_mtimes) if src_mtimes else 0.0
+                            if time.time() < base_mtime + 1.5:
+                                time.sleep(max(0.0, (base_mtime + 1.5) - time.time()))
+                            now_ts = time.time()
+                            build_ts = max(base_mtime + 0.5, now_ts - 1.0)
+                            mid_ts = max(build_ts + 0.2, now_ts - 0.3)
+                            os.utime(tmp_build, (build_ts, build_ts))
+                            prereq_p = tmp_p / "host" / ".prereq-build"
+                            prereq_p.touch(exist_ok=True)
+                            for sub in ("host/stamp", f"{spec['toolchain_dir']}/stamp"):
+                                sp_dir = tmp_p / sub
+                                if sp_dir.is_dir():
+                                    for root, _, files in os.walk(sp_dir):
+                                        for fn in files:
+                                            os.utime(os.path.join(root, fn), (mid_ts, mid_ts))
+                            for marker in (prereq_p, tmp_p / "host" / ".prepared", tmp_p / spec["toolchain_dir"] / "info.mk"):
+                                if marker.exists():
+                                    os.utime(marker, (mid_ts, mid_ts))
+                            for top_stamp in (
+                                tmp_p / "host" / "stamp" / spec["tools_stamp_name"],
+                                tmp_p / spec["toolchain_dir"] / "stamp" / spec["toolchain_stamp_name"],
+                            ):
+                                if top_stamp.exists():
+                                    os.utime(top_stamp, (now_ts, now_ts))
+
+                            for dname in ("host", spec["toolchain_dir"]):
+                                dst = staging_real / dname
+                                if dst.exists():
+                                    dst.rename(tmp_p / f"old-{dname}")
+                                (tmp_p / dname).rename(dst)
+
+                        elapsed = time.monotonic() - t0
+                        hit = True
+                        mode_note = "exact" if is_exact else "ABI+KHeaders-verified compatible"
+                        msg = (
+                            f"Restored {mode_note} precompiled toolchain `{cand_name}` in {elapsed:.1f}s "
+                            f"(K{spec['linux_series']} + cmake + `{spec['cross']}gcc` smoke-tested)."
                         )
-                        arc_p.unlink(missing_ok=True)
-                        verify_extracted_toolchain(tmp_p, spec)
-
-                        # Strict monotonic mtimes: .config < tmp/.build < sub-stamps/.prereq-build < aggregate stamps <= wall clock
-                        cfg_p = Path(".config")
-                        cfg_mtime = cfg_p.stat().st_mtime if cfg_p.exists() else 0.0
-                        if time.time() < cfg_mtime + 1.5:
-                            time.sleep(max(0.0, (cfg_mtime + 1.5) - time.time()))
-                        now_ts = time.time()
-                        build_ts = max(cfg_mtime + 0.5, now_ts - 1.0)
-                        mid_ts = max(build_ts + 0.2, now_ts - 0.3)
-                        os.utime(tmp_build, (build_ts, build_ts))
-                        prereq_p = tmp_p / "host" / ".prereq-build"
-                        prereq_p.touch(exist_ok=True)
-                        for sub in ("host/stamp", f"{spec['toolchain_dir']}/stamp"):
-                            sp_dir = tmp_p / sub
-                            if sp_dir.is_dir():
-                                for root, _, files in os.walk(sp_dir):
-                                    for fn in files:
-                                        os.utime(os.path.join(root, fn), (mid_ts, mid_ts))
-                        for marker in (prereq_p, tmp_p / "host" / ".prepared", tmp_p / spec["toolchain_dir"] / "info.mk"):
-                            if marker.exists():
-                                os.utime(marker, (mid_ts, mid_ts))
-                        for top_stamp in (
-                            tmp_p / "host" / "stamp" / spec["tools_stamp_name"],
-                            tmp_p / spec["toolchain_dir"] / "stamp" / spec["toolchain_stamp_name"],
-                        ):
-                            if top_stamp.exists():
-                                os.utime(top_stamp, (now_ts, now_ts))
-
-                        for dname in ("host", spec["toolchain_dir"]):
-                            dst = staging_real / dname
-                            if dst.exists():
-                                dst.rename(tmp_p / f"old-{dname}")
-                            (tmp_p / dname).rename(dst)
-
-                    elapsed = time.monotonic() - t0
-                    hit = True
-                    msg = f"Restored verified precompiled toolchain `{asset_name}` in {elapsed:.1f}s (cmake + `{spec['cross']}gcc` smoke-tested)."
+                        break
+                    except Exception as cand_exc:
+                        print(f">> [TOOLCHAIN CACHE] Candidate {cand_name} skipped: {cand_exc}", flush=True)
         except Exception as exc:
             print(f"::warning::[TOOLCHAIN CACHE] Restore fallback to source build ({exc})", flush=True)
 
@@ -766,33 +872,43 @@ def cmd_rollover(args: argparse.Namespace) -> int:
                     print(f">> [TOOLCHAIN PRUNE] Deleting superseded asset {old_a['name']} ({tgt})", flush=True)
                     gh_delete_safe(f"repos/{repo}/releases/assets/{old_a['id']}", env=pub_env, timeout=45)
 
-    # 2) Prune superseded GitHub Actions caches safely respecting default-branch ref isolation (< 10 GB budget)
+    # 2) Prune superseded GitHub Actions caches safely respecting per-branch ref isolation (< 10 GB budget)
     default_ref = f"refs/heads/{os.environ.get('DEFAULT_BRANCH', 'master').strip() or 'master'}"
     caches = gh_paginated(repo, f"repos/{repo}/actions/caches?per_page=100", "actions_caches", env=art_env)
     caches.sort(key=lambda c: str(c.get("created_at") or ""), reverse=True)
     sorted_v2 = sorted(CCACHE_ACTIVE_PREFIXES, key=len, reverse=True)
     sorted_legacy = sorted(LEGACY_TO_V2_MAP.keys(), key=len, reverse=True)
 
-    present_v2_by_ref: dict[str, set[str]] = {}
+    def _is_pw_split_key(prefix: str, key: str) -> bool:
+        return prefix != "dl-v2-shared-" and bool(re.match(rf"^{re.escape(prefix)}pw[01]-", key))
+
+    has_unified_by_scope: set[tuple[str, str]] = set()
     newest_default_v2_ts: dict[str, str] = {}
-    has_default_dl = False
     for c in caches:
         ckey = str(c.get("key") or "")
         cref = str(c.get("ref") or "")
         cts = str(c.get("created_at") or "")
         m_v2 = next((p for p in sorted_v2 if ckey.startswith(p)), None)
         if m_v2:
-            present_v2_by_ref.setdefault(cref, set()).add(m_v2)
-            if cref == default_ref:
-                if m_v2 == "dl-v2-shared-":
-                    has_default_dl = True
-                elif m_v2 not in newest_default_v2_ts:
-                    newest_default_v2_ts[m_v2] = cts
+            if not _is_pw_split_key(m_v2, ckey):
+                has_unified_by_scope.add((cref, m_v2))
+            if cref == default_ref and m_v2 != "dl-v2-shared-" and m_v2 not in newest_default_v2_ts:
+                newest_default_v2_ts[m_v2] = cts
 
-    default_v2_set = present_v2_by_ref.get(default_ref, set())
+    # When a scope does not yet have a unified ccache-v2-{branch}-{mid}-{digest} entry,
+    # prefer keeping its newest pw1 split cache ahead of pw0 so the first unified run warms from the PassWall superset.
+    def _rollover_rank(c: dict) -> tuple[int, str]:
+        ckey = str(c.get("key") or "")
+        cts = str(c.get("created_at") or "")
+        m_v2 = next((p for p in sorted_v2 if ckey.startswith(p)), None)
+        if m_v2 and _is_pw_split_key(m_v2, ckey):
+            tier = 1 if ckey.startswith(f"{m_v2}pw1-") else 0
+        else:
+            tier = 2
+        return (tier, cts)
+
+    caches.sort(key=_rollover_rank, reverse=True)
     kept: set[tuple[str, str]] = set()
-    dl_default_kept = 0
-    dl_other_kept = 0
     deleted = 0
     for c in caches:
         cid = str(c.get("id") or "")
@@ -803,23 +919,21 @@ def cmd_rollover(args: argparse.Namespace) -> int:
             continue
         m_v2 = next((p for p in sorted_v2 if ckey.startswith(p)), None)
         if m_v2:
+            scope = (cref, m_v2)
             if m_v2 == "dl-v2-shared-":
-                # Always reserve 1 slot for default_ref so default-branch & orchestrator runs never lose dl cache
-                if cref == default_ref and dl_default_kept < (1 if dl_other_kept > 0 else 2):
-                    dl_default_kept += 1
-                    kept.add((f"dl-def-{dl_default_kept}", m_v2))
-                    continue
-                if cref != default_ref and dl_other_kept < (1 if has_default_dl else 2) and (dl_default_kept + dl_other_kept) < 2:
-                    dl_other_kept += 1
-                    kept.add((f"dl-oth-{dl_other_kept}", m_v2))
-                    continue
-            else:
-                scope = (cref, m_v2)
-                def_ts = newest_default_v2_ts.get(m_v2, "")
-                # If default_ref already holds a ccache-v2 for m_v2, non-default branches restore it automatically (<8.8 GB cap)
-                if scope not in kept and (cref == default_ref or not def_ts):
+                # Keep 1 newest dl-v2-shared cache per branch ref so non-default branches never evict each other
+                if scope not in kept:
                     kept.add(scope)
                     continue
+            else:
+                is_split = _is_pw_split_key(m_v2, ckey)
+                def_ts = newest_default_v2_ts.get(m_v2, "")
+                # Once a unified cache exists on scope, retire all older unified & pw0/pw1 split caches;
+                # before a unified cache exists, preserve the best existing split cache (preferring pw1).
+                if scope not in kept and (not is_split or scope not in has_unified_by_scope):
+                    if cref == default_ref or not def_ts or cts > def_ts:
+                        kept.add(scope)
+                        continue
             if gh_delete_safe(f"repos/{repo}/actions/caches/{cid}", env=art_env, timeout=45):
                 deleted += 1
                 print(f"Deleted superseded v2 cache: {ckey} [{cref}] (id={cid})", flush=True)
@@ -864,7 +978,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_pdl.add_argument("--dl-dir", required=True)
     p_pdl.add_argument("--stage-dir", required=True)
     p_pdl.add_argument("--max-file-mb", type=int, default=25)
-    p_pdl.add_argument("--max-total-mb", type=int, default=550)
+    p_pdl.add_argument("--max-total-mb", type=int, default=380)
     p_pdl.set_defaults(func=cmd_prepare_dl_stage)
 
     p_rdl = sub.add_parser("restore-dl-stage")
