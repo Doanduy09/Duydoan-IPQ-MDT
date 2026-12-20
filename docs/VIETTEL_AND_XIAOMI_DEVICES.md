@@ -40,6 +40,17 @@ Các dòng thiết bị bên dưới **không nằm trong pipeline build tự đ
 | **Nokia** | `G-240W-C` / `G-240W-F` / `G-140W-H` | Wi-Fi 5 | Stack quang OMCI Nokia đóng nguồn | Chạy **Bridge Mode** → router `Duydoan-IPQ-MDT` |
 | **TP-Link Aginet** | `HX220` / `HX510` / `EX220` (16MB NOR VN) | Wi-Fi 6 | Aginet EasyMesh khóa chữ ký; `EX220` VN 16MB NOR ≠ RU MTS 128MB NAND | Dùng chế độ AP/EasyMesh kéo dây sau router chính |
 
+### 2.1. Các Dòng Thiết Bị VNPT, FPT, Xiaomi Wi-Fi 7 & CPE 5G Chưa Có OpenWrt Nguồn Mở Upstream
+
+Bảng dưới đây giải thích rõ lý do kỹ thuật vì sao một số model nhà mạng VNPT / FPT hoặc các mẫu Xiaomi / CPE đóng nguồn **chưa thể biên dịch ROM OpenWrt / ImmortalWrt chính thống**, để người dùng tránh flash nhầm ảnh của model gần tên:
+
+| Hãng / Nhà Mạng | Model Thiết Bị | SoC / Nền Tảng Phần Cứng | Lý Do Chưa Hỗ Trợ Trong `Duydoan-IPQ-MDT` | Khuyến Nghị Triển Khai Thực Tế |
+| :--- | :--- | :--- | :--- | :--- |
+| **VNPT Technology** | `iGate EW12S` / `EW12ST` / `EW12SX` / `EW12CG`<br>`iGate EW30SX` / `EW302S`<br>`iGate GW040-H` / `GW240-H` | Qualcomm / EcoNet / Realtek PON & Mesh đóng khóa bootloader nhà mạng | Chưa có DTS/bootloader mở trên upstream OpenWrt và không có driver quang GPON OMCI nguồn mở cho `GW040-H`/`GW240-H` | Đặt `GW040-H` / `GW240-H` chạy **Bridge Mode**; dùng `EW12S` / `EW30SX` làm node AP phụ kéo dây LAN sau router chính `Duydoan-IPQ-MDT` |
+| **FPT Telecom** | `AX3000CV2` / `AX3000C` / `AX3000HV2`<br>`AC1200Z` / `G-97RG6W` | SoC GPON ONT / Mesh nhà mạng đóng nguồn (ZTE / Realtek / EcoNet) | Thiếu mã nguồn GPL kernel, khóa chữ ký firmware ISP và không có stack quang GPON OMCI nguồn mở | Chuyển ONT FPT sang **Bridge Mode** → quay PPPoE trên router MediaTek Filogic / Qualcomm IPQ của `Duydoan-IPQ-MDT` |
+| **Xiaomi / Redmi** | `Xiaomi BE3600` / `BE3600 2.5G`<br>`Redmi BE5000`<br>`Xiaomi BE6500 Pro` | `IPQ5312` (`BE3600`, RAM 256MB)<br>Airoha `AN7581` (`BE5000`)<br>`IPQ5322` (`BE6500 Pro`) | `BE5000` dùng SoC Airoha `AN7581` chưa có driver `mt76` mainline; `BE3600` & `BE6500 Pro` chưa có DTS/calibration `ath12k` mở trên upstream LEDE/OpenWrt | Nếu cần Wi-Fi 7 chạy ROM `Duydoan-IPQ-MDT` (`qualcommbe-wifi7`), hãy chọn **`Xiaomi BE6500` (bản thường)**, **`BE7000`**, **`BE10000`**, **`GL.iNet Flint 3`** hoặc **`JDCloud BE6500`** |
+| **Zyxel** | `NR7302` (5G Outdoor CPE) | Qualcomm `SDX62` / `SDX65` tích hợp trực tiếp (carrier Linux / RGOS) | Chạy thẳng trên SoC baseband đóng nguồn Qualcomm `SDX`, không có kiến trúc Host Router SoC tách rời cho OpenWrt | Giữ firmware gốc `NR7302` ở chế độ **IP Passthrough / Bridge** cấp WAN cho router `Duydoan-IPQ-MDT` *(lưu ý: mẫu `Zyxel NR7101` dùng `MT7621AT` + M.2 5G rời thì **CÓ** hỗ trợ trực tiếp trên nhánh `master`)* |
+
 ---
 
 ## 3. Quy Tắc Kiểm Tra Toàn Vẹn & Flash An Toàn

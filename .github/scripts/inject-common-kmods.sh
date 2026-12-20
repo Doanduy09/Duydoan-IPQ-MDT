@@ -9,6 +9,7 @@ MODE=""
 STACK=""
 SKIP_FG=0
 EXCL_OUT=""
+LEAN_16M="${DOANDUY_LEAN_16M:-${LEAN_16M:-0}}"
 shift 1 2>/dev/null || true
 while [ $# -gt 0 ]; do
     case "$1" in
@@ -16,7 +17,9 @@ while [ $# -gt 0 ]; do
         --stack)
             shift 1
             STACK="${1:-}"
+            [ "$STACK" = "lean_16m" ] && LEAN_16M=1
             ;;
+        --lean-16m) LEAN_16M=1 ;;
         --skip-flash-guard) SKIP_FG=1 ;;
         --flash-guard-only) MODE="flash-guard-only" ;;
         --exclusions-out)
@@ -31,11 +34,62 @@ while [ $# -gt 0 ]; do
     shift 1 2>/dev/null || break
 done
 
+# Auto-detect lean_16m mode when all enabled device profiles in $CFG are 16MB NOR (<16384 KiB)
+if [ "$LEAN_16M" != "1" ] && [ -f "$CFG" ] && ! grep -Fxq 'CONFIG_TARGET_ALL_PROFILES=y' "$CFG"; then
+    if python3 - "$CFG" << 'PY16M'
+import os, re, sys
+cfg = open(sys.argv[1], "r", encoding="utf-8", errors="replace").read()
+devs = re.findall(r"^CONFIG_TARGET_DEVICE_[^=]+_DEVICE_([^=]+)=y$", cfg, re.M)
+if not devs and not re.search(r"^CONFIG_TARGET_MULTI_PROFILE=y$", cfg, re.M):
+    m_s = re.search(r'^CONFIG_TARGET_PROFILE="DEVICE_([^"]+)"$', cfg, re.M)
+    if m_s:
+        devs = [m_s.group(1)]
+if not devs:
+    sys.exit(1)
+if all(d.endswith("-16m") for d in devs):
+    sys.exit(0)
+m_b = re.search(r'^CONFIG_TARGET_BOARD="([^"]+)"$', cfg, re.M)
+board = m_b.group(1) if m_b else ""
+if not board:
+    for bm in re.finditer(r"^CONFIG_TARGET_([a-z0-9_-]+)=y$", cfg, re.M):
+        if os.path.isdir(f"target/linux/{bm.group(1)}/image"):
+            board = bm.group(1)
+            break
+idir = f"target/linux/{board}/image" if board else ""
+if not idir or not os.path.isdir(idir):
+    sys.exit(1)
+blocks = {}
+for fn in sorted(os.listdir(idir)):
+    if fn == "Makefile" or fn.endswith(".mk"):
+        txt = open(os.path.join(idir, fn), "r", encoding="utf-8", errors="replace").read()
+        for m in re.finditer(r"define Device/([^\s\n]+)\n(.*?)\nendef", txt, re.S):
+            blocks[m.group(1)] = m.group(2)
+pre = re.compile(r"\$\((?:call\s+)?Device/([^),\s]+)")
+def res(n, seen=frozenset()):
+    if n in seen or n not in blocks: return ""
+    b = blocks[n]
+    ps = (["Default"] if n != "Default" and "Default" in blocks else []) + pre.findall(b)
+    return "\n".join([res(p, seen | {n}) for p in ps] + [b])
+for d in devs:
+    msz = re.findall(r"^\s*IMAGE_SIZE\s*:=\s*(\d+)\s*([km]?)\s*$", res(d), re.M | re.I)
+    if not msz:
+        sys.exit(1)
+    v, u = int(msz[-1][0]), msz[-1][1].lower()
+    kb = v * 1024 if u == "m" else (v if u == "k" else v // 1024)
+    if kb >= 16384:
+        sys.exit(1)
+sys.exit(0)
+PY16M
+    then
+        LEAN_16M=1
+    fi
+fi
+
 # Drop legacy modem selections and enforce explicit-stack mandatory kmods.
 if [ "$MODE" = "check" ]; then
     [ -f "$CFG" ] || { echo "Missing config file for --check: $CFG" >&2; exit 1; }
     if [ -z "$STACK" ]; then
-        echo "::error::--check requires explicit --stack <filogic|lean|x86|rockchip|wed|nss|ppe>" >&2
+        echo "::error::--check requires explicit --stack <filogic|lean|lean_16m|x86|rockchip|wed|nss|ppe>" >&2
         exit 1
     fi
     rc=0
@@ -49,11 +103,14 @@ if [ "$MODE" = "check" ]; then
     fi
 
     req="kmod-usb-net kmod-usb-net-qmi-wwan kmod-usb-net-cdc-mbim kmod-usb-net-cdc-ncm kmod-usb-net-huawei-cdc-ncm kmod-usb-serial-option kmod-nft-offload kmod-nf-flow usb-modeswitch uqmi umbim atinout"
+    if [ "$LEAN_16M" != "1" ] && [ "$STACK" != "lean" ] && [ "$STACK" != "lean_16m" ]; then
+        req="$req usbutils"
+    fi
     if [ "$STACK" != "ppe" ]; then
         req="$req bcp38 luci-app-bcp38"
     fi
     case "$STACK" in
-        lean)
+        lean|lean_16m)
             req="$req bridger luci-app-turboacc"
             ;;
         filogic)
@@ -112,7 +169,6 @@ CONFIG_PACKAGE_kmod-usb3=y
 CONFIG_PACKAGE_kmod-usb-hid=y
 CONFIG_PACKAGE_kmod-usb-ledtrig-usbport=y
 CONFIG_PACKAGE_usb-modeswitch=y
-CONFIG_PACKAGE_usbutils=y
 CONFIG_PACKAGE_kmod-usb-net=y
 CONFIG_PACKAGE_kmod-usb-net-qmi-wwan=y
 CONFIG_PACKAGE_kmod-usb-net-cdc-mbim=y
@@ -253,7 +309,6 @@ CONFIG_PACKAGE_kmod-usb-dwc3-qcom=y
 CONFIG_PACKAGE_kmod-usb-hid=y
 CONFIG_PACKAGE_kmod-usb-ledtrig-usbport=y
 CONFIG_PACKAGE_usb-modeswitch=y
-CONFIG_PACKAGE_usbutils=y
 CONFIG_PACKAGE_kmod-usb-net=y
 CONFIG_PACKAGE_kmod-usb-net-qmi-wwan=y
 CONFIG_PACKAGE_kmod-usb-net-cdc-mbim=y
@@ -391,7 +446,6 @@ CONFIG_PACKAGE_kmod-usb-roles=y
 CONFIG_PACKAGE_kmod-usb-hid=y
 CONFIG_PACKAGE_kmod-usb-ledtrig-usbport=y
 CONFIG_PACKAGE_usb-modeswitch=y
-CONFIG_PACKAGE_usbutils=y
 
 # --- 2. PCIe 5G Modem (MHI Bus/Net/AT-QMI-Ctrl/MBIM, MediaTek T7xx, QRTR & RMNET) ---
 CONFIG_PACKAGE_kmod-wwan=y
@@ -637,6 +691,14 @@ EOF
   if grep -q '^define KernelPackage/nf-conntrack6$' package/kernel/linux/modules/netfilter.mk 2>/dev/null; then
     echo "CONFIG_PACKAGE_kmod-nf-conntrack6=y" >> "$CFG"
   fi
+fi
+
+# Enable usbutils (`lsusb` CLI) on modern >=32MB targets, keeping ramips/ipq40xx (which mix 16MB NOR wg3526-16m / 64M r619ac) lean
+sed -i '/^CONFIG_PACKAGE_usbutils=/d; /^# CONFIG_PACKAGE_usbutils is not set$/d' "$CFG"
+if [ "$LEAN_16M" = "1" ] || [ "$STACK" = "lean" ] || [ "$STACK" = "lean_16m" ] || grep -qE '^CONFIG_TARGET_(ramips|ipq40xx)=y$' "$CFG"; then
+  echo "# CONFIG_PACKAGE_usbutils is not set" >> "$CFG"
+else
+  echo "CONFIG_PACKAGE_usbutils=y" >> "$CFG"
 fi
 
 # Enable SMP IRQ balancer on multi-core x86 soft-routers

@@ -376,12 +376,20 @@ jobs:
           NON_FIRMWARE_EXACT = {
               ".github/scripts/build-firmware-portal.py",
               ".github/scripts/build-board-catalog.py",
+              ".github/scripts/ci-cache-helper.py",
               ".github/scripts/ci-clean.py",
+              ".github/scripts/hermes_rom_lab_verifier.py",
+              ".github/scripts/publish-fallback-batch.py",
               ".github/workflows/firmware-finder-pages.yml",
               ".github/workflows/Auto-Clean.yml",
               ".github/workflows/nightly-orchestrator.yml",
               ".github/workflows/issue-triage.yml",
               ".github/workflows/security-drift-watch.yml",
+              ".github/workflows/sync-immortalwrt.yml",
+              ".github/workflows/bump-modem-pin.yml",
+              ".github/workflows/publish-pending-fallbacks.yml",
+              "LICENSE",
+              "NOTICE",
           }
 
           def log(msg):
@@ -701,13 +709,46 @@ jobs:
               time.sleep(30 if pending else 60)
 
           log(">>> [STEP 3/4] Checking for pending release-fallback-* artifacts...")
+          # Wait briefly for any child run currently inside its Publish Releases job to avoid draft upload collision
+          pub_grace_deadline = min(FALLBACK_DEADLINE - 5 * 60, time.monotonic() + 240)
+          while time.monotonic() < pub_grace_deadline:
+              publishing_rids = []
+              for rid in tracked:
+                  rinfo = gh_api_json(f"repos/{REPO}/actions/runs/{rid}")
+                  if not rinfo or rinfo.get("status") == "completed":
+                      continue
+                  rjobs = gh_paginated_jobs(rid) or []
+                  if any(str(j.get("name") or "").startswith("Publish Releases") and j.get("status") in ("in_progress", "queued") for j in rjobs):
+                      publishing_rids.append(rid)
+              if not publishing_rids:
+                  break
+              log(f"[FALLBACK GUARD] Waiting 20s for active child Publish Releases job(s) to finish: {publishing_rids}")
+              time.sleep(20)
+
           arts = gh_paginated_list(f"repos/{REPO}/actions/artifacts?per_page=100", "artifacts")
-          fb_cnt = sum(1 for a in (arts or []) if not a.get("expired") and str(a.get("name") or "").startswith("release-fallback-"))
+          run_done_cache = {}
+          ready_fb_cnt = 0
+          skipped_inprog_fb = 0
+          for a in (arts or []):
+              if a.get("expired") or not str(a.get("name") or "").startswith("release-fallback-"):
+                  continue
+              wfrid = int((a.get("workflow_run") or {}).get("id") or 0)
+              if wfrid <= 0:
+                  continue
+              if wfrid not in run_done_cache:
+                  r_obj = gh_api_json(f"repos/{REPO}/actions/runs/{wfrid}")
+                  run_done_cache[wfrid] = bool(r_obj and r_obj.get("status") == "completed")
+              if run_done_cache[wfrid]:
+                  ready_fb_cnt += 1
+              else:
+                  skipped_inprog_fb += 1
+          if skipped_inprog_fb > 0:
+              log(f"[FALLBACK GUARD] Skipped {skipped_inprog_fb} artifact(s) from still-running child build/publish workflow(s).")
           fb_conc = "not_needed"
           if arts is None:
               fb_conc = "artifact_lookup_failed"
-          elif fb_cnt > 0:
-              log(f"[FALLBACK] Found {fb_cnt} artifact(s) -> dispatching publish-pending-fallbacks.yml...")
+          elif ready_fb_cnt > 0:
+              log(f"[FALLBACK] Found {ready_fb_cnt} completed-run artifact(s) -> dispatching publish-pending-fallbacks.yml...")
               try:
                   fb_id = dispatch_exact("publish-pending-fallbacks.yml", {})
                   fb_conc = "timeout"
@@ -763,17 +804,28 @@ jobs:
           else:
               lines.append(f"✅ Đã xác thực đủ <b>{total_exp_g}/{total_exp_g}</b> nhóm firmware hợp lệ (build mới: {len(REBUILT_GROUPS)}, giữ nguyên không đổi: {total_exp_g - len(REBUILT_GROUPS)}).")
 
+          def run_board_catalog_with_rebase_retry(stage_label: str) -> None:
+              if not os.path.isfile(".github/scripts/build-board-catalog.py"):
+                  return
+              log(f">>> [{stage_label}] Updating unified 595+ board catalog (ota-manifest/catalog.json)...")
+              for att in range(1, 4):
+                  subprocess.run(["git", "pull", "--rebase", "origin", "master"], capture_output=True, text=True, timeout=45, check=False)
+                  try:
+                      rc = subprocess.run(["python3", ".github/scripts/build-board-catalog.py"], check=False, timeout=180).returncode
+                      if rc == 0:
+                          return
+                      log(f"[WARN] build-board-catalog.py exited {rc} (attempt {att}/3)")
+                  except subprocess.TimeoutExpired:
+                      log(f"[WARN] build-board-catalog.py timed out after 180s (attempt {att}/3)")
+                  if att < 3:
+                      time.sleep(6 * att)
+
           if failed == 0 and len(tracked) == len(QUEUE) and not missing_g and fb_conc in ("not_needed", "success"):
               if len(QUEUE) == 0 and fb_conc == "not_needed":
                   log(f">>> [STEP 4/4] All 6 branches & {total_exp_g}/{total_exp_g} release groups already at latest firmware commit -> 0 builds needed.")
                   clean_note = "Skipped (0 changes today)"
               else:
-                  if os.path.isfile(".github/scripts/build-board-catalog.py"):
-                      log(">>> [STEP 3.5/4] Updating unified 560+ board catalog (ota-manifest/catalog.json)...")
-                      try:
-                          subprocess.run(["python3", ".github/scripts/build-board-catalog.py"], check=False, timeout=180)
-                      except subprocess.TimeoutExpired:
-                          log("[WARN] build-board-catalog.py timed out after 180s")
+                  run_board_catalog_with_rebase_retry("STEP 3.5/4")
                   log(f">>> [STEP 4/4] All {len(QUEUE)}/{len(QUEUE)} scheduled builds & {total_exp_g}/{total_exp_g} release groups verified -> Dispatching Auto-Clean.yml...")
                   ac_id = dispatch_exact("Auto-Clean.yml", {})
                   clean_note = f"Triggered ({total_exp_g}/{total_exp_g} verified, run={ac_id})"
@@ -781,12 +833,7 @@ jobs:
               log(f">>> [STEP 4/4] Skipping Auto-Clean.yml (failed={failed}, tracked={len(tracked)}/{len(QUEUE)}, missing_groups={len(missing_g)}, fallback={fb_conc})")
               clean_note = "Skipped to preserve rollback"
               if present_g:
-                  if os.path.isfile(".github/scripts/build-board-catalog.py"):
-                      log(">>> [STEP 4.5/4] Partial wave succeeded -> Updating catalog.json for published groups...")
-                      try:
-                          subprocess.run(["python3", ".github/scripts/build-board-catalog.py"], check=False, timeout=180)
-                      except subprocess.TimeoutExpired:
-                          log("[WARN] build-board-catalog.py timed out after 180s")
+                  run_board_catalog_with_rebase_retry("STEP 4.5/4")
                   try:
                       log(">>> [STEP 4.6/4] Partial wave succeeded -> Dispatching firmware-finder-pages.yml...")
                       subprocess.run(

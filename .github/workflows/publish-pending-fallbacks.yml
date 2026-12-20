@@ -55,6 +55,7 @@ jobs:
       - name: Discover & Publish Pending Fallback Artifacts (Direct SAS Stream)
         env:
           ART_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          FALLBACK_GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GH_TOKEN: ${{ secrets.RELEASE_TOKEN || secrets.GITHUB_TOKEN }}
           OTA_USIGN_SECKEY: ${{ secrets.OTA_USIGN_SECKEY }}
           TARGET_ART_ID: ${{ inputs.artifact_id }}
@@ -89,8 +90,12 @@ jobs:
               continue
             fi
             if [ "$run_status" != "completed" ]; then
-              echo "::warning::Skipping fallback artifact $aname ($aid): producing run $wfrid is not completed (status=${run_status:-unknown})" >&2
-              FAIL=1
+              if [ -n "$TARGET_ART_ID" ]; then
+                echo "::error::Fallback artifact $aname ($aid) producing run $wfrid is not completed (status=${run_status:-unknown})" >&2
+                FAIL=1
+              else
+                echo "::notice::Skipping fallback artifact $aname ($aid): producing run $wfrid is still ${run_status:-in_progress} (managed by its own Publish step)." >&2
+              fi
               continue
             fi
             case "$run_event" in
@@ -293,7 +298,7 @@ jobs:
             rm -f "$zip"
 
             echo "=== [$(date +%H:%M:%S)] Publishing $aname via publish-release.py ==="
-            if EXPECTED_PRODUCER_RECEIPT_FILE="$receipt_file" EXPECTED_RELEASE_TAG="$expected_tag" EXPECTED_RELEASE_SOURCE_SHA="$trusted_sha" EXPECTED_FALLBACK_RUN_ID="$wfrid" EXPECTED_FALLBACK_ATTEMPT="$art_attempt" EXPECTED_FALLBACK_PREFIX="$art_prefix" EXPECTED_FALLBACK_RUN_BRANCH="$run_branch" EXPECTED_FALLBACK_RUN_SHA="$run_sha" python3 "$GITHUB_WORKSPACE/.github/scripts/publish-release.py" --publish-fallback "$dir"; then
+            if DOANDUY_SKIP_POST_WORKFLOW_CLEAN=1 EXPECTED_PRODUCER_RECEIPT_FILE="$receipt_file" EXPECTED_RELEASE_TAG="$expected_tag" EXPECTED_RELEASE_SOURCE_SHA="$trusted_sha" EXPECTED_FALLBACK_RUN_ID="$wfrid" EXPECTED_FALLBACK_ATTEMPT="$art_attempt" EXPECTED_FALLBACK_PREFIX="$art_prefix" EXPECTED_FALLBACK_RUN_BRANCH="$run_branch" EXPECTED_FALLBACK_RUN_SHA="$run_sha" python3 "$GITHUB_WORKSPACE/.github/scripts/publish-release.py" --publish-fallback "$dir"; then
               echo "=== [$(date +%H:%M:%S)] Published $aname ($aid) -> deleting consumed artifact ==="
               GH_TOKEN="$ART_TOKEN" gh api -X DELETE "repos/$GITHUB_REPOSITORY/actions/artifacts/$aid" || true
             else
@@ -302,6 +307,7 @@ jobs:
             fi
             rm -rf "$dir" "$receipt_file"
           done < /tmp/pending_fb.tsv
+          GH_TOKEN="$ART_TOKEN" python3 "$GITHUB_WORKSPACE/.github/scripts/ci-clean.py" --post-publish --workflow-only || true
           exit "$FAIL"
 
       - name: Sync Firmware Finder Portal (Standalone Fallback)

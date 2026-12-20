@@ -8,6 +8,10 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: duydoan-security-drift-watch
+  cancel-in-progress: false
+
 jobs:
   check-drift:
     name: "Audit Security & Upstream Drift (Read-Only)"
@@ -40,14 +44,15 @@ jobs:
           def pkg_ver(txt: str) -> str:
               if not txt:
                   return "?"
-              v = re.search(r"^PKG_(?:UPSTREAM_)?VERSION:=(.+)$", txt, re.M)
-              sv = re.search(r"^PKG_SOURCE_VERSION:=(.+)$", txt, re.M)
-              rel = re.search(r"^PKG_RELEASE:=(.+)$", txt, re.M)
+              v_all = [m.group(1).strip() for m in re.finditer(r"^PKG_(?:UPSTREAM_)?VERSION\s*:=\s*(\S+)", txt, re.M)]
+              v_clean = next((x for x in v_all if not x.startswith("$(")), v_all[0] if v_all else "")
+              sv = re.search(r"^PKG_SOURCE_VERSION\s*:=\s*(\S+)", txt, re.M)
+              rel = re.search(r"^PKG_RELEASE\s*:=\s*(\S+)", txt, re.M)
               kv = re.search(r"^LINUX_VERSION-6\.(?:12|18)\s*=\s*(.+)$", txt, re.M)
               if kv:
                   return kv.group(1).strip()
-              if v:
-                  return f"{v.group(1).strip()}-r{rel.group(1).strip() if rel else '?'}"
+              if v_clean:
+                  return f"{v_clean}-r{rel.group(1).strip() if rel else '?'}"
               if sv:
                   return f"{sv.group(1).strip()[:8]}-r{rel.group(1).strip() if rel else '?'}"
               return "?"
