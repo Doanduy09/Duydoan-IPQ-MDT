@@ -617,7 +617,7 @@ jobs:
           CCACHE_DIR: /mnt/build_wrt/.ccache
           CCACHE_COMPILERCHECK: content
           CCACHE_NOHASHDIR: "true"
-          CCACHE_MAXSIZE: 250M
+          CCACHE_MAXSIZE: 600M
           CCACHE_COMPRESS: 1
           CMAKE_POLICY_VERSION_MINIMUM: "3.5"
           DOANDUY_CI_PRUNE_HOST_BUILD: "1"
@@ -625,8 +625,8 @@ jobs:
           set -euo pipefail
           ccache -M "$CCACHE_MAXSIZE" || true
           if [ "${{ steps.tc-cache.outputs.toolchain_hit }}" != "true" ]; then
-            make tools/install -j"$(nproc)" -l"$(($(nproc) + 2))" BUILD_LOG=1
-            make toolchain/install -j"$(nproc)" -l"$(($(nproc) + 2))" BUILD_LOG=1
+            CCACHE_DISABLE=1 make tools/install -j"$(nproc)" -l"$(($(nproc) + 2))" BUILD_LOG=1
+            CCACHE_DISABLE=1 make toolchain/install -j"$(nproc)" -l"$(($(nproc) + 2))" BUILD_LOG=1
           fi
           make -j"$(nproc)" -l"$(($(nproc) + 2))" BUILD_LOG=1
           imgs=$(find bin/targets -type f \( -name "*${{ matrix.trial_profile }}*" -o -name "*.itb" -o -name "*.img.gz" -o -name "*.bin" -o -name "*.ubi" \) | head -n 5 || true)
