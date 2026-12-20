@@ -23,6 +23,10 @@
     zbt: "Zbtlink (ZBT)",
     zbtlink: "Zbtlink (ZBT)",
     "zbtlink (zbt)": "Zbtlink (ZBT)",
+    netis: "Netis",
+    zn: "Zhaoneng (ZN)",
+    zhao: "Zhaoneng (ZN)",
+    zhaoneng: "Zhaoneng (ZN)",
   };
 
   const FAMILIES = [
@@ -69,7 +73,7 @@
     {
       tier: "Tầng 2 · Hệ Thống & Điều Phối Tự Động (5 Workflows)",
       items: [
-        { name: "[2-System] 01 - Lịch Build Tự Động Hằng Đêm (Nightly Orchestrator)", file: "nightly-orchestrator.yml", branch: "master", desc: "Chạy 00:11 ICT hằng đêm, chia 18/20 slot build đủ 26/26 nhóm ROM" },
+        { name: "[2-System] 01 - Lịch Build Tự Động Hằng Đêm (Nightly Orchestrator)", file: "nightly-orchestrator.yml", branch: "master", desc: "Chạy 23:37 ICT hằng đêm, chia 18/20 slot build đủ 26/26 nhóm ROM" },
         { name: "[2-System] 02 - Sync Upstream ImmortalWrt (SNAPSHOT K6.18)", file: "sync-immortalwrt.yml", branch: "master", desc: "Trial-Before-Push đồng bộ nguồn ImmortalWrt mà bảo toàn toàn bộ cấu hình Doanduy" },
         { name: "[2-System] 03 - Auto-Clean & Release Purge", file: "Auto-Clean.yml", branch: "master", desc: "Giữ 2 bản mới nhất/nhóm, gắn nhãn Rollback, dọn cache/artifact & cập nhật Portal" },
         { name: "[2-System] 04 - Firmware Finder & Device Portal (GitHub Pages)", file: "firmware-finder-pages.yml", branch: "master", desc: "Tổng hợp thiết bị từ 26 Release mới nhất lên trang Tìm Kiếm & Mục Lục OTA" },
@@ -137,7 +141,7 @@
   }
 
   function compactText(s) {
-    return normText(s).replace(/[^a-z0-9]+/g, "");
+    return normText(s).replace(/[^\p{L}\p{N}]+/gu, "");
   }
 
   const PRIMARY_FILE_TYPES = new Set(["sysupgrade", "factory", "sdcard", "combined-efi", "combined", "kernel", "rootfs"]);
@@ -366,6 +370,7 @@
         dev.name,
         dev.pid,
         dev.vendor,
+        dev.soc || "",
         ...(dev.titles || []),
         ...(dev.aliases || []),
         ...(dev.supported || []),
@@ -373,7 +378,7 @@
       const identityNorm = normalizeQueryTerms(identityParts.join(" "));
       dev._identityNorm = identityNorm;
       dev._identityCompact = compactText(identityNorm);
-      dev._identityWords = Array.from(new Set(identityNorm.split(/[^a-z0-9]+/).filter(Boolean)));
+      dev._identityWords = Array.from(new Set(identityNorm.split(/[^\p{L}\p{N}]+/u).filter(Boolean)));
       dev._nameNorm = normText(dev.name);
       dev._pidNorm = normText(dev.pid);
       dev._aliasCompact = (dev.aliases || []).map(compactText);
@@ -382,11 +387,15 @@
       for (const b of dev.builds || []) {
         const g = groups[b.g];
         if (!g) continue;
+        const safeFamilyMeta =
+          g.family === "legacy-x86" && dev.id !== "x86_64_generic"
+            ? "legacy"
+            : g.family;
         const rawMeta = normalizeQueryTerms(
           [
             g.short_label,
             g.branch,
-            g.family,
+            safeFamilyMeta,
             g.kernel,
             g.kernel ? "k" + g.kernel : "",
             g.accel,
@@ -405,9 +414,20 @@
 
   function tokenMatchesDevice(dev, tok) {
     const tc = compactText(tok);
+    if (tc === "x86" || tc === "x8664") {
+      return (
+        dev.id === "x86_64_generic" ||
+        dev.soc === "x86_64" ||
+        dev._identityWords.includes("x86") ||
+        dev._identityWords.includes("x8664")
+      );
+    }
     if (dev._metaTokens.has(tok)) return true;
     if (!tc) return false;
     if (tc.length <= 2) {
+      if (/[^\x00-\x7f]/.test(tc)) {
+        return dev._identityNorm.includes(tok) || dev._identityCompact.includes(tc);
+      }
       return dev._identityWords.some((w) => w.startsWith(tc));
     }
     return (
@@ -598,6 +618,7 @@
     const hasCritical = Boolean(dev.flash && dev.flash.c);
     const metaBadges = [
       el("span", { class: "badge", text: dev.vendor }),
+      dev.soc ? el("span", { class: "badge badge-soc", text: dev.soc }) : null,
       ...kernels.map((k) => el("span", { class: k === "6.12" ? "badge badge-k612" : "badge badge-k618", text: "K" + k })),
       hasClean ? el("span", { class: "badge badge-clean", text: "Thuần" }) : null,
       hasPw ? el("span", { class: "badge badge-pw", text: "PassWall 2" }) : null,
@@ -743,7 +764,7 @@
       } else {
         listEl.appendChild(
           el("div", { class: "empty-state" }, [
-            el("p", { text: "Không có router nào khớp với từ khóa hiện tại." }),
+            el("p", { text: "Không có router nào khớp với bộ lọc hoặc từ khóa hiện tại." }),
             el("p", { text: "Thử nhập ngắn gọn hơn (VD: AX3000T, NR3053, BE7000, R4S, ASUS, Xiaomi) hoặc bấm Đặt lại bộ lọc." }),
           ])
         );

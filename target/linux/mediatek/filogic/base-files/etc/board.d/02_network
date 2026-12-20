@@ -12,6 +12,8 @@ mediatek_setup_interfaces()
 	buffalo,wsr-6000ax8|\
 	cmcc,rax3000m|\
 	cmcc,rax3000me|\
+	cmcc,xr30-emmc|\
+	cmcc,xr30-nand|\
 	cmcc,xr30-mtkuboot|\
 	h3c,magic-nx30-pro|\
 	h3c,magic-nx30-pro-mtkuboot|\
@@ -164,7 +166,9 @@ mediatek_setup_interfaces()
 	viettel,32x6|\
 	wirelesstag,zx7981pd|\
 	wirelesstag,zx7981pd-stock|\
-	wirelesstag,zx7981pd-ubootmod)
+	fzs,5gcpe-p3|\
+	wirelesstag,zx7981pd-ubootmod|\
+	wirelesstag,zx7981pg)
 		ucidef_set_interfaces_lan_wan "lan1 lan2" wan
 		;;
 	airpi,ap3000m|\
@@ -417,7 +421,8 @@ mediatek_setup_macs()
 		[ -z "$wan_mac" ] && wan_mac=$(macaddr_add "$lan_mac" 1)
 		;;
 	wirelesstag,zx7981pd-stock|\
-	wirelesstag,zx7981pd-ubootmod)
+	wirelesstag,zx7981pd-ubootmod|\
+	wirelesstag,zx7981pg)
 		label_mac=$(mtd_get_mac_binary wtinfo 10)
 		[ -z "$label_mac" ] && label_mac=$(mtd_get_mac_binary Factory 0x4)
 		lan_mac=$label_mac

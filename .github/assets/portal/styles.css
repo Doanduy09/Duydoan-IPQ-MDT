@@ -107,7 +107,7 @@ body {
 
 .container {
   width: 100%;
-  max-width: 1160px;
+  max-width: 1240px;
   margin: 0 auto;
   padding: 0 16px;
 }
@@ -401,9 +401,15 @@ body {
 
 .safety-rules-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 10px;
   margin-top: 12px;
+}
+
+@media (min-width: 1240px) {
+  .safety-rules-grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
 }
 
 .safety-rule-card {
@@ -673,6 +679,7 @@ body {
 .badge-k618 { background: var(--primary-soft); color: var(--primary); border-color: var(--primary); }
 .badge-critical { background: var(--danger-bg); color: var(--danger-text); border-color: var(--danger-border); font-weight: 700; }
 .badge-method { background: var(--purple-bg); color: var(--purple-text); border-color: var(--purple-border); font-weight: 700; }
+.badge-soc { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; background: var(--primary-soft); color: var(--primary); border-color: var(--border); font-weight: 700; }
 
 /* Device Body */
 .device-body {
