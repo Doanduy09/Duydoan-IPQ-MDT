@@ -7,6 +7,7 @@ const command = document.getElementById("command");
 const copy = document.getElementById("copy");
 const copyStatus = document.getElementById("copy-status");
 const runLink = document.getElementById("run-link");
+const request = document.getElementById("request");
 const statistics = document.getElementById("statistics");
 const nlbwmon = document.getElementById("nlbwmon");
 let baseRun = null;
@@ -16,9 +17,18 @@ function render() {
   if (statistics.checked) apps.push("statistics");
   if (nlbwmon.checked) apps.push("nlbwmon");
   selection.textContent = apps.length ? apps.map(app => "luci-app-" + app).join(" + ") : "Chọn ít nhất một ứng dụng.";
-  command.hidden = copy.hidden = !baseRun || apps.length === 0;
-  command.textContent = command.hidden ? "" :
-    `gh workflow run jdc-imagebuilder.yml --repo Doanduy09/Duydoan-LuCI-Catalog -f packages=${apps.join("-")} -f base_run_id=${baseRun}`;
+  const preset = apps.join("-");
+  request.hidden = command.hidden = copy.hidden = !baseRun || apps.length === 0;
+  if (request.hidden) {
+    request.removeAttribute("href");
+    command.textContent = "";
+  } else {
+    const issue = new URL("https://github.com/Doanduy09/Duydoan-LuCI-Catalog/issues/new");
+    issue.searchParams.set("title", `JDC firmware ${preset} base ${baseRun}`);
+    issue.searchParams.set("body", "Tạo ảnh thử JDCloud RE-CS-02 theo lựa chọn trên Firmware Finder.");
+    request.href = issue.toString();
+    command.textContent = `gh workflow run jdc-imagebuilder.yml --repo Doanduy09/Duydoan-LuCI-Catalog -f packages=${preset} -f base_run_id=${baseRun}`;
+  }
   copyStatus.textContent = "";
 }
 
