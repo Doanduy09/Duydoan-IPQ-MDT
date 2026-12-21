@@ -136,6 +136,7 @@ jobs:
               sys.exit(4)
           best = None
           per_att_matches = {}
+          latest_build_by_prefix = {}
           for att in range(1, max_att + 1):
               res = subprocess.run(["gh", "api", "--paginate", f"repos/{repo}/actions/runs/{wfrid}/attempts/{att}/jobs?per_page=100"], capture_output=True, text=True, timeout=60)
               if res.returncode != 0:
@@ -149,13 +150,23 @@ jobs:
                   page, idx = dec.raw_decode(s, idx)
                   for job in (page.get("jobs", []) if isinstance(page, dict) else []):
                       m = re.match(r"^Build\s+\[([A-Za-z0-9._-]+)\]", str(job.get("name") or ""))
-                      if m and m.group(1) == pref:
+                      if m:
+                          jp = m.group(1)
                           jatt = int(job.get("run_attempt") or att)
                           conc = str(job.get("conclusion") or "")
-                          jid = int(job.get("id") or 0)
-                          per_att_matches[jatt] = per_att_matches.get(jatt, 0) + 1
-                          if best is None or jatt >= best[0]:
-                              best = (jatt, conc, jid)
+                          prev = latest_build_by_prefix.get(jp)
+                          if prev is None or jatt >= prev[0]:
+                              latest_build_by_prefix[jp] = (jatt, conc)
+                          if jp == pref:
+                              jid = int(job.get("id") or 0)
+                              per_att_matches[jatt] = per_att_matches.get(jatt, 0) + 1
+                              if best is None or jatt >= best[0]:
+                                  best = (jatt, conc, jid)
+          # Pure Option D barrier: block publishing ANY artifact if another target in the same run is not green
+          failed_peers = {p: c for p, (_, c) in latest_build_by_prefix.items() if c != "success"}
+          if failed_peers:
+              print(f"::error::Blocking fallback for {pref}: sibling target(s) not green in run {wfrid}: {failed_peers}", file=sys.stderr)
+              sys.exit(5)
           if best:
               if per_att_matches.get(best[0], 0) != 1 or best[2] <= 0:
                   sys.exit(3)

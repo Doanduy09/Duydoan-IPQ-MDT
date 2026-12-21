@@ -59,6 +59,14 @@ on:
         required: false
         default: true
         type: boolean
+      candidate_sha:
+        description: 'SHA 40 ký tự của bản candidate cần build thử (Pure Option D)'
+        required: false
+        type: string
+      candidate_ref:
+        description: 'Ref refs/sync-trials/qualcommbe-wifi7/... chứa candidate_sha'
+        required: false
+        type: string
 
 concurrency:
   group: duydoan-wrt618-qualcommbe-wifi7-${{ inputs.target || 'all' }}-${{ inputs.passwall || 'both' }}-${{ github.event_name == 'push' && 'true' || inputs.release }}-${{ inputs.modem_revision || 'default' }}
@@ -95,13 +103,28 @@ jobs:
           SOURCE_BRANCH: qualcommbe-wifi7
           EVENT_REF: ${{ github.ref }}
           EVENT_SHA: ${{ github.sha }}
+          CANDIDATE_SHA: ${{ inputs.candidate_sha }}
+          CANDIDATE_REF: ${{ inputs.candidate_ref }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           PROBE_RELEASE_TOKEN: ${{ secrets.RELEASE_TOKEN }}
           HAS_RELEASE_TOKEN: ${{ secrets.RELEASE_TOKEN != '' }}
           RELEASE_ENABLED: ${{ github.event_name != 'workflow_dispatch' || inputs.release != false }}
           DEFAULT_BRANCH: ${{ github.event.repository.default_branch || 'master' }}
         run: |
-          if [[ "$EVENT_REF" == "refs/heads/$SOURCE_BRANCH" ]]; then
+          if [[ -n "$CANDIDATE_SHA" || -n "$CANDIDATE_REF" ]]; then
+            if [[ ! "$CANDIDATE_SHA" =~ ^[0-9a-f]{40}$ || "$CANDIDATE_REF" != refs/sync-trials/"$SOURCE_BRANCH"/* ]]; then
+              echo "::error::Invalid candidate_sha/candidate_ref: expected 40-char lowercase SHA and refs/sync-trials/$SOURCE_BRANCH/*" >&2
+              exit 1
+            fi
+            repo_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git"
+            result=$(git ls-remote --exit-code "$repo_url" "$CANDIDATE_REF")
+            ref_sha=${result%%$'\t'*}
+            if [[ "$ref_sha" != "$CANDIDATE_SHA" ]]; then
+              echo "::error::Candidate ref $CANDIDATE_REF points to $ref_sha, expected $CANDIDATE_SHA" >&2
+              exit 1
+            fi
+            sha="$CANDIDATE_SHA"
+          elif [[ "$EVENT_REF" == "refs/heads/$SOURCE_BRANCH" ]]; then
             sha="$EVENT_SHA"
           else
             repo_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git"
@@ -615,7 +638,7 @@ jobs:
           retention-days: 7
 
       - name: Save Pure ccache (qualcommbe-wifi7 / ${{ matrix.id }})
-        if: always() && !cancelled() && inputs.modem_revision == '' && matrix.save_ccache == true && steps.cache-restore.outputs.cache-hit != 'true' && (steps.compile.outputs.status == 'success' || steps.tc-stage.outputs.staged == 'true')
+        if: steps.compile.outputs.status == 'success' && inputs.modem_revision == '' && matrix.save_ccache == true && steps.cache-restore.outputs.cache-hit != 'true'
         uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5
         with:
           key: ${{ steps.cache-keys.outputs.ccache_key }}
@@ -791,7 +814,7 @@ jobs:
   release-fallback:
     name: "Publish Releases [qualcommbe-wifi7]"
     needs: [plan, build]
-    if: ${{ always() && !cancelled() && (needs.build.result == 'success' || needs.build.result == 'failure') && (github.event_name != 'workflow_dispatch' || inputs.release != false) }}
+    if: ${{ needs.build.result == 'success' && (github.event_name != 'workflow_dispatch' || inputs.release != false) }}
     concurrency:
       group: duydoan-release-mutation-qualcommbe-wifi7
       cancel-in-progress: false
