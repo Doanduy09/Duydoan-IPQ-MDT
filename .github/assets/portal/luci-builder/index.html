@@ -3,39 +3,112 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Thêm LuCI cho JDC AX6600</title>
+  <title>Duydoan LuCI Customizer · Tùy chọn LuCI cho JDC AX6600</title>
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self'; script-src 'self'; connect-src 'self'; base-uri 'self'; form-action 'none';">
   <link rel="stylesheet" href="builder.css">
   <script src="builder.js" defer></script>
 </head>
 <body>
-  <main>
-    <nav aria-label="Firmware Finder"><a href="../?q=jdcloud_re-cs-02">← Firmware Finder</a></nav>
-    <header>
-      <h1>Thêm LuCI cho JDC AX6600</h1>
-      <p>JDCloud RE-CS-02 · Full-NSS · <code>qualcommax/ipq60xx</code></p>
-    </header>
-    <section aria-labelledby="options">
-      <h2 id="options">Ứng dụng</h2>
-      <fieldset>
-        <legend>Chọn gói để xem trước</legend>
-        <label><input id="statistics" type="checkbox" checked>
-          <span><strong>Statistics</strong><small>Biểu đồ CPU, RAM và các cổng mạng</small></span>
-        </label>
-        <label><input id="nlbwmon" type="checkbox" checked>
-          <span><strong>Bandwidth Monitor</strong><small>Thống kê lưu lượng theo thiết bị</small></span>
-        </label>
-      </fieldset>
-      <output id="selection" aria-live="polite"></output>
-    </section>
-    <section aria-labelledby="build">
-      <h2 id="build">Bản thử nghiệm</h2>
-      <p id="status" aria-live="polite">Đang kiểm tra bản nền và ảnh sysupgrade.</p>
-      <p><a id="run-link" href="https://github.com/Doanduy09/Duydoan-LuCI-Catalog/actions/workflows/jdc-imagebuilder.yml">Theo dõi lượt build trên GitHub</a></p>
-      <p><a id="request" hidden>Gửi yêu cầu build trên GitHub</a></p>
-      <pre id="command" tabindex="0" hidden></pre>
-      <button id="copy" type="button" hidden>Sao chép lệnh build</button>
-      <p id="copy-status" role="status"></p>
-    </section>
+  <header class="topbar">
+    <div class="container topbar-inner">
+      <div class="brand">
+        <a class="back-link" href="../?q=jdc">← Firmware Finder</a>
+        <div>
+          <h1>Tùy chọn LuCI · JDC AX6600</h1>
+          <p class="subtitle">JDCloud RE-CS-02 · Full-NSS 12.5 · <code>qualcommax/ipq60xx</code> · K6.12</p>
+        </div>
+      </div>
+      <div class="backup-pill" title="Sao lưu trước khi thêm mục tùy chọn LuCI">
+        Backup: <code>portal-golden-backup-20261221</code>
+      </div>
+    </div>
+  </header>
+
+  <main class="container layout">
+    <div class="main-col">
+      <section class="panel" aria-label="Bộ lọc gói LuCI">
+        <div class="tabs" role="tablist">
+          <button type="button" class="tab-btn active" id="tab-curated" role="tab" aria-selected="true">
+            ✅ Đã chọn lọc (Build ngay) <span class="badge" id="count-curated">0</span>
+          </button>
+          <button type="button" class="tab-btn" id="tab-kiddin9" role="tab" aria-selected="false">
+            📦 Kho mở rộng kiddin9/op-packages <span class="badge" id="count-kiddin9">498</span>
+          </button>
+        </div>
+
+        <div class="controls">
+          <input id="search-input" type="search" placeholder="Tìm nhanh gói LuCI... (wolplus, iperf3, sqm, tailscale, argon...)" autocomplete="off" spellcheck="false">
+          <div class="chips" id="group-chips" role="group" aria-label="Lọc nhóm chức năng">
+            <button type="button" class="chip active" data-group="all">Tất cả</button>
+            <button type="button" class="chip" data-group="monitor">Giám sát</button>
+            <button type="button" class="chip" data-group="network">Mạng</button>
+            <button type="button" class="chip" data-group="remote">Từ xa / VPN</button>
+            <button type="button" class="chip" data-group="theme">Giao diện</button>
+          </div>
+        </div>
+
+        <div id="panel-curated" class="pkg-grid" role="tabpanel" aria-labelledby="tab-curated"></div>
+
+        <div id="panel-kiddin9" class="hidden" role="tabpanel" aria-labelledby="tab-kiddin9">
+          <p class="notice-warn">
+            <strong>Lưu ý tương thích:</strong> Đây là toàn bộ ứng viên từ <code>kiddin9/op-packages</code>. Không kéo cả 498 gói trực tiếp vào feed chính để tránh ghi đè <code>firewall4</code>, <code>nss</code> hoặc <code>wpad</code>. Bấm <strong>Xem Makefile</strong> hoặc <strong>Đề xuất thêm</strong> để kiểm tra phụ thuộc trước khi đưa vào whitelist ImageBuilder.
+          </p>
+          <div id="kiddin9-list" class="ext-list"></div>
+          <button type="button" id="btn-more-kiddin9" class="btn-secondary hidden">Hiển thị thêm gói</button>
+        </div>
+      </section>
+
+      <section class="panel" aria-labelledby="uci-title">
+        <h2 id="uci-title">Cấu hình lần khởi động đầu (kiểu openwrt.ai)</h2>
+        <p class="muted">Tùy chọn tạo đoạn script <code>/etc/uci-defaults/99-custom</code> chạy local (không gửi mật khẩu lên GitHub).</p>
+        <div class="form-row">
+          <label class="field">
+            <span>IP LAN mặc định</span>
+            <input id="lan-ip" type="text" value="192.168.1.1" placeholder="192.168.1.1">
+          </label>
+          <label class="field">
+            <span>Tên thiết bị (Hostname)</span>
+            <input id="hostname" type="text" value="JDCloud-AX6600" placeholder="JDCloud-AX6600">
+          </label>
+        </div>
+        <pre id="uci-preview" class="code-box" tabindex="0"></pre>
+        <button type="button" id="copy-uci" class="btn-secondary">Sao chép script uci-defaults</button>
+        <span id="copy-uci-status" class="status-inline" role="status"></span>
+      </section>
+    </div>
+
+    <aside class="side-col">
+      <section class="panel sticky-card" aria-labelledby="build-title">
+        <h2 id="build-title">Bản dựng tùy biến</h2>
+        <div class="size-meter">
+          <div class="size-meter-top">
+            <span id="sel-count">0 gói đã chọn</span>
+            <span id="sel-size">0 KB ước tính</span>
+          </div>
+          <div class="meter-track"><div id="meter-fill" class="meter-fill"></div></div>
+          <small class="muted">JDC AX6600 dùng eMMC lớn (~2 GB overlay trống).</small>
+        </div>
+
+        <output id="selection" class="selected-tags" aria-live="polite"></output>
+
+        <div class="actions">
+          <p id="status" class="status-box" aria-live="polite">Đang kiểm tra bản nền và ảnh sysupgrade...</p>
+          <a id="request" class="btn-primary hidden" target="_blank" rel="noopener noreferrer">🚀 Gửi yêu cầu build trên GitHub</a>
+          <a id="run-link" class="btn-secondary" href="https://github.com/Doanduy09/Duydoan-LuCI-Catalog/actions/workflows/jdc-imagebuilder.yml" target="_blank" rel="noopener noreferrer">Theo dõi GitHub Actions ↗</a>
+          <pre id="command" class="code-box" tabindex="0"></pre>
+          <button type="button" id="copy" class="btn-secondary">Sao chép lệnh gh workflow run</button>
+          <p id="copy-status" class="status-inline" role="status"></p>
+        </div>
+
+        <details class="rollback-box">
+          <summary>⏪ Khôi phục bản giao diện cũ</summary>
+          <p>Nếu cần quay về bản Firmware Finder trước khi thêm mục tùy chọn LuCI:</p>
+          <pre class="code-box">git fetch origin
+git checkout -B master backup/portal-before-luci-builder-20261221
+git push origin master --force-with-lease</pre>
+        </details>
+      </section>
+    </aside>
   </main>
 </body>
 </html>

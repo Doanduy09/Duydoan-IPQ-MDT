@@ -700,6 +700,24 @@
         bodyChildren.push(guideNode);
       }
 
+      if (dev.pid === "jdcloud_re-cs-02") {
+        bodyChildren.push(
+          el("div", { class: "luci-builder-cta" }, [
+            el("div", { class: "luci-builder-cta-copy" }, [
+              el("strong", { text: "🛠️ Tùy chọn LuCI & Build Nhanh (kiddin9/op-packages + immortalwrt/luci)" }),
+              el("p", {
+                text: "Chọn thêm gói LuCI (WOL Plus, iPerf3 Server, SQM, TTYD, ZeroTier, Tailscale, Design Theme...) và tra cứu 498 gói từ kiddin9/op-packages giống openwrt.ai. Bản cũ đã sao lưu tại tag portal-golden-backup-20261221.",
+              }),
+            ]),
+            el("a", {
+              class: "luci-builder-cta-btn",
+              href: "luci-builder/?profile=" + encodeURIComponent(dev.pid),
+              text: "Mở Tùy Chọn LuCI →",
+            }),
+          ])
+        );
+      }
+
       bodyChildren.push(
         el(
           "div",
