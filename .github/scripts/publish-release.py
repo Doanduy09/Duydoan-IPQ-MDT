@@ -1271,12 +1271,24 @@ def load_fallback_env(fallback_dir: str) -> None:
             raise RuntimeError(f"[FALLBACK] RELEASE_TAG {meta_tag!r} attempt disagrees with artifact attempt {expected_attempt}")
         if not meta_branch or not SOURCE_SHA_RE.fullmatch(meta_sha):
             raise RuntimeError("[FALLBACK] Missing RELEASE_BRANCH or valid RELEASE_SOURCE_SHA in fallback metadata")
-        cmp_res = run_gh(["api", f"repos/{meta_repo}/compare/{meta_sha}...{meta_branch}"], timeout=60)
-        if cmp_res.returncode != 0:
-            raise RuntimeError(f"[FALLBACK] Could not verify {meta_sha} on {meta_branch}: {cmp_res.stderr.strip()}")
-        cmp_status = json.loads(cmp_res.stdout).get("status", "")
-        if cmp_status not in {"identical", "ahead"}:
-            raise RuntimeError(f"[FALLBACK] Commit {meta_sha} is not on branch {meta_branch} (compare status={cmp_status!r})")
+        cand_ref = (os.environ.get("EXPECTED_CANDIDATE_REF") or "").strip()
+        if cand_ref:
+            if not cand_ref.startswith(f"refs/sync-trials/{meta_branch}/") and cand_ref != f"refs/sync-trials/{meta_branch}":
+                raise RuntimeError(f"[FALLBACK] Invalid EXPECTED_CANDIDATE_REF {cand_ref!r} for branch {meta_branch!r}")
+            ref_api = f"repos/{meta_repo}/git/ref/{cand_ref.removeprefix('refs/')}"
+            ref_res = run_gh(["api", ref_api], timeout=60)
+            if ref_res.returncode != 0:
+                raise RuntimeError(f"[FALLBACK] Could not verify candidate ref {cand_ref}: {ref_res.stderr.strip()}")
+            ref_sha = str((json.loads(ref_res.stdout).get("object") or {}).get("sha") or "").strip().lower()
+            if ref_sha != meta_sha:
+                raise RuntimeError(f"[FALLBACK] Candidate ref {cand_ref} points to {ref_sha!r}, expected {meta_sha!r}")
+        else:
+            cmp_res = run_gh(["api", f"repos/{meta_repo}/compare/{meta_sha}...{meta_branch}"], timeout=60)
+            if cmp_res.returncode != 0:
+                raise RuntimeError(f"[FALLBACK] Could not verify {meta_sha} on {meta_branch}: {cmp_res.stderr.strip()}")
+            cmp_status = json.loads(cmp_res.stdout).get("status", "")
+            if cmp_status not in {"identical", "ahead"}:
+                raise RuntimeError(f"[FALLBACK] Commit {meta_sha} is not on branch {meta_branch} (compare status={cmp_status!r})")
         run_branch = (os.environ.get("EXPECTED_FALLBACK_RUN_BRANCH") or "").strip()
         run_sha = (os.environ.get("EXPECTED_FALLBACK_RUN_SHA") or "").strip().lower()
         if run_branch and run_branch == meta_branch and SOURCE_SHA_RE.fullmatch(run_sha) and meta_sha != run_sha:

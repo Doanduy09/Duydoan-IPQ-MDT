@@ -130,6 +130,7 @@ jobs:
     outputs:
       sync_conc: ${{ steps.sync.outputs.sync_conc }}
       sync_run_id: ${{ steps.sync.outputs.sync_run_id }}
+      candidates_json: ${{ steps.sync.outputs.candidates_json }}
     steps:
       - name: Dispatch & Wait for sync-immortalwrt.yml (155m Monotonic Deadline)
         id: sync
@@ -176,7 +177,7 @@ jobs:
                   time.sleep(3)
               return None
 
-          payload = json.dumps({"ref": "master", "return_run_details": True, "inputs": {"skip_auto_build": "true"}})
+          payload = json.dumps({"ref": "master", "return_run_details": True, "inputs": {"skip_auto_build": "true", "defer_promote": "true"}})
           raw = gh_cmd(["api", "-X", "POST", f"repos/{REPO}/actions/workflows/sync-immortalwrt.yml/dispatches",
                         "-H", "Accept: application/vnd.github+json", "--input", "-"], stdin_text=payload)
           if raw is None:
@@ -209,8 +210,19 @@ jobs:
                   f"Run sync <code>{sync_id}</code>: <code>{sync_conc}</code>.\n"
                   f"🛡️ Giữ nguyên code mặc định ổn định trên GitHub và chuyển sang Phase 2 Build (18/20 luồng)."
               )
+          cand_json = "{}"
+          dl_chk = subprocess.run(
+              ["gh", "run", "download", str(sync_id), "-R", REPO, "-n", "sync-candidates-json", "-D", "/tmp/sync_cands"],
+              capture_output=True, text=True, timeout=60,
+          )
+          if dl_chk.returncode == 0:
+              cpath = "/tmp/sync_cands/sync-candidates.json"
+              if os.path.isfile(cpath):
+                  with open(cpath, "r", encoding="utf-8") as cf:
+                      cand_json = json.dumps(json.loads(cf.read() or "{}"), separators=(",", ":"))
           set_out("sync_conc", sync_conc)
           set_out("sync_run_id", str(sync_id))
+          set_out("candidates_json", cand_json)
           PYSYNC
 
   build_orchestrate:
@@ -242,6 +254,7 @@ jobs:
           REPO: ${{ github.repository }}
           SELF_RUN_ID: ${{ github.run_id }}
           SYNC_CONC: ${{ needs.trial_sync.outputs.sync_conc || 'skipped' }}
+          CANDIDATES_JSON: ${{ needs.trial_sync.outputs.candidates_json || '{}' }}
           FORCE_ALL: ${{ github.event_name == 'workflow_dispatch' && inputs.force_all == true }}
           DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run == true }}
         run: |
@@ -251,6 +264,7 @@ jobs:
           REPO = os.environ["REPO"]
           SELF_RUN_ID = int(os.environ.get("SELF_RUN_ID", "0") or 0)
           SYNC_CONC = os.environ.get("SYNC_CONC", "skipped")
+          CANDIDATES = json.loads(os.environ.get("CANDIDATES_JSON") or "{}")
           FORCE_ALL = os.environ.get("FORCE_ALL", "false").lower() == "true"
           DRY_RUN = os.environ.get("DRY_RUN", "false").lower() == "true"
           TG_TOKEN = os.environ.get("TG_BOT_TOKEN", "")
@@ -561,6 +575,13 @@ jobs:
               active_q = []
               skipped_info = []
               for wf, branch, cost, inputs_dict, grp_list in FULL_QUEUE:
+                  cand = CANDIDATES.get(branch) if isinstance(CANDIDATES, dict) else None
+                  if isinstance(cand, dict) and SHA40_RE.fullmatch(str(cand.get("candidate_sha", ""))) and str(cand.get("trial_ref", "")).startswith(f"refs/sync-trials/{branch}"):
+                      c_inputs = dict(inputs_dict)
+                      c_inputs["candidate_sha"] = str(cand["candidate_sha"]).lower()
+                      c_inputs["candidate_ref"] = str(cand["trial_ref"])
+                      active_q.append((wf, cost, c_inputs, grp_list, f"{branch}: candidate@{str(cand['candidate_sha'])[:8]}"))
+                      continue
                   if force_all:
                       active_q.append((wf, cost, inputs_dict, grp_list, f"{branch}: force_all=true"))
                       continue
@@ -666,6 +687,7 @@ jobs:
 
           log(f">>> [PHASE 2 START] Sync={SYNC_CONC}, force_all={FORCE_ALL}, to_build={len(QUEUE)}/6, skipped_up_to_date={len(SKIPPED_BRANCHES)}/6, MAX_CHILD_JOBS={MAX_CHILD_JOBS}")
           tracked = {}
+          candidate_runs = {}
           pending = list(QUEUE)
           build_timed_out = False
 
@@ -691,6 +713,11 @@ jobs:
                       if eff + cost <= MAX_CHILD_JOBS:
                           rid = dispatch_exact(wf, inputs_dict)
                           tracked[rid] = cost
+                          if "candidate_sha" in inputs_dict and "candidate_ref" in inputs_dict:
+                              br_match = next((b for w, b, _, _, _ in FULL_QUEUE if w == wf), "")
+                              cobj = CANDIDATES.get(br_match) or {}
+                              if br_match and cobj.get("base_sha"):
+                                  candidate_runs[rid] = (br_match, str(cobj["base_sha"]).lower(), str(inputs_dict["candidate_sha"]).lower(), str(inputs_dict["candidate_ref"]))
                           eff += cost
                           ta += 1
                           dispatched = True
@@ -782,6 +809,36 @@ jobs:
               if st != "completed" or conc != "success":
                   failed += 1
               lines.append(f"{icon} {name} (<code>{rid}</code>): <b>{conc}</b>")
+
+          for rid, (br, bsha, csha, tref) in candidate_runs.items():
+              info = gh_api_json(f"repos/{REPO}/actions/runs/{rid}") or {}
+              st = info.get("status") or "unknown"
+              conc = info.get("conclusion") or st
+              tref_api = tref.removeprefix("refs/")
+              if st == "completed" and conc == "success":
+                  cur = gh_api_json(f"repos/{REPO}/git/ref/heads/{br}") or {}
+                  cur_sha = str((cur.get("object") or {}).get("sha") or "").lower()
+                  if cur_sha == bsha:
+                      patch_p = json.dumps({"sha": csha, "force": False})
+                      pr = gh_cmd(["api", "-X", "PATCH", f"repos/{REPO}/git/refs/heads/{br}", "--input", "-"], stdin_text=patch_p, retries=2)
+                      if pr is not None:
+                          log(f"[CAS PROMOTE OK] {br}: {bsha[:8]} -> {csha[:8]}")
+                          lines.append(f"🚀 CAS promote `{br}`: `{bsha[:8]}` → `{csha[:8]}` (**100% target xanh**)")
+                          send_tg(f"🚀 <b>[Pure Option D — PROMOTED]</b> Nhánh <code>{br}</code> đã pass 100% target (<code>{csha[:8]}</code>) -> <b>Đã CAS promote lên nhánh chính</b>!")
+                      else:
+                          failed += 1
+                          lines.append(f"❌ CAS promote `{br}` failed (`{bsha[:8]}` → `{csha[:8]}`)")
+                  elif cur_sha == csha:
+                      log(f"[CAS PROMOTE IDEMPOTENT] {br} already at {csha[:8]}")
+                  else:
+                      failed += 1
+                      log(f"[CAS ABORT] {br} moved externally: expected={bsha[:8]} actual={cur_sha[:8]}")
+                      lines.append(f"⚠️ CAS abort `{br}`: nhánh đã đổi (`{cur_sha[:8]}` ≠ `{bsha[:8]}`), bỏ qua candidate `{csha[:8]}`.")
+              else:
+                  log(f"[CANDIDATE BLOCKED] {br} run={rid} status={st} conclusion={conc} -> keeping LKG {bsha[:8]}")
+                  lines.append(f"🛡️ Candidate `{br}` (`{csha[:8]}`) bị chặn (`{conc}`), <b>giữ nguyên LKG `{bsha[:8]}`</b>.")
+                  send_tg(f"🛡️ <b>[Pure Option D — BLOCKED]</b> Candidate nhánh <code>{br}</code> (<code>{csha[:8]}</code>) lỗi (<code>{conc}</code>) -> <b>Giữ nguyên bản LKG cũ</b> (<code>{bsha[:8]}</code>)!")
+              gh_cmd(["api", "-X", "DELETE", f"repos/{REPO}/git/refs/{tref_api}"], retries=1)
 
           for wf, _cost, _inputs in pending:
               failed += 1
