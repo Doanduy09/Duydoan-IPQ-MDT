@@ -21,6 +21,11 @@ on:
         required: false
         default: false
         type: boolean
+      defer_promote:
+        description: 'Pure Option D: giữ refs/sync-trials/... để Phase 2 build full 100% target xanh rồi mới CAS promote'
+        required: false
+        default: true
+        type: boolean
 
 concurrency:
   group: repo-branch-mutation
@@ -682,6 +687,7 @@ jobs:
           PREP_RESULT: ${{ needs.prepare_candidates.result }}
           META_JSON: ${{ needs.collect_trial_matrix.outputs.meta_json }}
           WORKFLOW_CANCELLED: ${{ steps.cancel_chk.outputs.cancelled == 'true' }}
+          DEFER_PROMOTE: ${{ inputs.defer_promote != false }}
         run: |
           python3 - << 'PYPROMO'
           import json, os, subprocess, sys, urllib.request
@@ -692,7 +698,9 @@ jobs:
           tg_chat = os.environ.get("TG_CHAT_ID", "")
           prep_res = os.environ.get("PREP_RESULT", "")
           wf_cancelled = os.environ.get("WORKFLOW_CANCELLED", "false").lower() == "true"
+          defer_promote = os.environ.get("DEFER_PROMOTE", "true").lower() == "true"
           metas = json.loads(os.environ.get("META_JSON") or "[]")
+          deferred_candidates = {}
 
           def send_tg(msg):
               if not tg_tok or not tg_chat:
@@ -744,10 +752,21 @@ jobs:
               c_conc = compile_conc_by_branch.get(br, "missing")
               try:
                   if not wf_cancelled and c_conc == "success":
-                      subprocess.run(["git", "fetch", "origin", f"+refs/sync-trials/{br}:refs/sync-trials/{br}"], check=True)
-                      subprocess.run(["git", "push", "origin", f"{csha}:refs/heads/{br}"], check=True)
-                      summary_lines.append(f"- `{br}`: **PROMOTED** (`{csha[:8]}` compiled `{m.get('trial_profile')}` OK)")
-                      send_tg(f"✅ <b>[Trial Compile ĐẠT]</b> Nhánh <code>{br}</code> đã biên dịch thật <code>{m.get('trial_profile')}</code> thành công (upstream <code>{usha[:8]}</code>) -> <b>Đã đẩy nhánh chính</b>!")
+                      if defer_promote:
+                          deferred_candidates[br] = {
+                              "base_sha": psha,
+                              "candidate_sha": csha,
+                              "trial_ref": f"refs/sync-trials/{br}",
+                              "upstream_sha": usha,
+                          }
+                          cleaned_branches.add(br)
+                          summary_lines.append(f"- `{br}`: **STAGED FOR PHASE 2** (`{csha[:8]}` awaits full-branch build before CAS promote)")
+                          send_tg(f"🧪 <b>[Pure Option D — Chờ Build Full]</b> Nhánh <code>{br}</code> đã qua kiểm tra sơ bộ (<code>{csha[:8]}</code>) -> chuyển vào Phase 2, <b>chưa đổi nhánh chính</b>!")
+                      else:
+                          subprocess.run(["git", "fetch", "origin", f"+refs/sync-trials/{br}:refs/sync-trials/{br}"], check=True)
+                          subprocess.run(["git", "push", "origin", f"{csha}:refs/heads/{br}"], check=True)
+                          summary_lines.append(f"- `{br}`: **PROMOTED** (`{csha[:8]}` compiled `{m.get('trial_profile')}` OK)")
+                          send_tg(f"✅ <b>[Trial Compile ĐẠT]</b> Nhánh <code>{br}</code> đã biên dịch thật <code>{m.get('trial_profile')}</code> thành công (upstream <code>{usha[:8]}</code>) -> <b>Đã đẩy nhánh chính</b>!")
                   else:
                       had_error = True
                       why_blk = "workflow_cancelled" if wf_cancelled else f"trial_compile={c_conc}"
@@ -759,12 +778,17 @@ jobs:
                   summary_lines.append(f"- `{br}`: **PUSH REJECTED** (`{exc}`), kept `{psha[:8]}`")
                   send_tg(f"⚠️ <b>[Trial Promote XUNG ĐỘT PUSH]</b> Nhánh <code>{br}</code> bị từ chối non-fast-forward -> đã giữ nguyên nhánh và tiếp tục nhánh kế tiếp.")
               finally:
-                  cleaned_branches.add(br)
-                  subprocess.run(["git", "push", "origin", f":refs/sync-trials/{br}"], check=False)
+                  if br not in deferred_candidates:
+                      cleaned_branches.add(br)
+                      subprocess.run(["git", "push", "origin", f":refs/sync-trials/{br}"], check=False)
+
+          with open("sync-candidates.json", "w", encoding="utf-8") as cf:
+              json.dump(deferred_candidates, cf, indent=2, sort_keys=True)
+              cf.write("\n")
 
           # Always sweep any dangling refs/sync-trials/* even if prepare_candidates was cancelled before collect_trial_matrix
           for br in ("master", "master-passwall", "rockchip"):
-              if br not in cleaned_branches:
+              if br not in cleaned_branches and br not in deferred_candidates:
                   subprocess.run(["git", "push", "origin", f":refs/sync-trials/{br}"], check=False)
 
           with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as sf:
@@ -772,6 +796,15 @@ jobs:
           if had_error:
               sys.exit(1)
           PYPROMO
+
+      - name: Upload Deferred Candidates JSON (Pure Option D)
+        if: ${{ always() }}
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: sync-candidates-json
+          path: sync-candidates.json
+          if-no-files-found: ignore
+          retention-days: 3
 
   dispatch_builds:
     name: "Trigger All Builds (After Trial Compile & Promote)"
