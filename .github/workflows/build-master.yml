@@ -563,7 +563,7 @@ jobs:
           CCACHE_DIR: /mnt/build_wrt/.ccache
           CCACHE_COMPILERCHECK: content
           CCACHE_NOHASHDIR: "true"
-          CCACHE_MAXSIZE: ${{ (matrix.id == 'mediatek-filogic' || matrix.id == 'qualcommax-ipq50xx') && '650M' || '450M' }}
+          CCACHE_MAXSIZE: ${{ (matrix.id == 'mediatek-filogic' || matrix.id == 'qualcommax-ipq50xx' || matrix.id == 'ramips-mt7621') && '650M' || '450M' }}
           CCACHE_COMPRESS: 1
           CMAKE_POLICY_VERSION_MINIMUM: "3.5"
           DOANDUY_CI_PRUNE_HOST_BUILD: "1"
