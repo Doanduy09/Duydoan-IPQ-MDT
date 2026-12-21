@@ -8,6 +8,14 @@ on:
         required: false
         default: ""
         type: string
+      mode:
+        description: "candidate = đẩy vào refs/sync-trials/... chờ build xanh (Pure Option D); direct = đẩy thẳng 6 nhánh"
+        required: false
+        default: "candidate"
+        type: choice
+        options:
+          - "candidate"
+          - "direct"
 
 permissions:
   contents: write
@@ -33,6 +41,8 @@ jobs:
           GH_TOKEN: ${{ secrets.RELEASE_TOKEN || secrets.GITHUB_TOKEN }}
           FALLBACK_GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           WANT_VER: ${{ inputs.modem_version }}
+          PUSH_MODE: ${{ inputs.mode || 'candidate' }}
+          RUN_ID: ${{ github.run_id }}
         run: |
           set -euo pipefail
           python3 - << 'PYBUMP'
@@ -80,6 +90,8 @@ jobs:
           subprocess.run(["git", "config", "user.name", "github-actions[bot]"], check=True)
           subprocess.run(["git", "config", "user.email", "41898282+github-actions[bot]@users.noreply.github.com"], check=True)
 
+          push_mode = (os.environ.get("PUSH_MODE") or "candidate").strip().lower()
+          run_id = (os.environ.get("RUN_ID") or "0").strip()
           branches = ["master", "master-passwall", "filogic-wed-25.12", "qualcomm-nss-25.12", "qualcommbe-wifi7", "rockchip"]
           for br in branches:
               for attempt in range(1, 4):
@@ -95,11 +107,15 @@ jobs:
                   p.write_text(s2, encoding="utf-8", newline="\n")
                   subprocess.run(["git", "add", "scripts/ci-prepare.sh"], check=True)
                   subprocess.run(["git", "commit", "-m", f"chore(ota): bump embedded modem suite to v{ver} ({sha[:7]}) [skip ci]"], check=True)
-                  push_rc = subprocess.run(["git", "push", "origin", br]).returncode
+                  if push_mode == "direct":
+                      target_ref = f"refs/heads/{br}"
+                  else:
+                      target_ref = f"refs/sync-trials/{br}/modem-v{ver}-r{run_id}"
+                  push_rc = subprocess.run(["git", "push", "origin", f"HEAD:{target_ref}"]).returncode
                   if push_rc == 0:
-                      print(f"[BUMPED] {br} -> v{ver} ({sha[:7]})")
+                      print(f"[{'BUMPED' if push_mode == 'direct' else 'CANDIDATE'}] {br} -> {target_ref} (v{ver} / {sha[:7]})")
                       break
                   if attempt == 3:
-                      raise SystemExit(f"Failed pushing modem pin to {br} after 3 attempts")
+                      raise SystemExit(f"Failed pushing modem pin to {target_ref} after 3 attempts")
                   time.sleep(3 * attempt)
           PYBUMP
