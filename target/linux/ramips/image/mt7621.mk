@@ -1385,14 +1385,8 @@ define Device/elecom_wmc-x1800gst
   KERNEL_LOADADDR := 0x82000000
   KERNEL := kernel-bin | relocate-kernel $(loadaddr-y) | lzma | \
 	fit lzma $$(KDIR)/image-$$(firstword $$(DEVICE_DTS)).dtb
-ifeq ($(IB),)
-ifneq ($(CONFIG_TARGET_ROOTFS_INITRAMFS),)
-  ARTIFACTS := initramfs-factory.bin
-  ARTIFACT/initramfs-factory.bin := append-image-stage initramfs-kernel.bin | \
-	check-size $$$$(KERNEL_SIZE) | elecom-wrc-gs-factory WMC-2LX 0.00 -N | \
-	append-string MT7621_ELECOM_WMC-2LX
-endif
-endif
+# Stock Elecom WMC-2LX factory check-size limit is 15 MiB; DOANDUY initramfs is ~17 MiB.
+# Skip initramfs-factory.bin while preserving sysupgrade.bin and initramfs-kernel.bin.
   DEVICE_PACKAGES := kmod-mt7915-firmware -uboot-envtools
 endef
 TARGET_DEVICES += elecom_wmc-x1800gst
@@ -1542,14 +1536,8 @@ define Device/elecom_wsc-x1800gs
   KERNEL_LOADADDR := 0x82000000
   KERNEL := kernel-bin | relocate-kernel $(loadaddr-y) | lzma | \
 	fit lzma $$(KDIR)/image-$$(firstword $$(DEVICE_DTS)).dtb
-ifeq ($(IB),)
-ifneq ($(CONFIG_TARGET_ROOTFS_INITRAMFS),)
-  ARTIFACTS := initramfs-factory.bin
-  ARTIFACT/initramfs-factory.bin := append-image-stage initramfs-kernel.bin | \
-	check-size $$$$(KERNEL_SIZE) | elecom-wrc-gs-factory WMC-2LX 0.00 -N | \
-	append-string MT7621_ELECOM_WMC-2LX
-endif
-endif
+# Stock Elecom WMC-2LX factory check-size limit is 15 MiB; DOANDUY initramfs is ~17 MiB.
+# Skip initramfs-factory.bin while preserving sysupgrade.bin and initramfs-kernel.bin.
   DEVICE_PACKAGES := kmod-mt7915-firmware -uboot-envtools
 endef
 TARGET_DEVICES += elecom_wsc-x1800gs
