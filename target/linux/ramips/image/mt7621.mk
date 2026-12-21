@@ -717,7 +717,7 @@ define Device/c-life_xg1
   $(Device/nand)
   DEVICE_VENDOR := C-Life
   DEVICE_MODEL := XG1
-  DEVICE_PACKAGES := kmod-mt7915-firmware kmod-usb3 kmod-usb-audio
+  DEVICE_PACKAGES := kmod-mt7915-firmware kmod-usb3
   IMAGE_SIZE := 254720k
   IMAGES += factory.bin
   IMAGE/factory.bin := append-kernel | pad-to $$(KERNEL_SIZE) | append-ubi | \
