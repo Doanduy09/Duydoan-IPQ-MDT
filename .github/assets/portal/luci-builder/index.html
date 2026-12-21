@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Thêm LuCI cho JDC AX6600</title>
+  <link rel="stylesheet" href="builder.css">
+  <script src="builder.js" defer></script>
+</head>
+<body>
+  <main>
+    <nav aria-label="Firmware Finder"><a href="../?q=jdcloud_re-cs-02">← Firmware Finder</a></nav>
+    <header>
+      <h1>Thêm LuCI cho JDC AX6600</h1>
+      <p>JDCloud RE-CS-02 · Full-NSS · <code>qualcommax/ipq60xx</code></p>
+    </header>
+    <section aria-labelledby="options">
+      <h2 id="options">Ứng dụng</h2>
+      <fieldset>
+        <legend>Chọn gói để xem trước</legend>
+        <label><input id="statistics" type="checkbox" checked>
+          <span><strong>Statistics</strong><small>Biểu đồ CPU, RAM và các cổng mạng</small></span>
+        </label>
+        <label><input id="nlbwmon" type="checkbox" checked>
+          <span><strong>Bandwidth Monitor</strong><small>Thống kê lưu lượng theo thiết bị</small></span>
+        </label>
+      </fieldset>
+      <output id="selection" aria-live="polite"></output>
+    </section>
+    <section aria-labelledby="build">
+      <h2 id="build">Bản thử nghiệm</h2>
+      <p id="status" aria-live="polite">Đang kiểm tra bản nền và ảnh sysupgrade.</p>
+      <p><a id="run-link" href="https://github.com/Doanduy09/Duydoan-LuCI-Catalog/actions/workflows/jdc-imagebuilder.yml">Theo dõi lượt build trên GitHub</a></p>
+      <pre id="command" tabindex="0" hidden></pre>
+      <button id="copy" type="button" hidden>Sao chép lệnh build</button>
+      <p id="copy-status" role="status"></p>
+    </section>
+  </main>
+</body>
+</html>
