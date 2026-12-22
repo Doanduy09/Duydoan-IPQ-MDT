@@ -43,6 +43,29 @@ const PRESETS = {
   ],
   clear: [],
 };
+const TOP_SUGGESTIONS = [
+  { name: "luci-app-passwall2", label: "PassWall 2", desc: "Sing-Box + Nftables + Tiếng Việt — đã có sẵn ROM Nightly riêng.", src: "immortalwrt/luci", readyPw: true, heavy: true },
+  { name: "luci-app-passwall", label: "PassWall 1", desc: "Bản PassWall cổ điển, phổ biến rộng rãi ở VN/Châu Á.", src: "immortalwrt/luci", heavy: true },
+  { name: "luci-app-adguardhome", label: "AdGuard Home (ADG)", desc: "Chặn quảng cáo & lọc DNS toàn mạng với dashboard trực quan.", src: "immortalwrt/luci", heavy: true },
+  { name: "luci-app-homeproxy", label: "HomeProxy", desc: "Proxy hiện đại nền sing-box từ ImmortalWrt (nhẹ, gọn).", src: "immortalwrt/luci", heavy: true },
+  { name: "luci-app-openclash", label: "OpenClash", desc: "Giao diện Clash/Mihomo nhiều quy tắc định tuyến.", src: "immortalwrt/luci", heavy: true },
+  { name: "luci-app-adblock", label: "Adblock", desc: "Chặn quảng cáo nhẹ ngay trên dnsmasq (hợp router Flash nhỏ).", src: "immortalwrt/luci" },
+  { name: "luci-app-banip", label: "banIP", desc: "Chặn IP tấn công brute-force & botnet từ WAN.", src: "openwrt/luci", inTab2: false },
+  { name: "luci-app-mwan3-nft", label: "MWAN3 (nft)", desc: "Cân bằng tải / failover nhiều đường WAN (cáp quang + 4G/5G).", src: "kiddin9/op-packages", search: "mwan3" },
+  { name: "luci-proto-wireguard", label: "WireGuard VPN", desc: "VPN tốc độ cao, nhẹ CPU, tích hợp sẵn giao thức LuCI.", src: "openwrt/luci", inTab2: false },
+  { name: "luci-app-ssr-plus", label: "SSR-Plus", desc: "Bộ proxy đa giao thức phổ biến trong cộng đồng Lean/kiddin9.", src: "kiddin9/op-packages", heavy: true },
+  { name: "luci-app-nikki", label: "Nikki (Mihomo)", desc: "Bản Mihomo/Clash thế hệ mới tối ưu tproxy/nftables.", src: "kiddin9/op-packages", heavy: true },
+  { name: "luci-app-momo", label: "Momo", desc: "Proxy hiện đại nhẹ trên nền sing-box/mihomo.", src: "kiddin9/op-packages", heavy: true },
+  { name: "luci-app-meow", label: "Meow", desc: "Proxy gọn nhẹ từ kho kiddin9/op-packages.", src: "kiddin9/op-packages", heavy: true },
+  { name: "luci-app-clashoo", label: "Clashoo", desc: "Biến thể Clash gọn trong kho kiddin9/op-packages.", src: "kiddin9/op-packages", heavy: true },
+  { name: "luci-app-dae", label: "Dae / Honk", desc: "Transparent proxy hiệu năng cao bằng eBPF.", src: "immortalwrt/luci", heavy: true },
+  { name: "luci-app-xray", label: "luci-xray", desc: "Giao diện cấu hình Xray trực tiếp trong LuCI.", src: "kiddin9/op-packages", search: "xray", heavy: true },
+  { name: "luci-app-open-box", label: "Open-Box", desc: "Proxy trong kho kiddin9/op-packages.", src: "kiddin9/op-packages", heavy: true },
+  { name: "luci-app-v2raya-nextgen", label: "v2rayA", desc: "Giao diện quản lý proxy trực quan nền web riêng.", src: "kiddin9/op-packages", search: "v2raya", heavy: true },
+  { name: "luci-app-hijpass", label: "HiJpass", desc: "Proxy trong kho kiddin9/op-packages.", src: "kiddin9/op-packages", heavy: true },
+  { name: "luci-app-ksmbd", label: "ksmbd (SMB/NAS)", desc: "Chia sẻ file qua mạng LAN tốc độ cao cho router có USB.", src: "immortalwrt/luci" },
+  { name: "luci-app-diskman", label: "DiskMan", desc: "Quản lý ổ cứng / phân vùng USB trực tiếp trong LuCI.", src: "immortalwrt/luci" },
+];
 const EXT_PAGE_SIZE = 40;
 
 const state = {
@@ -289,6 +312,8 @@ async function switchTab(tab) {
   document.getElementById("panel-curated").classList.toggle("hidden", !isCur);
   document.getElementById("panel-kiddin9").classList.toggle("hidden", isCur);
   document.getElementById("group-chips").classList.toggle("hidden", !isCur);
+  const topBox = document.getElementById("top-suggest-box");
+  if (topBox) topBox.classList.toggle("hidden", !isCur);
   if (!isCur) {
     await ensureKiddin9Loaded();
     renderKiddin9();
@@ -345,6 +370,7 @@ function applySelectedDevice(dev, updateUrl = true) {
       : `Đang chọn ${label} · ImageBuilder tag: ${dev.ibTag}`;
   }
   if (runLink) runLink.href = CUSTOM_WORKFLOW_URL;
+  renderTopSuggestions();
   renderDirectDownloads();
   if (statusText) {
     statusText.textContent = `Đóng gói nhanh cho ${dev.pid} từ prerelease ${dev.ibTag} (~45–75s lần đầu, ~9s khi trúng cache). Release ib-* được xuất tự động sau lượt build Nightly 25.12.`;
@@ -507,6 +533,46 @@ async function loadDirectReleases() {
     state.releaseAssets = (data.assets || []).filter((a) => a.browser_download_url && String(a.browser_download_url).startsWith(`https://github.com/${CATALOG_REPO}/releases/download/`));
   } catch (_) {}
   renderDirectDownloads();
+}
+
+function renderTopSuggestions() {
+  const grid = document.getElementById("top-suggest-grid");
+  if (!grid) return;
+  grid.replaceChildren();
+  for (const s of TOP_SUGGESTIONS) {
+    const isK9 = s.src === "kiddin9/op-packages";
+    const action = s.readyPw
+      ? el("a", {
+          class: "suggest-link",
+          href: `../?q=${encodeURIComponent(state.profile || "")}`,
+          text: "Mở bản PassWall2 sẵn có →",
+        })
+      : s.inTab2 === false
+        ? el("span", { class: "muted", text: "Có trong feed OpenWrt chuẩn (chưa đưa vào Tab 2)" })
+        : el("button", {
+            type: "button",
+            class: "suggest-link",
+            text: "Tìm trong Tab 2 →",
+            onclick: async () => {
+              const inp = document.getElementById("search-input");
+              const q = s.search || s.name.replace(/^luci-(app|proto)-/, "");
+              if (inp) inp.value = q;
+              state.query = q;
+              state.extLimit = EXT_PAGE_SIZE;
+              await switchTab("kiddin9");
+            },
+          });
+    grid.appendChild(el("div", { class: "suggest-card" }, [
+      el("strong", { text: s.label }),
+      el("p", { text: s.desc }),
+      el("div", { class: "pkg-pills" }, [
+        el("span", { class: "pill " + (s.readyPw ? "pill-ok" : isK9 ? "pill-k9" : "pill"), text: s.readyPw ? "Có sẵn Nightly" : "Chờ bật =m" }),
+        el("span", { class: "pill", text: s.src }),
+        s.heavy ? el("span", { class: "pill pill-warn", text: "Flash ≥128MB" }) : null,
+      ]),
+      el("div", { class: "suggest-card-actions" }, [action]),
+    ]));
+  }
 }
 
 async function init() {

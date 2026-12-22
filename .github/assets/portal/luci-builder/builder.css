@@ -297,6 +297,30 @@ input[type="search"], input[type="text"] {
 .preset-btn:hover { border-color: var(--primary); color: var(--primary); }
 .preset-clear { color: var(--muted); }
 .pill-pop { background: rgba(245, 158, 11, 0.16); color: var(--warn-text); border-color: var(--warn-border); font-weight: 700; }
+.top-suggest-box {
+  margin-bottom: 12px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: var(--surface-2);
+}
+.top-suggest-box summary { cursor: pointer; font-weight: 700; font-size: 0.9rem; color: var(--text); }
+.top-suggest-box > p { margin: 6px 0 8px; }
+.top-suggest-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 8px; }
+.suggest-card {
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  display: grid;
+  gap: 4px;
+  font-size: 0.78rem;
+}
+.suggest-card strong { font-size: 0.84rem; }
+.suggest-card p { margin: 0; color: var(--muted); font-size: 0.74rem; }
+.suggest-card-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 2px; }
+.suggest-link { font-size: 0.73rem; font-weight: 600; color: var(--primary); text-decoration: none; cursor: pointer; background: none; border: 0; padding: 0; font-family: inherit; }
+.suggest-link:hover { text-decoration: underline; }
 .is-flash-warn { color: var(--warn-text) !important; font-weight: 600; }
 .download-guide {
   margin-top: 12px;
