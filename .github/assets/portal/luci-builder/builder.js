@@ -401,14 +401,14 @@ function buildStem(name) {
 
 function fileBadge(name) {
   const n = name.toLowerCase();
+  if (n.endsWith(".manifest")) return "📋 packages.manifest";
+  if (n.endsWith(".sha256sums")) return "🔐 SHA256SUMS";
+  if (n.endsWith(".evidence.json")) return "🧾 evidence.json";
   if (n.includes("sysupgrade")) return "⬇️ Sysupgrade (Nâng cấp)";
   if (n.includes("combined-efi")) return "⬇️ Combined EFI (x86-64)";
   if (n.includes("combined")) return "⬇️ Combined BIOS (x86-64)";
   if (n.includes("factory")) return "⬇️ Factory (Cài lần đầu)";
   if (n.includes("initramfs")) return "⬇️ Initramfs (RAM)";
-  if (n.endsWith(".manifest")) return "📋 packages.manifest";
-  if (n.endsWith(".sha256sums")) return "🔐 SHA256SUMS";
-  if (n.endsWith(".evidence.json")) return "🧾 evidence.json";
   return `⬇️ ${name}`;
 }
 
