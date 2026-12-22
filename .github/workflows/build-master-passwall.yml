@@ -904,7 +904,7 @@ jobs:
     needs: [plan, build]
     if: ${{ needs.build.result == 'success' && (github.event_name != 'workflow_dispatch' || inputs.release != false) }}
     concurrency:
-      group: duydoan-release-mutation-master-passwall
+      group: duydoan-release-mutation
       cancel-in-progress: false
     runs-on: ubuntu-latest
     timeout-minutes: 120
