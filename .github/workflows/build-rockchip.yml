@@ -401,6 +401,54 @@ jobs:
           echo "CONFIG_PACKAGE_curl=y" >> .config
           echo "CONFIG_PACKAGE_wget-ssl=y" >> .config
 
+          if [ "${{ matrix.passwall }}" = "false" ]; then
+            echo ">> [IB] Enabling standalone ImageBuilder + curated =m LuCI packages (clean build only)"
+            python3 - <<'PYEOF' || echo "::warning::[IB] Optional kiddin9/op-packages sparse-checkout skipped; continuing with immortalwrt/luci only."
+          import shutil, subprocess, tempfile
+          from pathlib import Path
+          repo = "kiddin9/op-packages"
+          commit = "40c91b983cd4a1fb02dedbbb604a2099e79c6eeb"
+          picks = ["luci-app-wolplus", "luci-app-iperf3-server", "luci-theme-design"]
+          dest_root = Path("package/kiddin9-luci")
+          safe_picks = []
+          for name in picks:
+              collision = False
+              for root in ("feeds", "package"):
+                  if any((e / "Makefile").is_file() for e in Path(root).rglob(name)):
+                      print(f"::warning::[IB] Skipping {name}: collision found under {root}")
+                      collision = True
+                      break
+              if not collision:
+                  safe_picks.append(name)
+          if safe_picks:
+              dest_root.mkdir(parents=True, exist_ok=True)
+              with tempfile.TemporaryDirectory() as td:
+                  src = Path(td) / "op-packages"
+                  subprocess.run(["git", "clone", "--filter=blob:none", "--no-checkout", f"https://github.com/{repo}.git", str(src)], check=True)
+                  subprocess.run(["git", "-C", str(src), "fetch", "--depth", "1", "origin", commit], check=True)
+                  subprocess.run(["git", "-C", str(src), "sparse-checkout", "init", "--cone"], check=True)
+                  subprocess.run(["git", "-C", str(src), "sparse-checkout", "set", *safe_picks], check=True)
+                  subprocess.run(["git", "-C", str(src), "checkout", commit], check=True)
+                  for name in safe_picks:
+                      src_dir = src / name
+                      if (src_dir / "Makefile").is_file():
+                          shutil.copytree(src_dir, dest_root / name)
+                          print(f">> [IB] Cherry-picked {name} from {repo}@{commit[:8]}")
+          PYEOF
+            rm -rf tmp/.packageinfo tmp/info
+            sed -i -E '/^CONFIG_IB(=|_STANDALONE=)|^# CONFIG_IB(_STANDALONE)? is not set/d' .config
+            {
+              echo "CONFIG_IB=y"
+              echo "CONFIG_IB_STANDALONE=y"
+            } >> .config
+            for pkg in luci-compat luci-app-statistics luci-app-nlbwmon luci-app-vnstat2 luci-app-iperf3-server luci-app-wolplus luci-app-timewol luci-app-sqm luci-app-upnp luci-app-ddns luci-app-wol luci-app-ttyd luci-app-zerotier luci-theme-design; do
+              if ! grep -qx "CONFIG_PACKAGE_${pkg}=y" .config; then
+                sed -i -E "/^(CONFIG_PACKAGE_${pkg}=|# CONFIG_PACKAGE_${pkg} is not set)/d" .config
+                echo "CONFIG_PACKAGE_${pkg}=m" >> .config
+              fi
+            done
+          fi
+
           bash .github/scripts/prepare-build-host.sh
           bash .github/scripts/inject-common-kmods.sh .config --skip-flash-guard
           if grep -q '^define Package/input-support$' package/system/hardware-support/Makefile; then
@@ -605,10 +653,47 @@ jobs:
             rm -rf /mnt/build_wrt/build_dir /mnt/build_wrt/dl /mnt/build_wrt/tmp /mnt/build_wrt/staging_dir/target-*
           fi
           cd "${{ matrix.target_dir }}"
+          if [ "${{ matrix.passwall }}" = "false" ]; then
+            IB_STAGE="$RUNNER_TEMP/ib-stage"
+            rm -rf "$IB_STAGE"
+            shopt -s nullglob
+            ib_files=(*imagebuilder*.tar.zst)
+            if [ "${#ib_files[@]}" -eq 1 ]; then
+              ib_bytes=$(stat -c '%s' "${ib_files[0]}")
+              if [ "$ib_bytes" -gt 0 ] && [ "$ib_bytes" -le 1992294400 ] && [ -f profiles.json ]; then
+                mkdir -p "$IB_STAGE"
+                mv -f "${ib_files[0]}" "$IB_STAGE/imagebuilder.tar.zst"
+                cp -f profiles.json "$IB_STAGE/baseline-profiles.json"
+                git -C "$GITHUB_WORKSPACE" rev-parse HEAD > "$IB_STAGE/source-commit.txt"
+                if [ -d "$GITHUB_WORKSPACE/files" ]; then
+                  tar -C "$GITHUB_WORKSPACE/files" -cf "$IB_STAGE/rootfs-overlay.tar" .
+                fi
+                (cd "$IB_STAGE" && sha256sum ./* > SHA256SUMS)
+                echo "ib_staged=true" >> "$GITHUB_OUTPUT"
+                echo ">> [IB] Staged imagebuilder.tar.zst (${ib_bytes} bytes) outside FIRMWARE_DIR."
+              else
+                echo "::warning::[IB] Skipping ImageBuilder stage (size=${ib_bytes} bytes or missing profiles.json)."
+              fi
+            else
+              echo "::warning::[IB] Expected 1 imagebuilder tarball, found ${#ib_files[@]}."
+            fi
+            rm -f *imagebuilder*.tar.zst
+            shopt -u nullglob
+          fi
           rm -rf packages kernel-debug.tar.zst
           echo "FIRMWARE=$PWD" >> "$GITHUB_ENV"
           [ -n "${BUILD_DATE:-}" ] || echo "BUILD_DATE=$(date +'%Y.%m.%d-%H%M')" >> "$GITHUB_ENV"
           echo "status=success" >> "$GITHUB_OUTPUT"
+
+      - name: Upload Staged ImageBuilder Artifact (1d)
+        if: steps.organize.outputs.status == 'success' && steps.organize.outputs.ib_staged == 'true' && matrix.passwall == false
+        continue-on-error: true
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: ib-stage-${{ matrix.tag_prefix }}-r${{ github.run_id }}-a${{ github.run_attempt }}
+          path: ${{ runner.temp }}/ib-stage
+          retention-days: 1
+          if-no-files-found: warn
 
       - name: Validate and prepare firmware assets
         id: prepare
@@ -1039,6 +1124,50 @@ jobs:
 
       - name: Publish Staged Toolchains & Prune Superseded Caches
         run: python3 "$GITHUB_WORKSPACE/.github/scripts/ci-cache-helper.py" rollover --repo "$GH_REPO" --run-id "${{ github.run_id }}"
+
+      - name: Publish Staged ImageBuilders to ib-* Releases
+        if: needs.build.result == 'success'
+        continue-on-error: true
+        timeout-minutes: 10
+        env:
+          GH_TOKEN: ${{ secrets.RELEASE_TOKEN || secrets.GITHUB_TOKEN }}
+          RUN_ID: ${{ github.run_id }}
+          RUN_ATTEMPT: ${{ github.run_attempt }}
+        run: |
+          python3 - <<'PYEOF'
+          import json, os, re, subprocess, tempfile
+          from pathlib import Path
+
+          repo = os.environ["GH_REPO"]
+          run_id = os.environ["RUN_ID"]
+          run_att = os.environ["RUN_ATTEMPT"]
+          pat = re.compile(rf"^ib-stage-(Duydoan-Master-Rockchip-ARMv8-All)-r{re.escape(run_id)}-a{re.escape(run_att)}$")
+          res = subprocess.run(["gh", "api", f"repos/{repo}/actions/runs/{run_id}/artifacts?per_page=100"], check=True, capture_output=True, text=True)
+          artifacts = json.loads(res.stdout).get("artifacts") or []
+          matched = [(m.group(1), a["name"]) for a in artifacts if not a.get("expired") and (m := pat.fullmatch(a["name"]))]
+          if not matched:
+              print(">> [IB] No staged ImageBuilder artifacts found for this run.")
+              raise SystemExit(0)
+          for prefix, aname in matched:
+              tag = f"ib-{prefix}"
+              with tempfile.TemporaryDirectory() as td:
+                  d = Path(td)
+                  subprocess.run(["gh", "run", "download", run_id, "--repo", repo, "--name", aname, "--dir", str(d)], check=True)
+                  subprocess.run(["sha256sum", "--check", "SHA256SUMS"], cwd=d, check=True)
+                  files = sorted(str(p) for p in d.iterdir() if p.is_file())
+                  chk = subprocess.run(["gh", "release", "view", tag, "--repo", repo], capture_output=True, text=True)
+                  if chk.returncode != 0:
+                      subprocess.run([
+                          "gh", "release", "create", tag, *files,
+                          "--repo", repo, "--prerelease",
+                          "--title", f"ImageBuilder · {prefix}",
+                          "--notes", f"Standalone ImageBuilder exported automatically from run {run_id} (attempt {run_att}). Protected from Auto-Clean.",
+                      ], check=True)
+                  else:
+                      subprocess.run(["gh", "release", "upload", tag, *files, "--repo", repo, "--clobber"], check=True)
+                      subprocess.run(["gh", "release", "edit", tag, "--repo", repo, "--prerelease", "--notes", f"Standalone ImageBuilder updated from run {run_id} (attempt {run_att}). Protected from Auto-Clean."], check=True)
+                  print(f">> [IB] Published {len(files)} asset(s) to prerelease {tag}.")
+          PYEOF
 
       - name: Sync Firmware Finder Portal (Standalone Build Only)
         if: >-

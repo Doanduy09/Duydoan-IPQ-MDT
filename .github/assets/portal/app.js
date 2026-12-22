@@ -700,20 +700,29 @@
         bodyChildren.push(guideNode);
       }
 
-      const IB_BATCH1_MAP = {
-        "Duydoan-6.12-Filogic-MT7981-HNAT-WED": { target: "mediatek/filogic", ibTag: "ib-Duydoan-6.12-Filogic-MT7981-HNAT-WED" },
-        "Duydoan-6.12-Filogic-MT7986-HNAT-WED": { target: "mediatek/filogic", ibTag: "ib-Duydoan-6.12-Filogic-MT7986-HNAT-WED" },
-        "Duydoan-6.12-FullNSS-IPQ60xx": { target: "qualcommax/ipq60xx", ibTag: "ib-Duydoan-6.12-FullNSS-IPQ60xx" },
-        "Duydoan-6.12-FullNSS-IPQ807x": { target: "qualcommax/ipq807x", ibTag: "ib-Duydoan-6.12-FullNSS-IPQ807x" },
+      const IB_MAP = {
+        "Duydoan-6.12-Filogic-MT7981-HNAT-WED": { prio: 1, target: "mediatek/filogic", ibTag: "ib-Duydoan-6.12-Filogic-MT7981-HNAT-WED" },
+        "Duydoan-6.12-Filogic-MT7986-HNAT-WED": { prio: 1, target: "mediatek/filogic", ibTag: "ib-Duydoan-6.12-Filogic-MT7986-HNAT-WED" },
+        "Duydoan-6.12-FullNSS-IPQ60xx": { prio: 1, target: "qualcommax/ipq60xx", ibTag: "ib-Duydoan-6.12-FullNSS-IPQ60xx" },
+        "Duydoan-6.12-FullNSS-IPQ807x": { prio: 1, target: "qualcommax/ipq807x", ibTag: "ib-Duydoan-6.12-FullNSS-IPQ807x" },
+        "Duydoan-Master-MediaTek-Filogic-All": { prio: 2, target: "mediatek/filogic", ibTag: "ib-Duydoan-Master-MediaTek-Filogic-All" },
+        "Duydoan-Master-MediaTek-MT7622": { prio: 2, target: "mediatek/mt7622", ibTag: "ib-Duydoan-Master-MediaTek-MT7622" },
+        "Duydoan-Master-Qualcommax-IPQ50xx": { prio: 2, target: "qualcommax/ipq50xx", ibTag: "ib-Duydoan-Master-Qualcommax-IPQ50xx" },
+        "Duydoan-Master-Ramips-MT7621": { prio: 2, target: "ramips/mt7621", ibTag: "ib-Duydoan-Master-Ramips-MT7621" },
+        "Duydoan-Master-IPQ40xx": { prio: 2, target: "ipq40xx/generic", ibTag: "ib-Duydoan-Master-IPQ40xx" },
+        "Duydoan-Master-x86-64": { prio: 2, target: "x86/64", ibTag: "ib-Duydoan-Master-x86-64" },
+        "Duydoan-Master-Rockchip-ARMv8-All": { prio: 2, target: "rockchip/armv8", ibTag: "ib-Duydoan-Master-Rockchip-ARMv8-All" },
+        "Duydoan-WiFi7-QualcommBE-IPQ95xx": { prio: 3, target: "qualcommbe/ipq95xx", ibTag: "ib-Duydoan-WiFi7-QualcommBE-IPQ95xx" },
+        "Duydoan-WiFi7-QualcommBE-IPQ53xx": { prio: 3, target: "qualcommbe/ipq53xx", ibTag: "ib-Duydoan-WiFi7-QualcommBE-IPQ53xx" },
       };
       let ibMatch = null;
       for (const b of showBuilds) {
         const g = groups[b.g];
         if (!g || !g.key) continue;
-        const baseKey = String(g.key).replace(/-Passwall$/, "");
-        if (IB_BATCH1_MAP[baseKey]) {
-          ibMatch = IB_BATCH1_MAP[baseKey];
-          break;
+        const baseKey = String(g.key).replace(/-Passwall$/, "").replace(/^Duydoan-Master-Passwall-/, "Duydoan-Master-");
+        const cand = IB_MAP[baseKey];
+        if (cand && (!ibMatch || cand.prio < ibMatch.prio)) {
+          ibMatch = cand;
         }
       }
       if (ibMatch || dev.pid === "jdcloud_re-cs-02") {
@@ -728,7 +737,7 @@
             el("div", { class: "luci-builder-cta-copy" }, [
               el("strong", { text: "🛠️ Tùy chọn LuCI & Build Nhanh (kiddin9/op-packages + immortalwrt/luci)" }),
               el("p", {
-                text: "Chọn thêm gói LuCI (WOL Plus, iPerf3 Server, SQM, TTYD, ZeroTier, Design Theme...) và đóng gói nhanh từ ImageBuilder 25.12 (Doanduy Build System)" + warnNote,
+                text: "Chọn thêm gói LuCI (WOL Plus, iPerf3 Server, SQM, TTYD, ZeroTier, Design Theme...) và đóng gói nhanh từ ImageBuilder (Doanduy Build System)" + warnNote,
               }),
             ]),
             el("a", {

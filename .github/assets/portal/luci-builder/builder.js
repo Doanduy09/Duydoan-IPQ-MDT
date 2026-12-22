@@ -8,12 +8,30 @@ const ALLOWED_IB_TAGS = {
   "ib-Duydoan-6.12-Filogic-MT7986-HNAT-WED": "mediatek/filogic",
   "ib-Duydoan-6.12-FullNSS-IPQ60xx": "qualcommax/ipq60xx",
   "ib-Duydoan-6.12-FullNSS-IPQ807x": "qualcommax/ipq807x",
+  "ib-Duydoan-Master-MediaTek-Filogic-All": "mediatek/filogic",
+  "ib-Duydoan-Master-MediaTek-MT7622": "mediatek/mt7622",
+  "ib-Duydoan-Master-Qualcommax-IPQ50xx": "qualcommax/ipq50xx",
+  "ib-Duydoan-Master-Ramips-MT7621": "ramips/mt7621",
+  "ib-Duydoan-Master-IPQ40xx": "ipq40xx/generic",
+  "ib-Duydoan-Master-x86-64": "x86/64",
+  "ib-Duydoan-Master-Rockchip-ARMv8-All": "rockchip/armv8",
+  "ib-Duydoan-WiFi7-QualcommBE-IPQ95xx": "qualcommbe/ipq95xx",
+  "ib-Duydoan-WiFi7-QualcommBE-IPQ53xx": "qualcommbe/ipq53xx",
 };
 const IB_BATCH1_MAP = {
-  "Duydoan-6.12-Filogic-MT7981-HNAT-WED": { target: "mediatek/filogic", ibTag: "ib-Duydoan-6.12-Filogic-MT7981-HNAT-WED" },
-  "Duydoan-6.12-Filogic-MT7986-HNAT-WED": { target: "mediatek/filogic", ibTag: "ib-Duydoan-6.12-Filogic-MT7986-HNAT-WED" },
-  "Duydoan-6.12-FullNSS-IPQ60xx": { target: "qualcommax/ipq60xx", ibTag: "ib-Duydoan-6.12-FullNSS-IPQ60xx" },
-  "Duydoan-6.12-FullNSS-IPQ807x": { target: "qualcommax/ipq807x", ibTag: "ib-Duydoan-6.12-FullNSS-IPQ807x" },
+  "Duydoan-6.12-Filogic-MT7981-HNAT-WED": { prio: 1, target: "mediatek/filogic", ibTag: "ib-Duydoan-6.12-Filogic-MT7981-HNAT-WED" },
+  "Duydoan-6.12-Filogic-MT7986-HNAT-WED": { prio: 1, target: "mediatek/filogic", ibTag: "ib-Duydoan-6.12-Filogic-MT7986-HNAT-WED" },
+  "Duydoan-6.12-FullNSS-IPQ60xx": { prio: 1, target: "qualcommax/ipq60xx", ibTag: "ib-Duydoan-6.12-FullNSS-IPQ60xx" },
+  "Duydoan-6.12-FullNSS-IPQ807x": { prio: 1, target: "qualcommax/ipq807x", ibTag: "ib-Duydoan-6.12-FullNSS-IPQ807x" },
+  "Duydoan-Master-MediaTek-Filogic-All": { prio: 2, target: "mediatek/filogic", ibTag: "ib-Duydoan-Master-MediaTek-Filogic-All" },
+  "Duydoan-Master-MediaTek-MT7622": { prio: 2, target: "mediatek/mt7622", ibTag: "ib-Duydoan-Master-MediaTek-MT7622" },
+  "Duydoan-Master-Qualcommax-IPQ50xx": { prio: 2, target: "qualcommax/ipq50xx", ibTag: "ib-Duydoan-Master-Qualcommax-IPQ50xx" },
+  "Duydoan-Master-Ramips-MT7621": { prio: 2, target: "ramips/mt7621", ibTag: "ib-Duydoan-Master-Ramips-MT7621" },
+  "Duydoan-Master-IPQ40xx": { prio: 2, target: "ipq40xx/generic", ibTag: "ib-Duydoan-Master-IPQ40xx" },
+  "Duydoan-Master-x86-64": { prio: 2, target: "x86/64", ibTag: "ib-Duydoan-Master-x86-64" },
+  "Duydoan-Master-Rockchip-ARMv8-All": { prio: 2, target: "rockchip/armv8", ibTag: "ib-Duydoan-Master-Rockchip-ARMv8-All" },
+  "Duydoan-WiFi7-QualcommBE-IPQ95xx": { prio: 3, target: "qualcommbe/ipq95xx", ibTag: "ib-Duydoan-WiFi7-QualcommBE-IPQ95xx" },
+  "Duydoan-WiFi7-QualcommBE-IPQ53xx": { prio: 3, target: "qualcommbe/ipq53xx", ibTag: "ib-Duydoan-WiFi7-QualcommBE-IPQ53xx" },
 };
 const PRESETS = {
   lite: ["luci-app-statistics", "luci-app-nlbwmon"],
@@ -561,10 +579,10 @@ async function init() {
         for (const b of dev.builds || []) {
           const g = groups[b.g];
           if (!g || !g.key) continue;
-          const baseKey = String(g.key).replace(/-Passwall$/, "");
-          if (IB_BATCH1_MAP[baseKey]) {
-            ibInfo = IB_BATCH1_MAP[baseKey];
-            break;
+          const baseKey = String(g.key).replace(/-Passwall$/, "").replace(/^Duydoan-Master-Passwall-/, "Duydoan-Master-");
+          const cand = IB_BATCH1_MAP[baseKey];
+          if (cand && (!ibInfo || cand.prio < ibInfo.prio)) {
+            ibInfo = cand;
           }
         }
         if (!ibInfo) continue;
