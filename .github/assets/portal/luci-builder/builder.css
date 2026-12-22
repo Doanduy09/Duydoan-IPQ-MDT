@@ -296,6 +296,7 @@ input[type="search"], input[type="text"] {
 }
 .preset-btn:hover { border-color: var(--primary); color: var(--primary); }
 .preset-clear { color: var(--muted); }
+.pill-pop { background: rgba(245, 158, 11, 0.16); color: var(--warn-text); border-color: var(--warn-border); font-weight: 700; }
 .is-flash-warn { color: var(--warn-text) !important; font-weight: 600; }
 .download-guide {
   margin-top: 12px;

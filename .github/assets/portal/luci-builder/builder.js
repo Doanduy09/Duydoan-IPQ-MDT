@@ -216,6 +216,7 @@ function renderCurated() {
         el("span", { class: "pkg-name", text: p.name }),
         el("p", { class: "pkg-desc", text: p.desc }),
         el("div", { class: "pkg-pills" }, [
+          p.popular ? el("span", { class: "pill pill-pop", text: "⭐ Phổ biến nhất" }) : null,
           el("span", { class: "pill " + (isK9 ? "pill-k9" : "pill-ok"), text: isK9 ? "kiddin9/op-packages" : "immortalwrt/luci" }),
           el("span", { class: "pill", text: fmtSize(p.size_kb_est || 0) }),
           p.needs_compat ? el("span", { class: "pill pill-warn", text: "cần luci-compat" }) : null,
