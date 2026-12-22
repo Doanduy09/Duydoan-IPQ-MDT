@@ -47,7 +47,7 @@
     {
       "name": "luci-app-iperf3-server",
       "label": "iPerf3 Server (Đo tốc độ LAN/Mesh)",
-      "desc": "Quản lý tiến trình iperf3 server ngay trên LuCI (tận dụng gói iperf3 có sẵn trên JDC AX6600).",
+      "desc": "Quản lý tiến trình iperf3 server ngay trên LuCI (kèm gói iperf3 để đo tốc độ LAN/Mesh).",
       "group": "monitor",
       "source": "kiddin9/op-packages",
       "repo_path": "luci-app-iperf3-server",

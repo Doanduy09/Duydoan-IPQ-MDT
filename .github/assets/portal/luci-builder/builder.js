@@ -2,6 +2,19 @@
 
 const CATALOG_REPO = "Doanduy09/Duydoan-LuCI-Catalog";
 const WORKFLOW_URL = `https://github.com/${CATALOG_REPO}/actions/workflows/jdc-imagebuilder.yml`;
+const CUSTOM_WORKFLOW_URL = `https://github.com/${CATALOG_REPO}/actions/workflows/custom-imagebuilder.yml`;
+const ALLOWED_IB_TAGS = {
+  "ib-Duydoan-6.12-Filogic-MT7981-HNAT-WED": "mediatek/filogic",
+  "ib-Duydoan-6.12-Filogic-MT7986-HNAT-WED": "mediatek/filogic",
+  "ib-Duydoan-6.12-FullNSS-IPQ60xx": "qualcommax/ipq60xx",
+  "ib-Duydoan-6.12-FullNSS-IPQ807x": "qualcommax/ipq807x",
+};
+const IB_BATCH1_MAP = {
+  "Duydoan-6.12-Filogic-MT7981-HNAT-WED": { target: "mediatek/filogic", ibTag: "ib-Duydoan-6.12-Filogic-MT7981-HNAT-WED" },
+  "Duydoan-6.12-Filogic-MT7986-HNAT-WED": { target: "mediatek/filogic", ibTag: "ib-Duydoan-6.12-Filogic-MT7986-HNAT-WED" },
+  "Duydoan-6.12-FullNSS-IPQ60xx": { target: "qualcommax/ipq60xx", ibTag: "ib-Duydoan-6.12-FullNSS-IPQ60xx" },
+  "Duydoan-6.12-FullNSS-IPQ807x": { target: "qualcommax/ipq807x", ibTag: "ib-Duydoan-6.12-FullNSS-IPQ807x" },
+};
 const EXT_PAGE_SIZE = 40;
 
 const state = {
@@ -13,6 +26,13 @@ const state = {
   baseRun: null,
   extData: null,
   extLimit: EXT_PAGE_SIZE,
+  devices: [],
+  deviceQuery: "",
+  deviceName: "",
+  hasCriticalFlash: false,
+  profile: "",
+  target: "",
+  ibTag: null,
 };
 
 const el = (tag, attrs, children) => {
@@ -46,7 +66,7 @@ function sanitizeIp(raw) {
 
 function sanitizeHostname(raw) {
   const cleaned = (raw || "").trim().replace(/[^a-zA-Z0-9-]/g, "");
-  return cleaned.slice(0, 32) || "JDCloud-AX6600";
+  return cleaned.slice(0, 32) || "OpenWrt-Doanduy";
 }
 
 function renderUciPreview() {
@@ -90,13 +110,25 @@ function renderSummary() {
     return;
   }
 
+  if (!state.profile) {
+    cmdEl.textContent = "";
+    reqEl.classList.add("hidden");
+    copyBtn.disabled = true;
+    return;
+  }
   copyBtn.disabled = false;
+  if (state.ibTag) {
+    cmdEl.textContent = `gh workflow run custom-imagebuilder.yml --repo ${CATALOG_REPO} -f ib_tag=${state.ibTag} -f target=${state.target} -f profile=${state.profile} -f packages=${spec}`;
+    reqEl.removeAttribute("href");
+    reqEl.classList.add("hidden");
+    return;
+  }
   const baseArg = state.baseRun ? ` -f base_run_id=${state.baseRun}` : "";
   cmdEl.textContent = `gh workflow run jdc-imagebuilder.yml --repo ${CATALOG_REPO} -f packages=${spec}${baseArg}`;
   if (state.baseRun) {
     const issue = new URL(`https://github.com/${CATALOG_REPO}/issues/new`);
-    issue.searchParams.set("title", `JDC firmware ${spec} base ${state.baseRun}`);
-    issue.searchParams.set("body", "Tạo ảnh thử JDCloud RE-CS-02 theo lựa chọn trên Firmware Finder.");
+    issue.searchParams.set("title", `Custom firmware ${state.profile} ${spec} base ${state.baseRun}`);
+    issue.searchParams.set("body", `Tạo ảnh thử ${state.profile} theo lựa chọn trên Firmware Finder.`);
     reqEl.href = issue.toString();
     reqEl.classList.remove("hidden");
   } else {
@@ -178,7 +210,7 @@ function renderKiddin9() {
     const dir = item.p.replace(/\/Makefile$/, "");
     const treeUrl = `https://github.com/${state.extData.repo}/tree/${state.extData.commit || state.extData.ref}/${dir}`;
     const reqUrl = new URL(`https://github.com/${CATALOG_REPO}/issues/new`);
-    reqUrl.searchParams.set("title", `Đề xuất thêm gói ${item.n} cho JDC AX6600`);
+    reqUrl.searchParams.set("title", `Đề xuất thêm gói ${item.n} cho ${state.profile || "25.12"}`);
     reqUrl.searchParams.set("body", `Nguồn: ${state.extData.repo} (${item.p})\nYêu cầu kiểm tra phụ thuộc & vermagic trước khi thêm vào whitelist ImageBuilder.`);
     listEl.appendChild(
       el("div", { class: "ext-row" }, [
@@ -231,7 +263,93 @@ async function copyFrom(elementId, statusId, msgOk) {
   }
 }
 
+function applySelectedDevice(dev, updateUrl = true) {
+  state.profile = dev.pid;
+  state.target = dev.target;
+  state.ibTag = dev.ibTag;
+  state.deviceName = dev.name;
+  state.hasCriticalFlash = Boolean(dev.hasCriticalFlash);
+
+  const label = dev.name && dev.name !== dev.pid ? `${dev.name} (${dev.pid})` : dev.pid;
+  const h1 = document.getElementById("page-title");
+  const sub = document.getElementById("page-subtitle");
+  const back = document.querySelector(".back-link");
+  const host = document.getElementById("hostname");
+  const storage = document.getElementById("storage-note");
+  const flashNote = document.getElementById("device-flash-note");
+  const runLink = document.getElementById("run-link");
+  const statusText = document.getElementById("status");
+
+  document.title = `Duydoan LuCI Customizer · ${dev.name || dev.pid}`;
+  if (h1) h1.textContent = `Tùy chọn LuCI · ${dev.name || dev.pid}`;
+  if (sub) sub.textContent = `${dev.pid} · ${dev.target} · ${dev.ibTag}`;
+  if (back) back.href = `../?q=${encodeURIComponent(dev.pid)}`;
+  if (host) host.value = dev.pid.replace(/[^a-zA-Z0-9-]/g, "-").slice(0, 32) || "OpenWrt-Doanduy";
+  if (storage) {
+    storage.textContent = dev.pid === "jdcloud_re-cs-02"
+      ? "JDCloud RE-CS-02 dùng eMMC lớn (~2 GB overlay trống)."
+      : state.hasCriticalFlash
+        ? "⚠️ Thiết bị có cảnh báo Flash Guard — nên chọn ít gói nhẹ."
+        : `Đã chọn: ${label}. Kiểm tra dung lượng Flash trước khi chọn nhiều gói nặng.`;
+  }
+  if (flashNote) {
+    flashNote.textContent = state.hasCriticalFlash
+      ? `⚠️ ${label} có lưu ý Flash Guard trên Firmware Finder — hạn chế thêm gói nặng.`
+      : `Đang chọn ${label} · ImageBuilder tag: ${dev.ibTag}`;
+  }
+  if (runLink) runLink.href = CUSTOM_WORKFLOW_URL;
+  if (statusText) {
+    statusText.textContent = `Đóng gói nhanh cho ${dev.pid} từ prerelease ${dev.ibTag} (~45–75s lần đầu, ~9s khi trúng cache). Release ib-* được xuất tự động sau lượt build Nightly 25.12.`;
+  }
+  if (updateUrl) {
+    try {
+      const u = new URL(window.location.href);
+      u.searchParams.set("profile", dev.pid);
+      u.searchParams.set("target", dev.target);
+      u.searchParams.set("ib_tag", dev.ibTag);
+      window.history.replaceState(null, "", u.toString());
+    } catch (_) {}
+  }
+  renderUciPreview();
+  renderSummary();
+}
+
+function renderDeviceSelect() {
+  const sel = document.getElementById("device-select");
+  const countEl = document.getElementById("count-devices");
+  if (!sel) return;
+  const q = state.deviceQuery.toLowerCase();
+  const list = state.devices.filter((d) => !q || `${d.name} ${d.pid} ${d.vendor} ${d.target} ${d.ibTag}`.toLowerCase().includes(q));
+  if (countEl) countEl.textContent = `${state.devices.length} thiết bị`;
+  sel.replaceChildren();
+  if (!list.length) {
+    sel.appendChild(el("option", { value: "", text: "Không tìm thấy thiết bị phù hợp" }));
+    return;
+  }
+  for (const d of list) {
+    const opt = el("option", {
+      value: d.pid,
+      text: `${d.name} — ${d.pid} (${d.target.split("/")[1]})`,
+    });
+    if (d.pid === state.profile) opt.selected = true;
+    sel.appendChild(opt);
+  }
+}
+
 async function init() {
+  document.getElementById("device-search").addEventListener("input", (e) => {
+    state.deviceQuery = e.target.value.trim();
+    renderDeviceSelect();
+    const sel = document.getElementById("device-select");
+    if (sel && sel.value && sel.value !== state.profile) {
+      const match = state.devices.find((d) => d.pid === sel.value);
+      if (match) applySelectedDevice(match, true);
+    }
+  });
+  document.getElementById("device-select").addEventListener("change", (e) => {
+    const match = state.devices.find((d) => d.pid === e.target.value);
+    if (match) applySelectedDevice(match, true);
+  });
   document.getElementById("tab-curated").addEventListener("click", () => switchTab("curated"));
   document.getElementById("tab-kiddin9").addEventListener("click", () => switchTab("kiddin9"));
   document.getElementById("search-input").addEventListener("input", (e) => {
@@ -256,44 +374,84 @@ async function init() {
   document.getElementById("copy").addEventListener("click", () => copyFrom("command", "copy-status", "Đã sao chép lệnh build."));
   document.getElementById("copy-uci").addEventListener("click", () => copyFrom("uci-preview", "copy-uci-status", "Đã sao chép script uci-defaults."));
 
+  const params = new URLSearchParams(window.location.search);
+  const qProfile = (params.get("profile") || "").trim();
+  const qTarget = (params.get("target") || "").trim();
+  const qIbTag = (params.get("ib_tag") || "").trim();
+
   renderUciPreview();
 
-  const [catRes, stRes] = await Promise.allSettled([
+  const [catRes, devRes] = await Promise.allSettled([
     fetch("catalog.json", { cache: "no-cache" }),
-    fetch("status.json", { cache: "no-cache" }),
+    fetch("../data/devices.json", { cache: "no-cache" }),
   ]);
+
+  if (devRes.status === "fulfilled" && devRes.value.ok) {
+    try {
+      const data = await devRes.value.json();
+      const groups = data.groups || [];
+      const seen = new Set();
+      const items = [];
+      for (const dev of data.devices || []) {
+        if (!dev || !dev.pid || seen.has(dev.pid)) continue;
+        let ibInfo = null;
+        for (const b of dev.builds || []) {
+          const g = groups[b.g];
+          if (!g || !g.key) continue;
+          const baseKey = String(g.key).replace(/-Passwall$/, "");
+          if (IB_BATCH1_MAP[baseKey]) {
+            ibInfo = IB_BATCH1_MAP[baseKey];
+            break;
+          }
+        }
+        if (!ibInfo) continue;
+        seen.add(dev.pid);
+        items.push({
+          pid: dev.pid,
+          name: dev.name || dev.pid,
+          vendor: dev.vendor || "",
+          target: ibInfo.target,
+          ibTag: ibInfo.ibTag,
+          hasCriticalFlash: Boolean(dev.flash && dev.flash.c),
+        });
+      }
+      items.sort((a, b) => a.name.localeCompare(b.name, "vi", { numeric: true }));
+      state.devices = items;
+    } catch (_) {}
+  }
+
+  let initial = null;
+  if (qProfile && state.devices.length) {
+    initial = state.devices.find((d) => d.pid === qProfile) || null;
+  }
+  if (!initial && /^[a-zA-Z0-9._-]+$/.test(qProfile) && ALLOWED_IB_TAGS[qIbTag] && ALLOWED_IB_TAGS[qIbTag] === qTarget) {
+    initial = { pid: qProfile, name: qProfile, vendor: "", target: qTarget, ibTag: qIbTag, hasCriticalFlash: false };
+    if (!state.devices.some((d) => d.pid === initial.pid)) state.devices.unshift(initial);
+  }
+  if (!initial && state.devices.length) {
+    initial = state.devices[0];
+  }
+  if (!initial) {
+    initial = {
+      pid: "jdcloud_re-cs-02",
+      name: "JDCloud RE-CS-02",
+      vendor: "JDCloud",
+      target: "qualcommax/ipq60xx",
+      ibTag: "ib-Duydoan-6.12-FullNSS-IPQ60xx",
+      hasCriticalFlash: false,
+    };
+    state.devices = [initial];
+  }
 
   if (catRes.status === "fulfilled" && catRes.value.ok) {
     state.catalog = await catRes.value.json();
+    state.catalog.packages = (state.catalog.packages || []).filter((p) => p.name !== "luci-app-tailscale-community");
     (state.catalog.default_packages || []).forEach((n) => state.selected.add(n));
     renderCurated();
   }
 
-  const statusText = document.getElementById("status");
-  const runLink = document.getElementById("run-link");
-  if (stRes.status === "fulfilled" && stRes.value.ok) {
-    try {
-      const s = await stRes.value.json();
-      if (s.profile === "jdcloud_re-cs-02") {
-        if (/^[0-9]{1,20}$/.test(s.latest_run_id)) {
-          runLink.href = WORKFLOW_URL.replace("workflows/jdc-imagebuilder.yml", "runs/" + s.latest_run_id);
-        }
-        if (s.state === "verified" && /^[0-9]{1,20}$/.test(s.base_run_id)) {
-          state.baseRun = s.base_run_id;
-          statusText.textContent = "Bản nền ImageBuilder đã qua kiểm tra. Chủ kho có thể chạy đóng gói ngay.";
-        } else if (s.state === "failed") {
-          statusText.textContent = "Lượt build thử trước chưa qua kiểm tra. Đang chờ chạy lại bản nền kèm gói kiddin9.";
-        } else {
-          statusText.textContent = "Đang ở chế độ thử nghiệm: dùng lệnh gh workflow run bên dưới để chạy build nền kèm các gói kiddin9 đã chọn.";
-        }
-      }
-    } catch {
-      statusText.textContent = "Chưa đọc được status.json. Xem tiến độ trực tiếp trên GitHub Actions.";
-    }
-  } else {
-    statusText.textContent = "Chưa đọc được trạng thái build. Xem chi tiết trên GitHub Actions.";
-  }
-  renderSummary();
+  renderDeviceSelect();
+  applySelectedDevice(initial, false);
 }
 
 init();

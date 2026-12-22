@@ -1673,7 +1673,7 @@ def parse_releases_by_group(releases: list[dict]) -> dict[str, list[dict]]:
         if rel.get("draft") or rel.get("prerelease"):
             continue
         tag = str(rel.get("tag_name") or "")
-        if tag in ("ota-manifest", "app-manifest", "toolchain-cache"):
+        if tag in ("ota-manifest", "app-manifest", "toolchain-cache") or tag.startswith("ib-"):
             continue
         m = TAG_RE.fullmatch(tag)
         if not m:

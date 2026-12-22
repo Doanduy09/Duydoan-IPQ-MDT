@@ -269,8 +269,21 @@ input[type="search"], input[type="text"] {
 }
 .rollback-box summary { cursor: pointer; font-weight: 600; color: var(--muted); }
 .rollback-box p { margin: 8px 0 6px; color: var(--muted); }
+.device-picker-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 10px; }
+.device-picker-head h2 { margin: 0; font-size: 1rem; }
+.device-picker-row { display: grid; grid-template-columns: 1fr 1.2fr; gap: 10px; margin-bottom: 8px; }
+.device-picker-row input, .device-picker-row select {
+  width: 100%;
+  padding: 9px 12px;
+  border-radius: 9px;
+  border: 1px solid var(--line);
+  background: var(--bg);
+  color: var(--text);
+  font: inherit;
+  font-size: 0.88rem;
+}
 @media (max-width: 900px) {
   .layout { grid-template-columns: 1fr; }
   .sticky-card { position: static; }
-  .form-row { grid-template-columns: 1fr; }
+  .form-row, .device-picker-row { grid-template-columns: 1fr; }
 }

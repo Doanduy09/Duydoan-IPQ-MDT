@@ -280,7 +280,7 @@ def _get_published_max_rid_by_prefix(repo: str) -> dict[str, int]:
         if r.get("isDraft") or r.get("isPrerelease"):
             continue
         tag = str(r.get("tagName") or "")
-        if tag in {"ota-manifest", "app-manifest", "toolchain-cache"}:
+        if tag in {"ota-manifest", "app-manifest", "toolchain-cache"} or tag.startswith("ib-"):
             continue
         gm = GENERATED_TAG_RE.fullmatch(tag)
         rm = RUN_ATTEMPT_IN_TAG_RE.search(tag)

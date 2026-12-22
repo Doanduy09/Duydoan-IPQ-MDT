@@ -700,18 +700,40 @@
         bodyChildren.push(guideNode);
       }
 
-      if (dev.pid === "jdcloud_re-cs-02") {
+      const IB_BATCH1_MAP = {
+        "Duydoan-6.12-Filogic-MT7981-HNAT-WED": { target: "mediatek/filogic", ibTag: "ib-Duydoan-6.12-Filogic-MT7981-HNAT-WED" },
+        "Duydoan-6.12-Filogic-MT7986-HNAT-WED": { target: "mediatek/filogic", ibTag: "ib-Duydoan-6.12-Filogic-MT7986-HNAT-WED" },
+        "Duydoan-6.12-FullNSS-IPQ60xx": { target: "qualcommax/ipq60xx", ibTag: "ib-Duydoan-6.12-FullNSS-IPQ60xx" },
+        "Duydoan-6.12-FullNSS-IPQ807x": { target: "qualcommax/ipq807x", ibTag: "ib-Duydoan-6.12-FullNSS-IPQ807x" },
+      };
+      let ibMatch = null;
+      for (const b of showBuilds) {
+        const g = groups[b.g];
+        if (!g || !g.key) continue;
+        const baseKey = String(g.key).replace(/-Passwall$/, "");
+        if (IB_BATCH1_MAP[baseKey]) {
+          ibMatch = IB_BATCH1_MAP[baseKey];
+          break;
+        }
+      }
+      if (ibMatch || dev.pid === "jdcloud_re-cs-02") {
+        const qs = new URLSearchParams({ profile: dev.pid });
+        if (ibMatch) {
+          qs.set("target", ibMatch.target);
+          qs.set("ib_tag", ibMatch.ibTag);
+        }
+        const warnNote = hasCritical ? " · Lưu ý kiểm tra dung lượng Flash Guard trước khi chọn nhiều gói nặng!" : "";
         bodyChildren.push(
           el("div", { class: "luci-builder-cta" }, [
             el("div", { class: "luci-builder-cta-copy" }, [
               el("strong", { text: "🛠️ Tùy chọn LuCI & Build Nhanh (kiddin9/op-packages + immortalwrt/luci)" }),
               el("p", {
-                text: "Chọn thêm gói LuCI (WOL Plus, iPerf3 Server, SQM, TTYD, ZeroTier, Tailscale, Design Theme...) và tra cứu 498 gói từ kiddin9/op-packages giống openwrt.ai. Bản cũ đã sao lưu tại tag portal-golden-backup-20261221.",
+                text: "Chọn thêm gói LuCI (WOL Plus, iPerf3 Server, SQM, TTYD, ZeroTier, Design Theme...) và đóng gói nhanh từ ImageBuilder 25.12 (Doanduy Build System)" + warnNote,
               }),
             ]),
             el("a", {
               class: "luci-builder-cta-btn",
-              href: "luci-builder/?profile=" + encodeURIComponent(dev.pid),
+              href: "luci-builder/?" + qs.toString(),
               text: "Mở Tùy Chọn LuCI →",
             }),
           ])
