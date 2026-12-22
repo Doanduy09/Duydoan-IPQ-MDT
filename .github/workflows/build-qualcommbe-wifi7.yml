@@ -746,6 +746,8 @@ jobs:
                   ib_short=$(git -C "$GITHUB_WORKSPACE" rev-parse --short=10 HEAD)
                   sha256sum "$ib_dst" | awk '{print $1}' > "$IB_STAGE/imagebuilder.sha256"
                   split -d -a 2 -b 900M "$ib_dst" "$IB_STAGE/imagebuilder-${ib_short}.tar.zst.part"
+                  chunk_sum=$(stat -c '%s' "$IB_STAGE"/imagebuilder-"${ib_short}".tar.zst.part* | awk '{s+=$1} END{print s+0}')
+                  [ "$chunk_sum" -eq "$ib_final_bytes" ] || { echo "::error::[IB] Split chunk sum mismatch: $chunk_sum != $ib_final_bytes"; exit 1; }
                   rm -f "$ib_dst"
                   echo ">> [IB] Split ${ib_final_bytes} bytes into 900M chunks (imagebuilder-${ib_short}.tar.zst.part*)."
                 fi
@@ -1209,7 +1211,7 @@ jobs:
       contents: write
     concurrency:
       group: duydoan-toolchain-cache-rollover
-      cancel-in-progress: false
+      queue: max
     needs: [plan, build, release-fallback]
     if: ${{ always() && !cancelled() && needs.plan.result == 'success' }}
     runs-on: ubuntu-latest
@@ -1261,19 +1263,26 @@ jobs:
                   d = Path(td)
                   subprocess.run(["gh", "run", "download", run_id, "--repo", repo, "--name", aname, "--dir", str(d)], check=True)
                   subprocess.run(["sha256sum", "--check", "SHA256SUMS"], cwd=d, check=True)
-                  import time
+                  import random, time
                   all_paths = sorted(p for p in d.iterdir() if p.is_file())
                   sha_path = d / "SHA256SUMS"
                   data_paths = [p for p in all_paths if p.name != "SHA256SUMS"]
                   new_names = {p.name for p in all_paths}
 
                   def upload_with_retry(paths):
+                      want = {p.name for p in paths}
                       for attempt in range(1, 4):
+                          if attempt > 1:
+                              chk_a = subprocess.run(["gh", "api", f"repos/{repo}/releases/tags/{tag}"], capture_output=True, text=True)
+                              if chk_a.returncode == 0:
+                                  for a in (json.loads(chk_a.stdout).get("assets") or []):
+                                      if a.get("name") in want and a.get("state") == "starter":
+                                          subprocess.run(["gh", "api", "-X", "DELETE", f"repos/{repo}/releases/assets/{a['id']}"], check=False)
                           r = subprocess.run(["gh", "release", "upload", tag, *[str(p) for p in paths], "--repo", repo, "--clobber"], capture_output=True, text=True)
                           if r.returncode == 0:
                               return
                           print(f">> [IB] Upload attempt {attempt}/3 failed for {tag}: {(r.stderr or r.stdout).strip()}")
-                          time.sleep(5 * attempt)
+                          time.sleep(5 * attempt + random.uniform(0.5, 2.0))
                       raise SystemExit(f"Failed uploading assets to {tag} after 3 attempts")
 
                   chk = subprocess.run(["gh", "release", "view", tag, "--repo", repo], capture_output=True, text=True)
@@ -1287,18 +1296,25 @@ jobs:
                   else:
                       upload_with_retry(data_paths)
                   upload_with_retry([sha_path])
-                  info = json.loads(subprocess.check_output(["gh", "release", "view", tag, "--repo", repo, "--json", "assets"], text=True))
-                  remote = {a["name"]: int(a["size"]) for a in info.get("assets", [])}
-                  for p in all_paths:
-                      if remote.get(p.name) != p.stat().st_size:
-                          raise SystemExit(f"Asset size mismatch on {tag}/{p.name}: remote={remote.get(p.name)} local={p.stat().st_size}")
+                  remote = {}
+                  for v_try in range(1, 4):
+                      info = json.loads(subprocess.check_output(["gh", "release", "view", tag, "--repo", repo, "--json", "assets"], text=True))
+                      remote = {a["name"]: (int(a["size"]), a.get("state", "uploaded")) for a in info.get("assets", [])}
+                      if all(remote.get(p.name) == (p.stat().st_size, "uploaded") for p in all_paths):
+                          break
+                      if v_try == 3:
+                          raise SystemExit(f"Asset verification failed on {tag}: {[(p.name, remote.get(p.name), p.stat().st_size) for p in all_paths]}")
+                      time.sleep(2 * v_try + random.uniform(0.5, 2.0))
                   for old_name in sorted(remote):
                       if old_name not in new_names and old_name.startswith("imagebuilder") and (".tar.zst" in old_name or old_name == "imagebuilder.sha256"):
                           subprocess.run(["gh", "release", "delete-asset", tag, old_name, "--repo", repo, "--yes"], check=False)
                           print(f">> [IB] Removed stale asset {old_name} from {tag}.")
                   if chk.returncode == 0:
                       subprocess.run(["gh", "release", "edit", tag, "--repo", repo, "--prerelease", "--notes", f"Standalone ImageBuilder updated from run {run_id} (attempt {run_att}). Protected from Auto-Clean."], check=True)
-                  print(f">> [IB] Atomically published & verified {len(all_paths)} asset(s) to prerelease {tag}.")
+                  print(f">> [IB_STATUS] IB_PUBLISHED {tag} ({len(all_paths)} assets verified)")
+                  if os.environ.get("GITHUB_STEP_SUMMARY"):
+                      with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as sf:
+                          sf.write(f"- **IB_PUBLISHED**: `{tag}` ({len(all_paths)} asset(s) verified, `state=uploaded`)\n")
           PYEOF
 
       - name: Sync Firmware Finder Portal (Standalone Build Only)
