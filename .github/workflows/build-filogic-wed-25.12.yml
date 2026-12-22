@@ -478,6 +478,24 @@ jobs:
                 echo "CONFIG_PACKAGE_${pkg}=m" >> .config
               fi
             done
+            if [ -f scripts/gen_netgear_rootfs_node.sh ] && ! grep -q 'if \[ ! -f "\${ROOTFS_FILE}" \]' scripts/gen_netgear_rootfs_node.sh; then
+              python3 - <<'PYEOF'
+          from pathlib import Path
+          p = Path("scripts/gen_netgear_rootfs_node.sh")
+          txt = p.read_text(encoding="utf-8")
+          old = 'ROOTFS_SIZE=$(stat -c %s "${ROOTFS_FILE}")'
+          new = (
+              'if [ ! -f "${ROOTFS_FILE}" ]; then\n'
+              '  printf "\\trootfs {\\n\\t\\tsize = <0>;\\n\\t\\thash-1 {\\n\\t\\t\\tvalue = <0x0 0x0 0x0 0x0 0x0>;\\n\\t\\t\\talgo = \\"sha1\\";\\n\\t\\t};\\n\\t};\\n\\n"\n'
+              '  exit 0\n'
+              'fi\n'
+              'ROOTFS_SIZE=$(stat -c %s "${ROOTFS_FILE}")'
+          )
+          if old in txt:
+              p.write_text(txt.replace(old, new, 1), encoding="utf-8")
+              print(">> [IB] Guarded gen_netgear_rootfs_node.sh for unselected profiles under CONFIG_IB=y")
+          PYEOF
+            fi
           fi
 
           bash .github/scripts/prepare-build-host.sh
