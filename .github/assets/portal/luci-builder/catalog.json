@@ -6,10 +6,7 @@
   "kiddin9_repo": "kiddin9/op-packages",
   "kiddin9_ref": "main",
   "kiddin9_commit": "40c91b983cd4a1fb02dedbbb604a2099e79c6eeb",
-  "default_packages": [
-    "luci-app-statistics",
-    "luci-app-nlbwmon"
-  ],
+  "default_packages": [],
   "packages": [
     {
       "name": "luci-app-sqm",
@@ -33,7 +30,7 @@
       "needs_compat": false,
       "size_kb_est": 120,
       "popular": true,
-      "default": true
+      "default": false
     },
     {
       "name": "luci-app-statistics",
@@ -45,7 +42,7 @@
       "needs_compat": false,
       "size_kb_est": 280,
       "popular": true,
-      "default": true
+      "default": false
     },
     {
       "name": "luci-app-ddns",
