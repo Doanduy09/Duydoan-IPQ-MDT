@@ -173,6 +173,7 @@
       "needs_compat": false,
       "size_kb_est": 11500,
       "heavy": true,
+      "hidden": true,
       "default": false
     }
   ]

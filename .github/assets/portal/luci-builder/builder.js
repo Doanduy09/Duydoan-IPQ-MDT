@@ -373,7 +373,12 @@ function applySelectedDevice(dev, updateUrl = true) {
   renderTopSuggestions();
   renderDirectDownloads();
   if (statusText) {
-    statusText.textContent = `Đóng gói nhanh cho ${dev.pid} từ prerelease ${dev.ibTag} (~45–75s lần đầu, ~9s khi trúng cache). Release ib-* được xuất tự động sau lượt build Nightly 25.12.`;
+    const branchLabel = dev.ibTag.includes("-6.12-")
+      ? "25.12 K6.12"
+      : dev.ibTag.includes("-WiFi7-")
+        ? "qualcommbe-wifi7 K6.18"
+        : "master K6.18";
+    statusText.textContent = `Đóng gói nhanh cho ${dev.pid} từ prerelease ${dev.ibTag} (~45–75s lần đầu, ~9s khi trúng cache). Release ib-* được xuất tự động sau lượt build Nightly (${branchLabel}).`;
   }
   if (updateUrl) {
     try {
@@ -413,7 +418,10 @@ function renderDeviceSelect() {
 function buildStem(name) {
   let s = String(name || "");
   for (const suf of [
-    "-squashfs-sysupgrade.bin", "-squashfs-sysupgrade.itb", "-sysupgrade.bin", "-sysupgrade.itb",
+    "-squashfs-sysupgrade.bin", "-squashfs-sysupgrade.itb", "-squashfs-sysupgrade.img.gz",
+    "-sysupgrade.bin", "-sysupgrade.itb", "-sysupgrade.img.gz",
+    "-squashfs-combined-efi.img.gz", "-squashfs-combined.img.gz",
+    "-combined-efi.img.gz", "-combined.img.gz",
     "-squashfs-factory.bin", "-squashfs-factory.ubi", "-factory.bin", "-factory.ubi",
     "-initramfs-kernel.bin", "-initramfs.itb", "-initramfs.bin",
     ".evidence.json", ".manifest", ".sha256sums", ".bin", ".itb", ".ubi", ".img.gz",
@@ -474,16 +482,26 @@ function renderDirectDownloads() {
   }
   const builds = [...grouped.values()].filter((g) => g.fw.length > 0).sort((a, b) => (b.updatedAt || "").localeCompare(a.updatedAt || ""));
   if (!builds.length) {
-    box.appendChild(el("small", {
-      class: "muted",
-      text: `Chưa có bản build sẵn cho ${state.profile || "thiết bị này"}. Chạy lệnh build bên dưới (~1–1.5 phút) — toàn bộ file sẽ tự hiện ở đây.`,
-    }));
+    const msg = state.releaseError
+      ? state.releaseError
+      : `Chưa có bản build sẵn cho ${state.profile || "thiết bị này"}. Chạy lệnh build bên dưới (~1–1.5 phút) — toàn bộ file sẽ tự hiện ở đây.`;
+    box.appendChild(el("small", { class: "muted", text: msg }));
     return;
   }
   for (const b of builds) {
     const ev = state.evidenceMap[b.stem] || null;
-    const pkgList = (ev && ev.requested) ? ev.requested : [];
     const pkgMatch = b.stem.match(/-(\d+pkgs)-/);
+    let slugPkgs = [];
+    if (!(ev && ev.requested) && !pkgMatch) {
+      const low = b.stem.toLowerCase();
+      const rest = low.startsWith(`doanduy-custom-${pid}-`)
+        ? b.stem.slice(`doanduy-custom-${pid}-`.length)
+        : (low.startsWith(`doanduy-${pid}-`) ? b.stem.slice(`doanduy-${pid}-`.length) : "");
+      if (rest && !rest.startsWith("custom-")) {
+        slugPkgs = rest.replace(/-(sysupgrade|combined-efi|combined|factory)$/i, "").split("-").filter(Boolean);
+      }
+    }
+    const pkgList = (ev && ev.requested) ? ev.requested : slugPkgs;
     const title = pkgList.length ? `${pkgList.length} gói LuCI` : (pkgMatch ? pkgMatch[1].replace("pkgs", " gói LuCI") : "Bản tùy biến");
     const metaParts = [];
     if (b.updatedAt) metaParts.push(fmtDateVi(b.updatedAt));
@@ -526,11 +544,27 @@ function renderDirectDownloads() {
 }
 
 async function loadDirectReleases() {
+  const CACHE_KEY = `custom_roms_assets_v1:${CATALOG_REPO}`;
+  const TTL_MS = 5 * 60 * 1000;
+  state.releaseError = "";
+  try {
+    const cached = JSON.parse(sessionStorage.getItem(CACHE_KEY) || "null");
+    if (cached && Array.isArray(cached.assets) && (Date.now() - cached.ts) < TTL_MS) {
+      state.releaseAssets = cached.assets;
+      renderDirectDownloads();
+      return;
+    }
+  } catch (_) {}
   try {
     const resp = await fetch(`https://api.github.com/repos/${CATALOG_REPO}/releases/tags/custom-roms`, { cache: "no-cache" });
-    if (!resp.ok) return;
-    const data = await resp.json();
-    state.releaseAssets = (data.assets || []).filter((a) => a.browser_download_url && String(a.browser_download_url).startsWith(`https://github.com/${CATALOG_REPO}/releases/download/`));
+    if (resp.status === 403 || resp.status === 429) {
+      state.releaseError = "Tạm chạm giới hạn GitHub API (60 req/giờ/IP). Bấm 'Tất cả bản build ↗' phía trên để tải trực tiếp.";
+    } else if (resp.ok) {
+      const data = await resp.json();
+      const assets = (data.assets || []).filter((a) => a.browser_download_url && String(a.browser_download_url).startsWith(`https://github.com/${CATALOG_REPO}/releases/download/`));
+      state.releaseAssets = assets;
+      try { sessionStorage.setItem(CACHE_KEY, JSON.stringify({ ts: Date.now(), assets })); } catch (_) {}
+    }
   } catch (_) {}
   renderDirectDownloads();
 }
@@ -695,7 +729,7 @@ async function init() {
 
   if (catRes.status === "fulfilled" && catRes.value.ok) {
     state.catalog = await catRes.value.json();
-    state.catalog.packages = (state.catalog.packages || []).filter((p) => p.name !== "luci-app-tailscale-community");
+    state.catalog.packages = (state.catalog.packages || []).filter((p) => !p.hidden);
     (state.catalog.default_packages || []).forEach((n) => state.selected.add(n));
     renderCurated();
   }
