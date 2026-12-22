@@ -707,6 +707,10 @@ jobs:
               if [ -d "$GITHUB_WORKSPACE/files" ]; then
                 tar -C "$GITHUB_WORKSPACE/files" -cf "$IB_STAGE/rootfs-overlay.tar" .
               fi
+              mf_files=(*.manifest)
+              if [ "${#mf_files[@]}" -gt 0 ]; then
+                tar -cf "$IB_STAGE/manifests.tar" "${mf_files[@]}"
+              fi
               (cd "$IB_STAGE" && sha256sum ./* > SHA256SUMS)
               echo "ib_staged=true" >> "$GITHUB_OUTPUT"
               echo ">> [IB] Staged imagebuilder.tar.zst (${ib_bytes} bytes) outside FIRMWARE_DIR."
