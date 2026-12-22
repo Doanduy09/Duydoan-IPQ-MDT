@@ -118,6 +118,18 @@
           <p id="copy-status" class="status-inline" role="status"></p>
         </div>
 
+        <div class="download-guide" id="download-guide">
+          <h3>📥 Cách tải ROM sau khi đóng gói</h3>
+          <ol class="dl-steps">
+            <li>Chạy lệnh phía trên để bắt đầu đóng gói (<strong>~1–1.5 phút</strong> lần đầu, <strong>~9s</strong> khi trúng cache).</li>
+            <li>Mở <strong>GitHub Actions</strong> → chọn lượt chạy màu xanh vừa xong → kéo xuống mục <strong>Artifacts</strong> → bấm tải file <code>.zip</code> chứa <code>*-sysupgrade.bin</code> và <code>SHA256SUMS</code>.</li>
+            <li>Hoặc tải thẳng bằng CLI (sau khi có Run ID):</li>
+          </ol>
+          <pre id="dl-command" class="code-box" tabindex="0">gh run download &lt;RUN_ID&gt; --repo Doanduy09/Duydoan-LuCI-Catalog</pre>
+          <a id="actions-all" class="btn-secondary" href="https://github.com/Doanduy09/Duydoan-LuCI-Catalog/actions" target="_blank" rel="noopener noreferrer">Mở danh sách bản đã build (Artifacts) ↗</a>
+          <div id="sample-downloads" class="sample-downloads hidden"></div>
+        </div>
+
         <details class="rollback-box">
           <summary>⏪ Khôi phục bản giao diện cũ</summary>
           <p>Nếu cần quay về bản Firmware Finder trước khi thêm mục tùy chọn LuCI:</p>

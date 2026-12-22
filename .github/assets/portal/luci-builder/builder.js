@@ -322,6 +322,29 @@ function applySelectedDevice(dev, updateUrl = true) {
       : `Đang chọn ${label} · ImageBuilder tag: ${dev.ibTag}`;
   }
   if (runLink) runLink.href = CUSTOM_WORKFLOW_URL;
+  const sampleBox = document.getElementById("sample-downloads");
+  if (sampleBox) {
+    sampleBox.replaceChildren();
+    if (dev.pid === "wirelesstag_zx7981pd") {
+      sampleBox.appendChild(el("small", { text: "Bản đã build sẵn gần nhất (cần đăng nhập GitHub để tải Artifact):" }));
+      [
+        { id: "50959784277", label: "⬇️ ZX7981PD · 9 gói LuCI (23.29 MB · 1m29s)" },
+        { id: "50954606664", label: "⬇️ ZX7981PD · 8 gói LuCI (22.57 MB · 1m16s)" },
+        { id: "50941001370", label: "⬇️ ZX7981PD · 5 gói LuCI (22.19 MB · 58s)" },
+      ].forEach((s) => {
+        sampleBox.appendChild(el("a", {
+          class: "btn-secondary",
+          href: `https://github.com/${CATALOG_REPO}/actions/runs/${s.id}`,
+          target: "_blank",
+          rel: "noopener noreferrer",
+          text: s.label,
+        }));
+      });
+      sampleBox.classList.remove("hidden");
+    } else {
+      sampleBox.classList.add("hidden");
+    }
+  }
   if (statusText) {
     statusText.textContent = `Đóng gói nhanh cho ${dev.pid} từ prerelease ${dev.ibTag} (~45–75s lần đầu, ~9s khi trúng cache). Release ib-* được xuất tự động sau lượt build Nightly 25.12.`;
   }

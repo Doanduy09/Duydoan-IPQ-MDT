@@ -297,6 +297,17 @@ input[type="search"], input[type="text"] {
 .preset-btn:hover { border-color: var(--primary); color: var(--primary); }
 .preset-clear { color: var(--muted); }
 .is-flash-warn { color: var(--warn-text) !important; font-weight: 600; }
+.download-guide {
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+  display: grid;
+  gap: 8px;
+}
+.download-guide h3 { margin: 0; font-size: 0.9rem; }
+.dl-steps { margin: 0; padding-left: 18px; font-size: 0.8rem; color: var(--muted); display: grid; gap: 4px; }
+.sample-downloads { display: grid; gap: 6px; margin-top: 4px; }
+.sample-downloads small { color: var(--muted); font-size: 0.76rem; }
 @media (max-width: 900px) {
   .layout { grid-template-columns: 1fr; }
   .sticky-card { position: static; }
