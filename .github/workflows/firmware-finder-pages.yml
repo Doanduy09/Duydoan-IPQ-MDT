@@ -60,6 +60,61 @@ jobs:
             --out-dir portal-dist \
             --sync-releases
 
+      - name: Build Static custom-roms Index (No CORS, Full Evidence)
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          python3 - <<'PYEOF'
+          import datetime, json, re, urllib.request
+          from pathlib import Path
+
+          def build_stem(name):
+              s = str(name or "")
+              for suf in (
+                  "-squashfs-sysupgrade.bin", "-squashfs-sysupgrade.itb", "-squashfs-sysupgrade.img.gz",
+                  "-sysupgrade.bin", "-sysupgrade.itb", "-sysupgrade.img.gz",
+                  "-squashfs-combined-efi.img.gz", "-squashfs-combined.img.gz",
+                  "-combined-efi.img.gz", "-combined.img.gz",
+                  "-squashfs-factory.bin", "-squashfs-factory.ubi", "-factory.bin", "-factory.ubi",
+                  "-initramfs-kernel.bin", "-initramfs.itb", "-initramfs.bin",
+                  ".evidence.json", ".manifest", ".sha256sums", ".bin", ".itb", ".ubi", ".img.gz",
+              ):
+                  if s.lower().endswith(suf):
+                      s = s[:-len(suf)]
+                      break
+              return re.sub(r"-(?:squashfs-)?(?:sysupgrade|combined-efi|combined|factory|initramfs(?:-kernel)?)$", "", s, flags=re.I)
+
+          repo = "Doanduy09/Duydoan-LuCI-Catalog"
+          req = urllib.request.Request(f"https://api.github.com/repos/{repo}/releases/tags/custom-roms", headers={"Accept": "application/vnd.github+json", "User-Agent": "Duydoan-Portal"})
+          with urllib.request.urlopen(req, timeout=20) as r:
+              rel = json.loads(r.read().decode("utf-8"))
+          assets = [a for a in (rel.get("assets") or []) if str(a.get("browser_download_url", "")).startswith(f"https://github.com/{repo}/releases/download/")]
+          evidence = {}
+          for a in assets:
+              if a.get("name", "").lower().endswith(".evidence.json"):
+                  try:
+                      ev_req = urllib.request.Request(a["browser_download_url"], headers={"User-Agent": "Duydoan-Portal"})
+                      ev = json.loads(urllib.request.urlopen(ev_req, timeout=15).read().decode("utf-8"))
+                      evidence[build_stem(a["name"])] = {
+                          "requested": ev.get("requested") or [],
+                          "timings": ev.get("timings") or {},
+                          "image_sha256": ev.get("image_sha256") or "",
+                          "source_commit": ev.get("source_commit") or "",
+                      }
+                  except Exception as exc:
+                      print(f">> [CUSTOM-INDEX] Skip {a['name']}: {exc}")
+          out_path = Path("portal-dist/data/custom-roms-index.json")
+          out_path.parent.mkdir(parents=True, exist_ok=True)
+          out_path.write_text(json.dumps({
+              "updated_at": datetime.datetime.now(datetime.timezone.utc).isoformat(),
+              "repo": repo,
+              "assets": [{"name": a["name"], "size": a["size"], "updated_at": a.get("updated_at", ""), "browser_download_url": a["browser_download_url"]} for a in assets],
+              "evidence": evidence,
+          }, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+          print(f">> [CUSTOM-INDEX] Wrote {len(assets)} assets and {len(evidence)} evidence records.")
+          PYEOF
+
       - name: Setup GitHub Pages
         uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6.0.0
 
@@ -94,6 +149,61 @@ jobs:
             --repo "$GH_REPO" \
             --portal-src .github/assets/portal \
             --out-dir portal-dist
+
+      - name: Build Static custom-roms Index (No CORS, Full Evidence)
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          python3 - <<'PYEOF'
+          import datetime, json, re, urllib.request
+          from pathlib import Path
+
+          def build_stem(name):
+              s = str(name or "")
+              for suf in (
+                  "-squashfs-sysupgrade.bin", "-squashfs-sysupgrade.itb", "-squashfs-sysupgrade.img.gz",
+                  "-sysupgrade.bin", "-sysupgrade.itb", "-sysupgrade.img.gz",
+                  "-squashfs-combined-efi.img.gz", "-squashfs-combined.img.gz",
+                  "-combined-efi.img.gz", "-combined.img.gz",
+                  "-squashfs-factory.bin", "-squashfs-factory.ubi", "-factory.bin", "-factory.ubi",
+                  "-initramfs-kernel.bin", "-initramfs.itb", "-initramfs.bin",
+                  ".evidence.json", ".manifest", ".sha256sums", ".bin", ".itb", ".ubi", ".img.gz",
+              ):
+                  if s.lower().endswith(suf):
+                      s = s[:-len(suf)]
+                      break
+              return re.sub(r"-(?:squashfs-)?(?:sysupgrade|combined-efi|combined|factory|initramfs(?:-kernel)?)$", "", s, flags=re.I)
+
+          repo = "Doanduy09/Duydoan-LuCI-Catalog"
+          req = urllib.request.Request(f"https://api.github.com/repos/{repo}/releases/tags/custom-roms", headers={"Accept": "application/vnd.github+json", "User-Agent": "Duydoan-Portal"})
+          with urllib.request.urlopen(req, timeout=20) as r:
+              rel = json.loads(r.read().decode("utf-8"))
+          assets = [a for a in (rel.get("assets") or []) if str(a.get("browser_download_url", "")).startswith(f"https://github.com/{repo}/releases/download/")]
+          evidence = {}
+          for a in assets:
+              if a.get("name", "").lower().endswith(".evidence.json"):
+                  try:
+                      ev_req = urllib.request.Request(a["browser_download_url"], headers={"User-Agent": "Duydoan-Portal"})
+                      ev = json.loads(urllib.request.urlopen(ev_req, timeout=15).read().decode("utf-8"))
+                      evidence[build_stem(a["name"])] = {
+                          "requested": ev.get("requested") or [],
+                          "timings": ev.get("timings") or {},
+                          "image_sha256": ev.get("image_sha256") or "",
+                          "source_commit": ev.get("source_commit") or "",
+                      }
+                  except Exception as exc:
+                      print(f">> [CUSTOM-INDEX] Skip {a['name']}: {exc}")
+          out_path = Path("portal-dist/data/custom-roms-index.json")
+          out_path.parent.mkdir(parents=True, exist_ok=True)
+          out_path.write_text(json.dumps({
+              "updated_at": datetime.datetime.now(datetime.timezone.utc).isoformat(),
+              "repo": repo,
+              "assets": [{"name": a["name"], "size": a["size"], "updated_at": a.get("updated_at", ""), "browser_download_url": a["browser_download_url"]} for a in assets],
+              "evidence": evidence,
+          }, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+          print(f">> [CUSTOM-INDEX] Wrote {len(assets)} assets and {len(evidence)} evidence records.")
+          PYEOF
 
       - name: Setup GitHub Pages
         uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6.0.0

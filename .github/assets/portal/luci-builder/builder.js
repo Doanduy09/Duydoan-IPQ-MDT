@@ -548,6 +548,18 @@ async function loadDirectReleases() {
   const TTL_MS = 5 * 60 * 1000;
   state.releaseError = "";
   try {
+    const idxResp = await fetch("../data/custom-roms-index.json", { cache: "no-cache" });
+    if (idxResp.ok) {
+      const idx = await idxResp.json();
+      if (Array.isArray(idx.assets)) {
+        state.releaseAssets = idx.assets.filter((a) => a.browser_download_url && String(a.browser_download_url).startsWith(`https://github.com/${CATALOG_REPO}/releases/download/`));
+        state.evidenceMap = (idx.evidence && typeof idx.evidence === "object") ? idx.evidence : {};
+        renderDirectDownloads();
+        return;
+      }
+    }
+  } catch (_) {}
+  try {
     const cached = JSON.parse(sessionStorage.getItem(CACHE_KEY) || "null");
     if (cached && Array.isArray(cached.assets) && (Date.now() - cached.ts) < TTL_MS) {
       state.releaseAssets = cached.assets;
