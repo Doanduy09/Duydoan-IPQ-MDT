@@ -431,7 +431,7 @@ function buildStem(name) {
       break;
     }
   }
-  return s;
+  return s.replace(/-(?:squashfs-)?(?:sysupgrade|combined-efi|combined|factory|initramfs(?:-kernel)?)$/i, "");
 }
 
 function fileBadge(name) {
