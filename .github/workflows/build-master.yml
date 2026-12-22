@@ -696,12 +696,18 @@ jobs:
           IB_STAGE="$RUNNER_TEMP/ib-stage"
           rm -rf "$IB_STAGE"
           shopt -s nullglob
-          ib_files=(*imagebuilder*.tar.zst)
+          ib_files=(*imagebuilder*.tar.zst *imagebuilder*.tar.xz *imagebuilder*.tar.gz)
           if [ "${#ib_files[@]}" -eq 1 ]; then
-            ib_bytes=$(stat -c '%s' "${ib_files[0]}")
+            ib_src="${ib_files[0]}"
+            ib_dst="$IB_STAGE/imagebuilder.tar.zst"
+            ib_bytes=$(stat -c '%s' "$ib_src")
             if [ "$ib_bytes" -gt 0 ] && [ "$ib_bytes" -le 1992294400 ] && [ -f profiles.json ]; then
               mkdir -p "$IB_STAGE"
-              mv -f "${ib_files[0]}" "$IB_STAGE/imagebuilder.tar.zst"
+              case "$ib_src" in
+                *.tar.zst) mv -f "$ib_src" "$ib_dst" ;;
+                *.tar.xz)  xz -dc -T0 "$ib_src" | zstd -T0 -6 -o "$ib_dst" && rm -f "$ib_src" ;;
+                *.tar.gz)  gzip -dc "$ib_src" | zstd -T0 -6 -o "$ib_dst" && rm -f "$ib_src" ;;
+              esac
               cp -f profiles.json "$IB_STAGE/baseline-profiles.json"
               git -C "$GITHUB_WORKSPACE" rev-parse HEAD > "$IB_STAGE/source-commit.txt"
               if [ -d "$GITHUB_WORKSPACE/files" ]; then
@@ -713,14 +719,14 @@ jobs:
               fi
               (cd "$IB_STAGE" && sha256sum ./* > SHA256SUMS)
               echo "ib_staged=true" >> "$GITHUB_OUTPUT"
-              echo ">> [IB] Staged imagebuilder.tar.zst (${ib_bytes} bytes) outside FIRMWARE_DIR."
+              echo ">> [IB] Staged imagebuilder.tar.zst (from $ib_src, ${ib_bytes} bytes) outside FIRMWARE_DIR."
             else
               echo "::warning::[IB] Skipping ImageBuilder stage (size=${ib_bytes} bytes or missing profiles.json)."
             fi
           else
             echo "::warning::[IB] Expected 1 imagebuilder tarball, found ${#ib_files[@]}."
           fi
-          rm -f *imagebuilder*.tar.zst
+          rm -f *imagebuilder*.tar.zst *imagebuilder*.tar.xz *imagebuilder*.tar.gz
           shopt -u nullglob
           rm -rf packages kernel-debug.tar.zst
           echo "FIRMWARE=$PWD" >> "$GITHUB_ENV"
@@ -1243,7 +1249,7 @@ jobs:
         run: python3 "$GITHUB_WORKSPACE/.github/scripts/ci-cache-helper.py" rollover --repo "$GH_REPO" --run-id "${{ github.run_id }}"
 
       - name: Publish Staged ImageBuilders to ib-* Releases
-        if: needs.build.result == 'success'
+        if: ${{ !cancelled() }}
         continue-on-error: true
         timeout-minutes: 15
         env:
