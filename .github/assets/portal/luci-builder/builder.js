@@ -298,6 +298,8 @@ function applySelectedDevice(dev, updateUrl = true) {
   const label = dev.name && dev.name !== dev.pid ? `${dev.name} (${dev.pid})` : dev.pid;
   const h1 = document.getElementById("page-title");
   const sub = document.getElementById("page-subtitle");
+  const sel = document.getElementById("device-select");
+  if (sel && sel.value !== dev.pid) sel.value = dev.pid;
   const back = document.querySelector(".back-link");
   const host = document.getElementById("hostname");
   const storage = document.getElementById("storage-note");
