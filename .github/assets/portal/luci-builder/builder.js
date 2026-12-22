@@ -36,6 +36,7 @@ const state = {
   baseRun: null,
   extData: null,
   extLimit: EXT_PAGE_SIZE,
+  releaseAssets: [],
   devices: [],
   deviceQuery: "",
   deviceName: "",
@@ -322,29 +323,7 @@ function applySelectedDevice(dev, updateUrl = true) {
       : `Đang chọn ${label} · ImageBuilder tag: ${dev.ibTag}`;
   }
   if (runLink) runLink.href = CUSTOM_WORKFLOW_URL;
-  const sampleBox = document.getElementById("sample-downloads");
-  if (sampleBox) {
-    sampleBox.replaceChildren();
-    if (dev.pid === "wirelesstag_zx7981pd") {
-      sampleBox.appendChild(el("small", { text: "Bản đã build sẵn gần nhất (cần đăng nhập GitHub để tải Artifact):" }));
-      [
-        { id: "50959784277", label: "⬇️ ZX7981PD · 9 gói LuCI (23.29 MB · 1m29s)" },
-        { id: "50954606664", label: "⬇️ ZX7981PD · 8 gói LuCI (22.57 MB · 1m16s)" },
-        { id: "50941001370", label: "⬇️ ZX7981PD · 5 gói LuCI (22.19 MB · 58s)" },
-      ].forEach((s) => {
-        sampleBox.appendChild(el("a", {
-          class: "btn-secondary",
-          href: `https://github.com/${CATALOG_REPO}/actions/runs/${s.id}`,
-          target: "_blank",
-          rel: "noopener noreferrer",
-          text: s.label,
-        }));
-      });
-      sampleBox.classList.remove("hidden");
-    } else {
-      sampleBox.classList.add("hidden");
-    }
-  }
+  renderDirectDownloads();
   if (statusText) {
     statusText.textContent = `Đóng gói nhanh cho ${dev.pid} từ prerelease ${dev.ibTag} (~45–75s lần đầu, ~9s khi trúng cache). Release ib-* được xuất tự động sau lượt build Nightly 25.12.`;
   }
@@ -381,6 +360,48 @@ function renderDeviceSelect() {
     if (d.pid === state.profile) opt.selected = true;
     sel.appendChild(opt);
   }
+}
+
+function renderDirectDownloads() {
+  const box = document.getElementById("direct-downloads");
+  if (!box) return;
+  box.replaceChildren();
+  const assets = state.releaseAssets || [];
+  const pid = (state.profile || "").toLowerCase();
+  const shortPid = pid.includes("_") ? pid.split("_").slice(1).join("_") : pid;
+  const matched = assets.filter((a) => {
+    const n = a.name.toLowerCase();
+    if (!(n.endsWith(".bin") || n.endsWith(".itb"))) return false;
+    return n.startsWith(`doanduy-custom-${pid}-`) || n.startsWith(`doanduy-${pid}-`) || (pid === "wirelesstag_zx7981pd" && n.startsWith("doanduy-zx7981pd-custom-"));
+  });
+  if (!matched.length) {
+    box.appendChild(el("small", {
+      class: "muted",
+      text: `Chưa có file .bin sẵn cho ${state.profile || "thiết bị này"}. Sau khi chạy lệnh build xong (~1–1.5 phút), nút tải sẽ tự hiện ở đây.`,
+    }));
+    return;
+  }
+  box.appendChild(el("small", { text: `Tìm thấy ${matched.length} bản tải trực tiếp cho ${state.profile}:` }));
+  for (const a of matched.slice(0, 5)) {
+    const mb = (Number(a.size || 0) / (1024 * 1024)).toFixed(2);
+    box.appendChild(el("a", {
+      class: "btn-secondary",
+      href: a.browser_download_url,
+      target: "_blank",
+      rel: "noopener noreferrer",
+      text: `⬇️ ${a.name} (${mb} MB)`,
+    }));
+  }
+}
+
+async function loadDirectReleases() {
+  try {
+    const resp = await fetch(`https://api.github.com/repos/${CATALOG_REPO}/releases/tags/custom-roms`, { cache: "no-cache" });
+    if (!resp.ok) return;
+    const data = await resp.json();
+    state.releaseAssets = (data.assets || []).filter((a) => a.browser_download_url && String(a.browser_download_url).startsWith(`https://github.com/${CATALOG_REPO}/releases/download/`));
+  } catch (_) {}
+  renderDirectDownloads();
 }
 
 async function init() {
@@ -510,6 +531,7 @@ async function init() {
 
   renderDeviceSelect();
   applySelectedDevice(initial, false);
+  loadDirectReleases();
 }
 
 init();

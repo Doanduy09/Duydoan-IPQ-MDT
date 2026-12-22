@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Duydoan LuCI Customizer · Tùy chọn LuCI cho Router 25.12</title>
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self'; script-src 'self'; connect-src 'self'; base-uri 'self'; form-action 'none';">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self'; script-src 'self'; connect-src 'self' https://api.github.com; base-uri 'self'; form-action 'none';">
   <link rel="stylesheet" href="builder.css">
   <script src="builder.js" defer></script>
 </head>
@@ -119,15 +119,21 @@
         </div>
 
         <div class="download-guide" id="download-guide">
-          <h3>📥 Cách tải ROM sau khi đóng gói</h3>
-          <ol class="dl-steps">
-            <li>Chạy lệnh phía trên để bắt đầu đóng gói (<strong>~1–1.5 phút</strong> lần đầu, <strong>~9s</strong> khi trúng cache).</li>
-            <li>Mở <strong>GitHub Actions</strong> → chọn lượt chạy màu xanh vừa xong → kéo xuống mục <strong>Artifacts</strong> → bấm tải file <code>.zip</code> chứa <code>*-sysupgrade.bin</code> và <code>SHA256SUMS</code>.</li>
-            <li>Hoặc tải thẳng bằng CLI (sau khi có Run ID):</li>
-          </ol>
-          <pre id="dl-command" class="code-box" tabindex="0">gh run download &lt;RUN_ID&gt; --repo Doanduy09/Duydoan-LuCI-Catalog</pre>
-          <a id="actions-all" class="btn-secondary" href="https://github.com/Doanduy09/Duydoan-LuCI-Catalog/actions" target="_blank" rel="noopener noreferrer">Mở danh sách bản đã build (Artifacts) ↗</a>
-          <div id="sample-downloads" class="sample-downloads hidden"></div>
+          <h3>📥 Tải ROM đã đóng gói (trực tiếp, không cần đăng nhập)</h3>
+          <div id="direct-downloads" class="sample-downloads">
+            <small class="muted">Đang kiểm tra các bản <code>.bin</code> có sẵn...</small>
+          </div>
+          <a id="releases-all" class="btn-primary" href="https://github.com/Doanduy09/Duydoan-LuCI-Catalog/releases/tag/custom-roms" target="_blank" rel="noopener noreferrer">📦 Mở kho tải trực tiếp (.bin) ↗</a>
+          <details class="rollback-box">
+            <summary>Hoặc tải bản Artifact qua GitHub Actions / CLI</summary>
+            <ol class="dl-steps">
+              <li>Chạy lệnh build phía trên (<strong>~1–1.5 phút</strong> lần đầu, <strong>~9s</strong> khi trúng cache).</li>
+              <li>Sau khi xong, bản <code>.bin</code> tự xuất hiện ở nút tải trực tiếp phía trên (tải ngay không cần giải nén).</li>
+              <li>Hoặc tải bằng CLI:</li>
+            </ol>
+            <pre id="dl-command" class="code-box" tabindex="0">gh run download &lt;RUN_ID&gt; --repo Doanduy09/Duydoan-LuCI-Catalog</pre>
+            <a id="actions-all" class="btn-secondary" href="https://github.com/Doanduy09/Duydoan-LuCI-Catalog/actions" target="_blank" rel="noopener noreferrer">Mở GitHub Actions ↗</a>
+          </details>
         </div>
 
         <details class="rollback-box">
