@@ -49,7 +49,13 @@
         </div>
 
         <div class="controls">
-          <input id="search-input" type="search" placeholder="Tìm nhanh gói LuCI... (wolplus, iperf3, sqm, tailscale, argon...)" autocomplete="off" spellcheck="false">
+          <input id="search-input" type="search" placeholder="Tìm nhanh gói LuCI... (wolplus, iperf3, sqm, ddns, design...)" autocomplete="off" spellcheck="false">
+          <div class="presets" id="preset-bar" role="group" aria-label="Bộ gói chọn nhanh">
+            <button type="button" class="preset-btn" data-preset="lite">⚡ Cơ bản nhẹ</button>
+            <button type="button" class="preset-btn" data-preset="mesh">📡 Đo mạng &amp; Mesh</button>
+            <button type="button" class="preset-btn" data-preset="full">🧰 Đầy đủ nhẹ (9 gói)</button>
+            <button type="button" class="preset-btn preset-clear" data-preset="clear">Bỏ chọn hết</button>
+          </div>
           <div class="chips" id="group-chips" role="group" aria-label="Lọc nhóm chức năng">
             <button type="button" class="chip active" data-group="all">Tất cả</button>
             <button type="button" class="chip" data-group="monitor">Giám sát</button>

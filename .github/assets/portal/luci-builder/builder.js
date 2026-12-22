@@ -15,6 +15,16 @@ const IB_BATCH1_MAP = {
   "Duydoan-6.12-FullNSS-IPQ60xx": { target: "qualcommax/ipq60xx", ibTag: "ib-Duydoan-6.12-FullNSS-IPQ60xx" },
   "Duydoan-6.12-FullNSS-IPQ807x": { target: "qualcommax/ipq807x", ibTag: "ib-Duydoan-6.12-FullNSS-IPQ807x" },
 };
+const PRESETS = {
+  lite: ["luci-app-statistics", "luci-app-nlbwmon"],
+  mesh: ["luci-app-statistics", "luci-app-nlbwmon", "luci-app-iperf3-server", "luci-app-wolplus", "luci-app-sqm"],
+  full: [
+    "luci-app-statistics", "luci-app-nlbwmon", "luci-app-vnstat2",
+    "luci-app-iperf3-server", "luci-app-wolplus", "luci-app-sqm",
+    "luci-app-upnp", "luci-app-ddns", "luci-theme-design",
+  ],
+  clear: [],
+};
 const EXT_PAGE_SIZE = 40;
 
 const state = {
@@ -90,6 +100,20 @@ function renderSummary() {
   document.getElementById("sel-size").textContent = `~${fmtSize(totalKb)} ước tính`;
   const pct = Math.min(100, Math.round((totalKb / 32768) * 100));
   document.getElementById("meter-fill").style.width = `${pct}%`;
+  const storageEl = document.getElementById("storage-note");
+  if (storageEl) {
+    const overSmall = state.hasCriticalFlash && totalKb > 1200;
+    storageEl.classList.toggle("is-flash-warn", overSmall);
+    if (overSmall) {
+      storageEl.textContent = `⚠️ Đã chọn ~${fmtSize(totalKb)} trên router có cảnh báo Flash Guard — nên giảm gói hoặc dùng bộ Cơ bản nhẹ.`;
+    } else if (state.profile) {
+      storageEl.textContent = state.profile === "jdcloud_re-cs-02"
+        ? "JDCloud RE-CS-02 dùng eMMC lớn (~2 GB overlay trống)."
+        : state.hasCriticalFlash
+          ? "⚠️ Thiết bị có cảnh báo Flash Guard — nên chọn ít gói nhẹ."
+          : `Đã chọn: ${state.deviceName || state.profile}. Kiểm tra dung lượng Flash trước khi chọn nhiều gói nặng.`;
+    }
+  }
 
   const tagsEl = document.getElementById("selection");
   tagsEl.replaceChildren();
@@ -357,6 +381,17 @@ async function init() {
     state.extLimit = EXT_PAGE_SIZE;
     if (state.tab === "curated") renderCurated();
     else renderKiddin9();
+  });
+  document.getElementById("preset-bar").addEventListener("click", (e) => {
+    const btn = e.target.closest(".preset-btn");
+    if (!btn) return;
+    const presetKey = btn.dataset.preset;
+    const list = PRESETS[presetKey];
+    if (!list) return;
+    const allowedSet = new Set(((state.catalog && state.catalog.packages) || []).map((p) => p.name));
+    state.selected = new Set(list.filter((n) => allowedSet.has(n)));
+    renderCurated();
+    renderSummary();
   });
   document.getElementById("group-chips").addEventListener("click", (e) => {
     const btn = e.target.closest(".chip");

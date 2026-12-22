@@ -282,6 +282,21 @@ input[type="search"], input[type="text"] {
   font: inherit;
   font-size: 0.88rem;
 }
+.presets { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
+.preset-btn {
+  padding: 5px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: var(--surface-2);
+  color: var(--text);
+  font: inherit;
+  font-size: 0.78rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+.preset-btn:hover { border-color: var(--primary); color: var(--primary); }
+.preset-clear { color: var(--muted); }
+.is-flash-warn { color: var(--warn-text) !important; font-weight: 600; }
 @media (max-width: 900px) {
   .layout { grid-template-columns: 1fr; }
   .sticky-card { position: static; }
