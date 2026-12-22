@@ -37,6 +37,7 @@ const state = {
   extData: null,
   extLimit: EXT_PAGE_SIZE,
   releaseAssets: [],
+  evidenceMap: {},
   devices: [],
   deviceQuery: "",
   deviceName: "",
@@ -364,35 +365,116 @@ function renderDeviceSelect() {
   }
 }
 
+function buildStem(name) {
+  let s = String(name || "");
+  for (const suf of [
+    "-squashfs-sysupgrade.bin", "-squashfs-sysupgrade.itb", "-sysupgrade.bin", "-sysupgrade.itb",
+    "-squashfs-factory.bin", "-squashfs-factory.ubi", "-factory.bin", "-factory.ubi",
+    "-initramfs-kernel.bin", "-initramfs.itb", "-initramfs.bin",
+    ".evidence.json", ".manifest", ".sha256sums", ".bin", ".itb", ".ubi", ".img.gz",
+  ]) {
+    if (s.toLowerCase().endsWith(suf)) {
+      s = s.slice(0, -suf.length);
+      break;
+    }
+  }
+  return s;
+}
+
+function fileBadge(name) {
+  const n = name.toLowerCase();
+  if (n.includes("sysupgrade")) return "⬇️ Sysupgrade (Nâng cấp)";
+  if (n.includes("factory")) return "⬇️ Factory (Cài lần đầu)";
+  if (n.includes("initramfs")) return "⬇️ Initramfs (RAM)";
+  if (n.endsWith(".manifest")) return "📋 packages.manifest";
+  if (n.endsWith(".sha256sums")) return "🔐 SHA256SUMS";
+  if (n.endsWith(".evidence.json")) return "🧾 evidence.json";
+  return `⬇️ ${name}`;
+}
+
+function fmtDateVi(iso) {
+  if (!iso) return "";
+  try {
+    return new Intl.DateTimeFormat("vi-VN", {
+      timeZone: "Asia/Ho_Chi_Minh",
+      day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit", hour12: false,
+    }).format(new Date(iso));
+  } catch {
+    return "";
+  }
+}
+
 function renderDirectDownloads() {
   const box = document.getElementById("direct-downloads");
   if (!box) return;
   box.replaceChildren();
   const assets = state.releaseAssets || [];
   const pid = (state.profile || "").toLowerCase();
-  const shortPid = pid.includes("_") ? pid.split("_").slice(1).join("_") : pid;
-  const matched = assets.filter((a) => {
-    const n = a.name.toLowerCase();
-    if (!(n.endsWith(".bin") || n.endsWith(".itb"))) return false;
+  const matchesProfile = (name) => {
+    const n = name.toLowerCase();
     return n.startsWith(`doanduy-custom-${pid}-`) || n.startsWith(`doanduy-${pid}-`) || (pid === "wirelesstag_zx7981pd" && n.startsWith("doanduy-zx7981pd-custom-"));
-  });
-  if (!matched.length) {
+  };
+  const grouped = new Map();
+  for (const a of assets) {
+    if (!matchesProfile(a.name)) continue;
+    const stem = buildStem(a.name);
+    if (!grouped.has(stem)) grouped.set(stem, { stem, updatedAt: "", fw: [], meta: [] });
+    const g = grouped.get(stem);
+    if (a.updated_at && a.updated_at > g.updatedAt) g.updatedAt = a.updated_at;
+    const n = a.name.toLowerCase();
+    if (n.endsWith(".bin") || n.endsWith(".itb") || n.endsWith(".ubi") || n.endsWith(".img.gz")) g.fw.push(a);
+    else if (n.endsWith(".manifest") || n.endsWith(".sha256sums") || n.endsWith(".evidence.json")) g.meta.push(a);
+  }
+  const builds = [...grouped.values()].filter((g) => g.fw.length > 0).sort((a, b) => (b.updatedAt || "").localeCompare(a.updatedAt || ""));
+  if (!builds.length) {
     box.appendChild(el("small", {
       class: "muted",
-      text: `Chưa có file .bin sẵn cho ${state.profile || "thiết bị này"}. Sau khi chạy lệnh build xong (~1–1.5 phút), nút tải sẽ tự hiện ở đây.`,
+      text: `Chưa có bản build sẵn cho ${state.profile || "thiết bị này"}. Chạy lệnh build bên dưới (~1–1.5 phút) — toàn bộ file sẽ tự hiện ở đây.`,
     }));
     return;
   }
-  box.appendChild(el("small", { text: `Tìm thấy ${matched.length} bản tải trực tiếp cho ${state.profile}:` }));
-  for (const a of matched.slice(0, 5)) {
-    const mb = (Number(a.size || 0) / (1024 * 1024)).toFixed(2);
-    box.appendChild(el("a", {
-      class: "btn-secondary",
+  for (const b of builds) {
+    const ev = state.evidenceMap[b.stem] || null;
+    const pkgList = (ev && ev.requested) ? ev.requested : [];
+    const pkgMatch = b.stem.match(/-(\d+pkgs)-/);
+    const title = pkgList.length ? `${pkgList.length} gói LuCI` : (pkgMatch ? pkgMatch[1].replace("pkgs", " gói LuCI") : "Bản tùy biến");
+    const metaParts = [];
+    if (b.updatedAt) metaParts.push(fmtDateVi(b.updatedAt));
+    if (ev && ev.timings && ev.timings.total_s) metaParts.push(`build ${ev.timings.total_s}s`);
+    const fileRows = [];
+    b.fw.sort((x, y) => Number(y.name.includes("sysupgrade")) - Number(x.name.includes("sysupgrade")));
+    for (const a of b.fw) {
+      const mb = (Number(a.size || 0) / (1024 * 1024)).toFixed(2);
+      fileRows.push(el("a", {
+        class: "dl-row",
+        href: a.browser_download_url,
+        target: "_blank",
+        rel: "noopener noreferrer",
+        title: a.name,
+      }, [
+        el("span", { class: "dl-row-label", text: fileBadge(a.name) }),
+        el("span", { class: "dl-row-size", text: `${mb} MB` }),
+      ]));
+    }
+    const metaRowNodes = b.meta.map((a) => el("a", {
+      class: "dl-row is-meta",
       href: a.browser_download_url,
       target: "_blank",
       rel: "noopener noreferrer",
-      text: `⬇️ ${a.name} (${mb} MB)`,
-    }));
+      title: a.name,
+    }, [
+      el("span", { class: "dl-row-label", text: fileBadge(a.name) }),
+      el("span", { class: "dl-row-size", text: `${Math.max(1, Math.round(Number(a.size || 0) / 1024))} KB` }),
+    ]));
+    box.appendChild(el("div", { class: "build-card" }, [
+      el("div", { class: "build-card-top" }, [
+        el("strong", { text: `✅ ${title}` }),
+        el("span", { class: "build-card-meta", text: metaParts.join(" · ") }),
+      ]),
+      pkgList.length ? el("div", { class: "build-pkg-tags" }, pkgList.map((p) => el("span", { class: "build-pkg-tag", text: p.replace(/^luci-(app|theme)-/, "") }))) : null,
+      el("div", { class: "build-card-files" }, [...fileRows, ...metaRowNodes]),
+      ev && ev.image_sha256 ? el("small", { class: "build-card-meta", text: `SHA-256: ${String(ev.image_sha256).slice(0, 16)}…` }) : null,
+    ]));
   }
 }
 

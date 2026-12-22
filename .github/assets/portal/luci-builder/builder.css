@@ -304,10 +304,52 @@ input[type="search"], input[type="text"] {
   display: grid;
   gap: 8px;
 }
-.download-guide h3 { margin: 0; font-size: 0.9rem; }
+.download-top {
+  margin-top: 0;
+  margin-bottom: 14px;
+  padding-top: 0;
+  padding-bottom: 12px;
+  border-top: none;
+  border-bottom: 1px solid var(--line);
+}
+.dl-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.dl-all-link { font-size: 0.78rem; font-weight: 600; color: var(--primary); text-decoration: none; white-space: nowrap; }
+.dl-all-link:hover { text-decoration: underline; }
+.download-guide h3 { margin: 0; font-size: 0.96rem; }
 .dl-steps { margin: 0; padding-left: 18px; font-size: 0.8rem; color: var(--muted); display: grid; gap: 4px; }
-.sample-downloads { display: grid; gap: 6px; margin-top: 4px; }
-.sample-downloads small { color: var(--muted); font-size: 0.76rem; }
+.build-cards { display: grid; gap: 8px; }
+.build-card {
+  padding: 10px;
+  border-radius: 10px;
+  border: 1px solid var(--ok-border);
+  background: var(--bg);
+  display: grid;
+  gap: 6px;
+}
+.build-card-top { display: flex; align-items: center; justify-content: space-between; gap: 6px; font-size: 0.82rem; }
+.build-card-top strong { color: var(--text); }
+.build-card-meta { font-size: 0.73rem; color: var(--muted); }
+.build-card-files { display: grid; gap: 5px; }
+.dl-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 9px;
+  border-radius: 8px;
+  background: var(--primary);
+  color: #fff;
+  text-decoration: none;
+  font-size: 0.78rem;
+  font-weight: 600;
+}
+.dl-row:hover { background: var(--primary-hover); }
+.dl-row.is-meta { background: var(--surface-2); color: var(--text); border: 1px solid var(--line); font-weight: 500; }
+.dl-row.is-meta:hover { border-color: var(--primary); }
+.dl-row-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dl-row-size { flex-shrink: 0; opacity: 0.9; font-size: 0.73rem; }
+.build-pkg-tags { display: flex; flex-wrap: wrap; gap: 4px; }
+.build-pkg-tag { padding: 2px 6px; border-radius: 999px; background: var(--surface-2); border: 1px solid var(--line); font-size: 0.68rem; color: var(--muted); }
 @media (max-width: 900px) {
   .layout { grid-template-columns: 1fr; }
   .sticky-card { position: static; }

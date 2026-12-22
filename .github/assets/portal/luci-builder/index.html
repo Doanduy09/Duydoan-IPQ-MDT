@@ -97,7 +97,17 @@
 
     <aside class="side-col">
       <section class="panel sticky-card" aria-labelledby="build-title">
-        <h2 id="build-title">Bản dựng tùy biến</h2>
+        <div class="download-guide download-top" id="download-guide">
+          <div class="dl-head">
+            <h3>📥 ROM đã build sẵn</h3>
+            <a id="releases-all" class="dl-all-link" href="https://github.com/Doanduy09/Duydoan-LuCI-Catalog/releases/tag/custom-roms" target="_blank" rel="noopener noreferrer">Tất cả bản build ↗</a>
+          </div>
+          <div id="direct-downloads" class="build-cards">
+            <small class="muted">Đang tải danh sách firmware có sẵn...</small>
+          </div>
+        </div>
+
+        <h2 id="build-title">Tạo bản dựng tùy biến mới</h2>
         <div class="size-meter">
           <div class="size-meter-top">
             <span id="sel-count">0 gói đã chọn</span>
@@ -118,23 +128,16 @@
           <p id="copy-status" class="status-inline" role="status"></p>
         </div>
 
-        <div class="download-guide" id="download-guide">
-          <h3>📥 Tải ROM đã đóng gói (trực tiếp, không cần đăng nhập)</h3>
-          <div id="direct-downloads" class="sample-downloads">
-            <small class="muted">Đang kiểm tra các bản <code>.bin</code> có sẵn...</small>
-          </div>
-          <a id="releases-all" class="btn-primary" href="https://github.com/Doanduy09/Duydoan-LuCI-Catalog/releases/tag/custom-roms" target="_blank" rel="noopener noreferrer">📦 Mở kho tải trực tiếp (.bin) ↗</a>
-          <details class="rollback-box">
-            <summary>Hoặc tải bản Artifact qua GitHub Actions / CLI</summary>
-            <ol class="dl-steps">
-              <li>Chạy lệnh build phía trên (<strong>~1–1.5 phút</strong> lần đầu, <strong>~9s</strong> khi trúng cache).</li>
-              <li>Sau khi xong, bản <code>.bin</code> tự xuất hiện ở nút tải trực tiếp phía trên (tải ngay không cần giải nén).</li>
-              <li>Hoặc tải bằng CLI:</li>
-            </ol>
-            <pre id="dl-command" class="code-box" tabindex="0">gh run download &lt;RUN_ID&gt; --repo Doanduy09/Duydoan-LuCI-Catalog</pre>
-            <a id="actions-all" class="btn-secondary" href="https://github.com/Doanduy09/Duydoan-LuCI-Catalog/actions" target="_blank" rel="noopener noreferrer">Mở GitHub Actions ↗</a>
-          </details>
-        </div>
+        <details class="rollback-box">
+          <summary>Hoặc tải bản Artifact qua GitHub Actions / CLI</summary>
+          <ol class="dl-steps">
+            <li>Chạy lệnh build phía trên (<strong>~1–1.5 phút</strong> lần đầu, <strong>~9s</strong> khi trúng cache).</li>
+            <li>Sau khi xong, toàn bộ file (<code>sysupgrade</code>, <code>factory</code>/<code>initramfs</code> nếu có, <code>manifest</code>, <code>SHA256SUMS</code>) tự hiện ở mục <strong>ROM đã build sẵn</strong> phía trên.</li>
+            <li>Hoặc tải bằng CLI:</li>
+          </ol>
+          <pre id="dl-command" class="code-box" tabindex="0">gh run download &lt;RUN_ID&gt; --repo Doanduy09/Duydoan-LuCI-Catalog</pre>
+          <a id="actions-all" class="btn-secondary" href="https://github.com/Doanduy09/Duydoan-LuCI-Catalog/actions" target="_blank" rel="noopener noreferrer">Mở GitHub Actions ↗</a>
+        </details>
 
         <details class="rollback-box">
           <summary>⏪ Khôi phục bản giao diện cũ</summary>
