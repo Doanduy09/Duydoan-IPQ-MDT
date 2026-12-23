@@ -414,6 +414,9 @@ jobs:
               "nikki", "luci-app-nikki", "momo", "luci-app-momo",
               "meow", "luci-app-meow", "clashoo", "luci-app-clashoo",
               "luci-app-ssr-plus", "mihomo", "luci-app-fchomo",
+              "geo2txt", "luci-app-mosdns", "luci-app-socat", "lucky", "luci-app-lucky",
+              "luci-app-filetransfer", "luci-app-fileassistant",
+              "luci-app-alpha-config", "luci-theme-alpha", "luci-theme-kucat",
           ]
           dest_root = Path("package/kiddin9-luci")
           safe_picks = []
@@ -447,7 +450,7 @@ jobs:
               echo "CONFIG_IB=y"
               echo "CONFIG_IB_STANDALONE=y"
             } >> .config
-            for pkg in luci-compat luci-app-statistics luci-app-nlbwmon luci-app-vnstat2 luci-app-iperf3-server luci-app-wolplus luci-app-timewol luci-app-sqm luci-app-upnp luci-app-ddns luci-app-wol luci-app-ttyd luci-app-zerotier luci-theme-design luci-app-adblock luci-app-banip luci-app-mwan3 luci-app-ksmbd luci-app-diskman luci-proto-wireguard luci-app-adguardhome luci-app-homeproxy luci-app-passwall luci-app-openclash luci-app-xray luci-app-v2raya-nextgen luci-app-hijpass luci-app-open-box luci-app-nikki luci-app-momo luci-app-meow luci-app-clashoo luci-app-ssr-plus luci-app-fchomo; do
+            for pkg in luci-compat luci-app-statistics luci-app-nlbwmon luci-app-vnstat2 luci-app-iperf3-server luci-app-wolplus luci-app-timewol luci-app-sqm luci-app-upnp luci-app-ddns luci-app-wol luci-app-ttyd luci-app-zerotier luci-theme-design luci-app-adblock luci-app-banip luci-app-mwan3 luci-app-ksmbd luci-app-diskman luci-proto-wireguard luci-app-adguardhome luci-app-homeproxy luci-app-passwall luci-app-openclash luci-app-xray luci-app-v2raya-nextgen luci-app-hijpass luci-app-open-box luci-app-nikki luci-app-momo luci-app-meow luci-app-clashoo luci-app-ssr-plus luci-app-fchomo luci-app-smartdns luci-app-adblock-fast luci-app-tailscale-community luci-app-frpc luci-app-frps luci-app-cloudflared luci-app-eqos luci-app-watchcat luci-app-usteer luci-app-dawn luci-app-aria2 luci-app-transmission luci-app-samba4 luci-app-hd-idle luci-app-filebrowser luci-app-openlist luci-app-arpbind luci-app-autoreboot luci-app-ramfree luci-app-netdata luci-theme-material luci-app-mosdns luci-app-socat luci-app-lucky luci-app-filetransfer luci-app-fileassistant luci-theme-alpha luci-theme-kucat; do
               if ! grep -qx "CONFIG_PACKAGE_${pkg}=y" .config; then
                 sed -i -E "/^(CONFIG_PACKAGE_${pkg}=|# CONFIG_PACKAGE_${pkg} is not set)/d" .config
                 echo "CONFIG_PACKAGE_${pkg}=m" >> .config

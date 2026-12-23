@@ -170,7 +170,7 @@
       "needs_compat": false,
       "size_kb_est": 11500,
       "heavy": true,
-      "hidden": true,
+      "popular": true,
       "default": false
     },
     {
@@ -415,6 +415,33 @@
       "heavy": true,
       "popular": true,
       "default": false
-    }
+    },
+    { "name": "luci-app-smartdns", "label": "SmartDNS", "desc": "DNS nội bộ nhanh nhất, tự chọn IP phản hồi nhanh & chống DNS leak.", "group": "network", "source": "immortalwrt/luci", "kiddin9_cherry_pick": false, "needs_compat": false, "size_kb_est": 320, "popular": true, "default": false },
+    { "name": "luci-app-mosdns", "label": "MosDNS", "desc": "Bộ định tuyến DNS thông minh phân luồng nội địa/quốc tế.", "group": "network", "source": "kiddin9/op-packages", "kiddin9_cherry_pick": true, "needs_compat": false, "size_kb_est": 4500, "heavy": true, "popular": true, "default": false },
+    { "name": "luci-app-adblock-fast", "label": "Adblock-Fast", "desc": "Chặn quảng cáo DNS thế hệ mới, nhẹ & nhanh hơn Adblock thường.", "group": "network", "source": "immortalwrt/luci", "kiddin9_cherry_pick": false, "needs_compat": false, "size_kb_est": 110, "popular": true, "default": false },
+    { "name": "luci-app-frpc", "label": "FRP Client (frpc)", "desc": "Mở truy cập router / dịch vụ LAN ra ngoài qua server FRP.", "group": "remote", "source": "immortalwrt/luci", "kiddin9_cherry_pick": false, "needs_compat": false, "size_kb_est": 5200, "heavy": true, "default": false },
+    { "name": "luci-app-frps", "label": "FRP Server (frps)", "desc": "Chạy máy chủ FRP ngay trên router để các thiết bị khác kết nối về.", "group": "remote", "source": "immortalwrt/luci", "kiddin9_cherry_pick": false, "needs_compat": false, "size_kb_est": 5800, "heavy": true, "default": false },
+    { "name": "luci-app-cloudflared", "label": "Cloudflare Tunnel", "desc": "Truy cập từ xa an toàn qua Cloudflare Zero Trust không cần mở port.", "group": "remote", "source": "immortalwrt/luci", "kiddin9_cherry_pick": false, "needs_compat": false, "size_kb_est": 9500, "heavy": true, "default": false },
+    { "name": "luci-app-lucky", "label": "Lucky (Proxy/DDNS/SSL)", "desc": "Công cụ đa năng: Reverse Proxy, DDNS, SSL tự động, STUN, Port Forward.", "group": "remote", "source": "kiddin9/op-packages", "kiddin9_cherry_pick": true, "needs_compat": false, "size_kb_est": 6500, "heavy": true, "popular": true, "default": false },
+    { "name": "luci-app-socat", "label": "Socat (Chuyển tiếp cổng)", "desc": "Chuyển tiếp cổng TCP/UDP/IPv4/IPv6 cực nhẹ.", "group": "network", "source": "kiddin9/op-packages", "kiddin9_cherry_pick": true, "needs_compat": false, "size_kb_est": 120, "default": false },
+    { "name": "luci-app-eqos", "label": "EQoS (Giới hạn băng thông IP)", "desc": "Giới hạn tốc độ tải lên / tải xuống cho từng thiết bị trong LAN.", "group": "network", "source": "immortalwrt/luci", "kiddin9_cherry_pick": false, "needs_compat": false, "size_kb_est": 90, "default": false },
+    { "name": "luci-app-watchcat", "label": "Watchcat (Tự phục hồi mạng)", "desc": "Tự động ping kiểm tra Internet và reconnect / reboot khi rớt mạng.", "group": "network", "source": "immortalwrt/luci", "kiddin9_cherry_pick": false, "needs_compat": false, "size_kb_est": 50, "default": false },
+    { "name": "luci-app-usteer", "label": "usteer (Mesh Roaming)", "desc": "Hỗ trợ chuyển vùng Wi-Fi mượt mà 802.11k/v giữa các node Mesh.", "group": "network", "source": "immortalwrt/luci", "kiddin9_cherry_pick": false, "needs_compat": false, "size_kb_est": 130, "default": false },
+    { "name": "luci-app-dawn", "label": "DAWN (Band Steering Mesh)", "desc": "Tối ưu chọn băng tần & AP tự động cho hệ thống Mesh Wi-Fi.", "group": "network", "source": "immortalwrt/luci", "kiddin9_cherry_pick": false, "needs_compat": false, "size_kb_est": 180, "default": false },
+    { "name": "luci-app-aria2", "label": "Aria2 (Tải file/Torrent)", "desc": "Trình tải đa luồng HTTP/FTP/BitTorrent/Magnet trực tiếp qua USB.", "group": "network", "source": "immortalwrt/luci", "kiddin9_cherry_pick": false, "needs_compat": false, "size_kb_est": 1200, "default": false },
+    { "name": "luci-app-transmission", "label": "Transmission (BitTorrent)", "desc": "Tải torrent nhẹ nhàng ổn định trên ổ cứng USB gắn ngoài.", "group": "network", "source": "immortalwrt/luci", "kiddin9_cherry_pick": false, "needs_compat": false, "size_kb_est": 1400, "default": false },
+    { "name": "luci-app-samba4", "label": "Samba4 (Chia sẻ file Windows/TV)", "desc": "Chia sẻ ổ USB qua giao thức SMB đầy đủ tương thích Windows/Mac/SmartTV.", "group": "network", "source": "immortalwrt/luci", "kiddin9_cherry_pick": false, "needs_compat": false, "size_kb_est": 3200, "default": false },
+    { "name": "luci-app-hd-idle", "label": "HD-Idle (Ngủ ổ cứng USB)", "desc": "Tự động quay chậm/tắt ổ cứng gắn ngoài khi không sử dụng.", "group": "monitor", "source": "immortalwrt/luci", "kiddin9_cherry_pick": false, "needs_compat": false, "size_kb_est": 40, "default": false },
+    { "name": "luci-app-filebrowser", "label": "FileBrowser (Quản lý file web)", "desc": "Duyệt, tải lên/xuống và chỉnh sửa file ngay trên giao diện web.", "group": "monitor", "source": "immortalwrt/luci", "kiddin9_cherry_pick": false, "needs_compat": false, "size_kb_est": 120, "default": false },
+    { "name": "luci-app-openlist", "label": "OpenList (AList/WebDAV)", "desc": "Quản lý lưu trữ đám mây & WebDAV thế hệ mới (fork mở của AList).", "group": "network", "source": "immortalwrt/luci", "kiddin9_cherry_pick": false, "needs_compat": false, "size_kb_est": 16000, "heavy": true, "default": false },
+    { "name": "luci-app-filetransfer", "label": "FileTransfer (Upload IPK/APK)", "desc": "Cài nhanh gói .apk/.ipk và tải/xuất file qua giao diện LuCI.", "group": "monitor", "source": "kiddin9/op-packages", "kiddin9_cherry_pick": true, "needs_compat": true, "size_kb_est": 40, "default": false },
+    { "name": "luci-app-fileassistant", "label": "FileAssistant (Duyệt file gọn)", "desc": "Trình quản lý thư mục & file hệ thống siêu nhẹ ngay trong LuCI.", "group": "monitor", "source": "kiddin9/op-packages", "kiddin9_cherry_pick": true, "needs_compat": false, "size_kb_est": 60, "default": false },
+    { "name": "luci-app-arpbind", "label": "ARP Bind (Khóa IP/MAC tĩnh)", "desc": "Cố định bảng ánh xạ IP-MAC chống giả mạo ARP trong mạng LAN.", "group": "network", "source": "immortalwrt/luci", "kiddin9_cherry_pick": false, "needs_compat": false, "size_kb_est": 35, "default": false },
+    { "name": "luci-app-autoreboot", "label": "AutoReboot (Hẹn giờ reboot)", "desc": "Lập lịch tự động khởi động lại router định kỳ cho ổn định.", "group": "monitor", "source": "immortalwrt/luci", "kiddin9_cherry_pick": false, "needs_compat": false, "size_kb_est": 30, "default": false },
+    { "name": "luci-app-ramfree", "label": "RAM Free (Giải phóng RAM)", "desc": "Nút bấm dọn bộ nhớ cache RAM trực tiếp trong LuCI.", "group": "monitor", "source": "immortalwrt/luci", "kiddin9_cherry_pick": false, "needs_compat": false, "size_kb_est": 25, "default": false },
+    { "name": "luci-app-netdata", "label": "Netdata (Dashboard realtime)", "desc": "Giám sát hiệu năng CPU/RAM/mạng siêu chi tiết theo từng giây.", "group": "monitor", "source": "immortalwrt/luci", "kiddin9_cherry_pick": false, "needs_compat": false, "size_kb_est": 6800, "heavy": true, "default": false },
+    { "name": "luci-theme-material", "label": "Material Theme (Sáng/Nhẹ)", "desc": "Giao diện Material kinh điển sáng đẹp, cực nhẹ cho mọi router.", "group": "theme", "source": "immortalwrt/luci", "kiddin9_cherry_pick": false, "needs_compat": false, "size_kb_est": 180, "default": false },
+    { "name": "luci-theme-alpha", "label": "Alpha Theme (Hiện đại/Tối)", "desc": "Giao diện Alpha bắt mắt từ kho kiddin9/op-packages.", "group": "theme", "source": "kiddin9/op-packages", "kiddin9_cherry_pick": true, "needs_compat": false, "size_kb_est": 650, "default": false },
+    { "name": "luci-theme-kucat", "label": "KuCat Theme (Đẹp/Mượt)", "desc": "Giao diện KuCat tùy biến sâu, sắc nét từ kho kiddin9/op-packages.", "group": "theme", "source": "kiddin9/op-packages", "kiddin9_cherry_pick": true, "needs_compat": false, "size_kb_est": 550, "default": false }
   ]
 }
