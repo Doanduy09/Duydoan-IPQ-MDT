@@ -151,7 +151,7 @@ if os.path.isfile(imk):
         ims_new = re.sub(
             r"(image_prepare:\s*compile\s+compile-dtb\n[ \t]*mkdir -p \$\(BIN_DIR\) \$\(KDIR\)/tmp\n)([ \t]*)rm -rf \$\(BUILD_DIR\)/json_info_files(?: \$\(KDIR\)/\.initramfs_done\*)?\n",
             r"\1\2rm -rf $(BUILD_DIR)/json_info_files $(KDIR)/.initramfs_done*\n"
-            r"\2$(if $(DOANDUY_CI_PRUNE_HOST_BUILD),rm -rf $(BUILD_DIR_BASE)/host $(BUILD_DIR_BASE)/hostpkg $(BUILD_DIR_TOOLCHAIN))\n",
+            r'\2$(if $(DOANDUY_CI_PRUNE_HOST_BUILD),rm -rf $(BUILD_DIR_BASE)/host $(BUILD_DIR_BASE)/hostpkg $(BUILD_DIR_TOOLCHAIN) "$$HOME/.cache/go-build"; find $(BUILD_DIR) -maxdepth 1 -mindepth 1 -type d ! -name "linux-*" ! -name "root-*" ! -name "packages" ! -name "*imagebuilder*" -exec rm -rf {} +; df -h /)\n',
             ims,
             count=1,
         )
