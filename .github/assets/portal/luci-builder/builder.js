@@ -435,13 +435,13 @@ function renderCountdownBox(box, title, startMs, runUrl = "") {
   };
   box.className = "live-result is-waiting";
   box.classList.remove("hidden");
-  box.replaceChildren(
+  box.replaceChildren(...[
     el("div", { class: "live-head" }, [
       el("strong", { text: title }),
       el("span", { class: "countdown", text: fmtClock(90) }),
     ]),
     runUrl ? el("a", { class: "dl-all-link", href: runUrl, target: "_blank", rel: "noopener noreferrer", text: "Log ↗" }) : null,
-  );
+  ].filter(Boolean));
   if (countdownTimer) clearInterval(countdownTimer);
   countdownTimer = setInterval(update, 1000);
   update();
