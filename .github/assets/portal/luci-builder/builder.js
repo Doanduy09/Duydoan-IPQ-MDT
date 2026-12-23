@@ -43,28 +43,33 @@ const PRESETS = {
   ],
   clear: [],
 };
+const PROXY_MANAGERS = new Set([
+  "luci-app-passwall", "luci-app-homeproxy", "luci-app-openclash",
+  "luci-app-nikki", "luci-app-momo", "luci-app-meow", "luci-app-clashoo",
+  "luci-app-xray", "luci-app-open-box", "luci-app-v2raya-nextgen", "luci-app-hijpass",
+]);
 const TOP_SUGGESTIONS = [
   { name: "luci-app-passwall2", label: "PassWall 2", desc: "Sing-Box + Nftables + Tiếng Việt — đã có sẵn ROM Nightly riêng.", src: "immortalwrt/luci", readyPw: true, heavy: true },
-  { name: "luci-app-passwall", label: "PassWall 1", desc: "Bản PassWall cổ điển, phổ biến rộng rãi ở VN/Châu Á.", src: "immortalwrt/luci", heavy: true },
-  { name: "luci-app-adguardhome", label: "AdGuard Home (ADG)", desc: "Chặn quảng cáo & lọc DNS toàn mạng với dashboard trực quan.", src: "immortalwrt/luci", heavy: true },
-  { name: "luci-app-homeproxy", label: "HomeProxy", desc: "Proxy hiện đại nền sing-box từ ImmortalWrt (nhẹ, gọn).", src: "immortalwrt/luci", heavy: true },
-  { name: "luci-app-openclash", label: "OpenClash", desc: "Giao diện Clash/Mihomo nhiều quy tắc định tuyến.", src: "immortalwrt/luci", heavy: true },
-  { name: "luci-app-adblock", label: "Adblock", desc: "Chặn quảng cáo nhẹ ngay trên dnsmasq (hợp router Flash nhỏ).", src: "immortalwrt/luci" },
-  { name: "luci-app-banip", label: "banIP", desc: "Chặn IP tấn công brute-force & botnet từ WAN.", src: "openwrt/luci", inTab2: false },
-  { name: "luci-app-mwan3-nft", label: "MWAN3 (nft)", desc: "Cân bằng tải / failover nhiều đường WAN (cáp quang + 4G/5G).", src: "kiddin9/op-packages", search: "mwan3" },
-  { name: "luci-proto-wireguard", label: "WireGuard VPN", desc: "VPN tốc độ cao, nhẹ CPU, tích hợp sẵn giao thức LuCI.", src: "openwrt/luci", inTab2: false },
-  { name: "luci-app-ssr-plus", label: "SSR-Plus", desc: "Bộ proxy đa giao thức phổ biến trong cộng đồng Lean/kiddin9.", src: "kiddin9/op-packages", heavy: true },
-  { name: "luci-app-nikki", label: "Nikki (Mihomo)", desc: "Bản Mihomo/Clash thế hệ mới tối ưu tproxy/nftables.", src: "kiddin9/op-packages", heavy: true },
-  { name: "luci-app-momo", label: "Momo", desc: "Proxy hiện đại nhẹ trên nền sing-box/mihomo.", src: "kiddin9/op-packages", heavy: true },
-  { name: "luci-app-meow", label: "Meow", desc: "Proxy gọn nhẹ từ kho kiddin9/op-packages.", src: "kiddin9/op-packages", heavy: true },
-  { name: "luci-app-clashoo", label: "Clashoo", desc: "Biến thể Clash gọn trong kho kiddin9/op-packages.", src: "kiddin9/op-packages", heavy: true },
-  { name: "luci-app-dae", label: "Dae / Honk", desc: "Transparent proxy hiệu năng cao bằng eBPF.", src: "immortalwrt/luci", heavy: true },
-  { name: "luci-app-xray", label: "luci-xray", desc: "Giao diện cấu hình Xray trực tiếp trong LuCI.", src: "kiddin9/op-packages", search: "xray", heavy: true },
-  { name: "luci-app-open-box", label: "Open-Box", desc: "Proxy trong kho kiddin9/op-packages.", src: "kiddin9/op-packages", heavy: true },
-  { name: "luci-app-v2raya-nextgen", label: "v2rayA", desc: "Giao diện quản lý proxy trực quan nền web riêng.", src: "kiddin9/op-packages", search: "v2raya", heavy: true },
-  { name: "luci-app-hijpass", label: "HiJpass", desc: "Proxy trong kho kiddin9/op-packages.", src: "kiddin9/op-packages", heavy: true },
-  { name: "luci-app-ksmbd", label: "ksmbd (SMB/NAS)", desc: "Chia sẻ file qua mạng LAN tốc độ cao cho router có USB.", src: "immortalwrt/luci" },
-  { name: "luci-app-diskman", label: "DiskMan", desc: "Quản lý ổ cứng / phân vùng USB trực tiếp trong LuCI.", src: "immortalwrt/luci" },
+  { name: "luci-app-passwall", label: "PassWall 1", desc: "Bản PassWall cổ điển, phổ biến rộng rãi ở VN/Châu Á.", src: "immortalwrt/luci", enabled: true, heavy: true },
+  { name: "luci-app-adguardhome", label: "AdGuard Home (ADG)", desc: "Chặn quảng cáo & lọc DNS toàn mạng với dashboard trực quan.", src: "immortalwrt/luci", enabled: true, heavy: true },
+  { name: "luci-app-homeproxy", label: "HomeProxy", desc: "Proxy hiện đại nền sing-box từ ImmortalWrt (nhẹ, gọn).", src: "immortalwrt/luci", enabled: true, heavy: true },
+  { name: "luci-app-openclash", label: "OpenClash", desc: "Giao diện Clash/Mihomo nhiều quy tắc định tuyến.", src: "immortalwrt/luci", enabled: true, heavy: true },
+  { name: "luci-app-adblock", label: "Adblock", desc: "Chặn quảng cáo nhẹ ngay trên dnsmasq (hợp router Flash nhỏ).", src: "immortalwrt/luci", enabled: true },
+  { name: "luci-app-banip", label: "banIP", desc: "Chặn IP tấn công brute-force & botnet từ WAN.", src: "immortalwrt/luci", enabled: true },
+  { name: "luci-app-mwan3", label: "MWAN3", desc: "Cân bằng tải / failover nhiều đường WAN (cáp quang + 4G/5G).", src: "immortalwrt/luci", enabled: true },
+  { name: "luci-proto-wireguard", label: "WireGuard VPN", desc: "VPN tốc độ cao, nhẹ CPU, tích hợp sẵn giao thức LuCI.", src: "immortalwrt/luci", enabled: true },
+  { name: "luci-app-nikki", label: "Nikki (Mihomo)", desc: "Bản Mihomo/Clash thế hệ mới tối ưu tproxy/nftables.", src: "kiddin9/op-packages", enabled: true, heavy: true },
+  { name: "luci-app-momo", label: "Momo", desc: "Proxy hiện đại nhẹ trên nền sing-box/mihomo.", src: "kiddin9/op-packages", enabled: true, heavy: true },
+  { name: "luci-app-meow", label: "Meow", desc: "Proxy gọn nhẹ từ kho kiddin9/op-packages.", src: "kiddin9/op-packages", enabled: true, heavy: true },
+  { name: "luci-app-clashoo", label: "Clashoo", desc: "Biến thể Clash gọn trong kho kiddin9/op-packages.", src: "kiddin9/op-packages", enabled: true, heavy: true },
+  { name: "luci-app-xray", label: "luci-xray", desc: "Giao diện cấu hình Xray trực tiếp trong LuCI.", src: "kiddin9/op-packages", enabled: true, heavy: true },
+  { name: "luci-app-open-box", label: "Open-Box", desc: "Proxy hỗ trợ x86_64/aarch64 từ kho kiddin9/op-packages.", src: "kiddin9/op-packages", enabled: true, heavy: true },
+  { name: "luci-app-v2raya-nextgen", label: "v2rayA", desc: "Giao diện quản lý proxy trực quan nền web riêng.", src: "kiddin9/op-packages", enabled: true, heavy: true },
+  { name: "luci-app-hijpass", label: "HiJpass", desc: "Proxy nhẹ nền firewall4 từ kho kiddin9/op-packages.", src: "kiddin9/op-packages", enabled: true },
+  { name: "luci-app-ksmbd", label: "ksmbd (SMB/NAS)", desc: "Chia sẻ file qua mạng LAN tốc độ cao cho router có USB.", src: "immortalwrt/luci", enabled: true },
+  { name: "luci-app-diskman", label: "DiskMan", desc: "Quản lý ổ cứng / phân vùng USB trực tiếp trong LuCI.", src: "immortalwrt/luci", enabled: true },
+  { name: "luci-app-ssr-plus", label: "SSR-Plus", desc: "Thiếu gói trojan-go trong feed hiện tại — tạm chờ xử lý core.", src: "kiddin9/op-packages", heavy: true, note: "Thiếu core trojan-go" },
+  { name: "luci-app-dae", label: "Dae / Honk", desc: "Cần kernel bật eBPF/BTF (tránh đổi vermagic kernel).", src: "immortalwrt/luci", heavy: true, note: "Cần kernel BTF" },
 ];
 const EXT_PAGE_SIZE = 40;
 
@@ -145,9 +150,12 @@ function renderSummary() {
   document.getElementById("meter-fill").style.width = `${pct}%`;
   const storageEl = document.getElementById("storage-note");
   if (storageEl) {
+    const proxyCount = chosen.filter((p) => PROXY_MANAGERS.has(p.name)).length;
     const overSmall = state.hasCriticalFlash && totalKb > 1200;
-    storageEl.classList.toggle("is-flash-warn", overSmall);
-    if (overSmall) {
+    storageEl.classList.toggle("is-flash-warn", overSmall || proxyCount > 1);
+    if (proxyCount > 1) {
+      storageEl.textContent = `⚠️ Đang chọn ${proxyCount} trình quản lý proxy cùng lúc — chỉ nên chọn 1 để tránh xung đột DNS/tproxy/firewall.`;
+    } else if (overSmall) {
       storageEl.textContent = `⚠️ Đã chọn ~${fmtSize(totalKb)} trên router có cảnh báo Flash Guard — nên giảm gói hoặc dùng bộ Cơ bản nhẹ.`;
     } else if (state.profile) {
       storageEl.textContent = state.profile === "jdcloud_re-cs-02"
@@ -587,32 +595,32 @@ function renderTopSuggestions() {
   grid.replaceChildren();
   for (const s of TOP_SUGGESTIONS) {
     const isK9 = s.src === "kiddin9/op-packages";
+    const isPicked = Boolean(s.enabled && state.selected.has(s.name));
     const action = s.readyPw
       ? el("a", {
           class: "suggest-link",
           href: `../?q=${encodeURIComponent(state.profile || "")}`,
           text: "Mở bản PassWall2 sẵn có →",
         })
-      : s.inTab2 === false
-        ? el("span", { class: "muted", text: "Có trong feed OpenWrt chuẩn (chưa đưa vào Tab 2)" })
-        : el("button", {
+      : s.enabled
+        ? el("button", {
             type: "button",
             class: "suggest-link",
-            text: "Tìm trong Tab 2 →",
-            onclick: async () => {
-              const inp = document.getElementById("search-input");
-              const q = s.search || s.name.replace(/^luci-(app|proto)-/, "");
-              if (inp) inp.value = q;
-              state.query = q;
-              state.extLimit = EXT_PAGE_SIZE;
-              await switchTab("kiddin9");
+            text: isPicked ? "✓ Đã chọn (bấm để bỏ)" : "+ Tích chọn gói này",
+            onclick: () => {
+              if (state.selected.has(s.name)) state.selected.delete(s.name);
+              else state.selected.add(s.name);
+              renderCurated();
+              renderTopSuggestions();
+              renderSummary();
             },
-          });
+          })
+        : el("span", { class: "muted", text: s.note || "Đang chờ bổ sung core" });
     grid.appendChild(el("div", { class: "suggest-card" }, [
       el("strong", { text: s.label }),
       el("p", { text: s.desc }),
       el("div", { class: "pkg-pills" }, [
-        el("span", { class: "pill " + (s.readyPw ? "pill-ok" : isK9 ? "pill-k9" : "pill"), text: s.readyPw ? "Có sẵn Nightly" : "Chờ bật =m" }),
+        el("span", { class: "pill " + (s.readyPw || s.enabled ? "pill-ok" : isK9 ? "pill-k9" : "pill"), text: s.readyPw ? "Có sẵn Nightly" : s.enabled ? "Có sẵn =m" : (s.note || "Chờ bật =m") }),
         el("span", { class: "pill", text: s.src }),
         s.heavy ? el("span", { class: "pill pill-warn", text: "Flash ≥128MB" }) : null,
       ]),

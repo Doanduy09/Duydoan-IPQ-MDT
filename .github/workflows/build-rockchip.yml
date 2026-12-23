@@ -408,7 +408,12 @@ jobs:
           from pathlib import Path
           repo = "kiddin9/op-packages"
           commit = "40c91b983cd4a1fb02dedbbb604a2099e79c6eeb"
-          picks = ["luci-app-wolplus", "luci-app-iperf3-server", "luci-theme-design"]
+          picks = [
+              "luci-app-wolplus", "luci-app-iperf3-server", "luci-theme-design",
+              "luci-app-xray", "luci-app-v2raya-nextgen", "luci-app-hijpass", "luci-app-open-box",
+              "nikki", "luci-app-nikki", "momo", "luci-app-momo",
+              "meow", "luci-app-meow", "clashoo", "luci-app-clashoo",
+          ]
           dest_root = Path("package/kiddin9-luci")
           safe_picks = []
           for name in picks:
@@ -441,7 +446,7 @@ jobs:
               echo "CONFIG_IB=y"
               echo "CONFIG_IB_STANDALONE=y"
             } >> .config
-            for pkg in luci-compat luci-app-statistics luci-app-nlbwmon luci-app-vnstat2 luci-app-iperf3-server luci-app-wolplus luci-app-timewol luci-app-sqm luci-app-upnp luci-app-ddns luci-app-wol luci-app-ttyd luci-app-zerotier luci-theme-design; do
+            for pkg in luci-compat luci-app-statistics luci-app-nlbwmon luci-app-vnstat2 luci-app-iperf3-server luci-app-wolplus luci-app-timewol luci-app-sqm luci-app-upnp luci-app-ddns luci-app-wol luci-app-ttyd luci-app-zerotier luci-theme-design luci-app-adblock luci-app-banip luci-app-mwan3 luci-app-ksmbd luci-app-diskman luci-proto-wireguard luci-app-adguardhome luci-app-homeproxy luci-app-passwall luci-app-openclash luci-app-xray luci-app-v2raya-nextgen luci-app-hijpass luci-app-open-box luci-app-nikki luci-app-momo luci-app-meow luci-app-clashoo; do
               if ! grep -qx "CONFIG_PACKAGE_${pkg}=y" .config; then
                 sed -i -E "/^(CONFIG_PACKAGE_${pkg}=|# CONFIG_PACKAGE_${pkg} is not set)/d" .config
                 echo "CONFIG_PACKAGE_${pkg}=m" >> .config
