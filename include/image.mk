@@ -1012,7 +1012,7 @@ define BuildImage
     image_prepare: compile compile-dtb
 		mkdir -p $(BIN_DIR) $(KDIR)/tmp
 		rm -rf $(BUILD_DIR)/json_info_files $(KDIR)/.initramfs_done*
-		$(if $(DOANDUY_CI_PRUNE_HOST_BUILD),rm -rf $(BUILD_DIR_BASE)/host $(BUILD_DIR_BASE)/hostpkg $(BUILD_DIR_TOOLCHAIN))
+		$(if $(DOANDUY_CI_PRUNE_HOST_BUILD),rm -rf $(BUILD_DIR_BASE)/host $(BUILD_DIR_BASE)/hostpkg $(BUILD_DIR_TOOLCHAIN) "$$HOME/.cache/go-build"; find $(BUILD_DIR) -maxdepth 1 -mindepth 1 -type d ! -name "linux-*" ! -name "root-*" ! -name "packages" ! -name "*imagebuilder*" ! -name "stamp" -exec rm -rf {} +; df -h /)
 		$(call Image/Prepare)
 
   else
