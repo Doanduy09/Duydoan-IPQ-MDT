@@ -478,7 +478,7 @@ jobs:
                   for name in safe_picks:
                       src_dir = src / name
                       if (src_dir / "Makefile").is_file():
-                          shutil.copytree(src_dir, dest_root / name)
+                          shutil.copytree(src_dir, dest_root / name, symlinks=True)
                           print(f">> [IB] Cherry-picked {name} from {repo}@{commit[:8]}")
           PYEOF
             rm -rf tmp/.packageinfo tmp/info
