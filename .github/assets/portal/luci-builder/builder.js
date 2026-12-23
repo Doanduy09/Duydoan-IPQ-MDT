@@ -1,7 +1,6 @@
 "use strict";
 
 const CATALOG_REPO = "Doanduy09/Duydoan-LuCI-Catalog";
-const WORKFLOW_URL = `https://github.com/${CATALOG_REPO}/actions/workflows/jdc-imagebuilder.yml`;
 const CUSTOM_WORKFLOW_URL = `https://github.com/${CATALOG_REPO}/actions/workflows/custom-imagebuilder.yml`;
 const ALLOWED_IB_TAGS = {
   "ib-Duydoan-6.12-Filogic-MT7981-HNAT-WED": "mediatek/filogic",
@@ -43,48 +42,89 @@ const PRESETS = {
   ],
   clear: [],
 };
-const PROXY_MANAGERS = new Set([
-  "luci-app-passwall", "luci-app-homeproxy", "luci-app-openclash",
-  "luci-app-nikki", "luci-app-momo", "luci-app-meow", "luci-app-clashoo",
+const PROXY_ORDER = [
+  "luci-app-passwall", "luci-app-homeproxy", "luci-app-ssr-plus", "luci-app-openclash",
+  "luci-app-nikki", "luci-app-momo", "luci-app-meow", "luci-app-fchomo", "luci-app-clashoo",
   "luci-app-xray", "luci-app-open-box", "luci-app-v2raya-nextgen", "luci-app-hijpass",
-  "luci-app-ssr-plus", "luci-app-fchomo",
-]);
-const TOP_SUGGESTIONS = [
-  { name: "luci-app-passwall2", label: "PassWall 2", desc: "Sing-Box + Nftables + Tiếng Việt — đã có sẵn ROM Nightly riêng.", src: "immortalwrt/luci", readyPw: true, heavy: true },
-  { name: "luci-app-passwall", label: "PassWall 1", desc: "Bản PassWall cổ điển, phổ biến rộng rãi ở VN/Châu Á.", src: "immortalwrt/luci", enabled: true, heavy: true },
-  { name: "luci-app-adguardhome", label: "AdGuard Home (ADG)", desc: "Chặn quảng cáo & lọc DNS toàn mạng với dashboard trực quan.", src: "immortalwrt/luci", enabled: true, heavy: true },
-  { name: "luci-app-homeproxy", label: "HomeProxy", desc: "Proxy hiện đại nền sing-box từ ImmortalWrt (nhẹ, gọn).", src: "immortalwrt/luci", enabled: true, heavy: true },
-  { name: "luci-app-openclash", label: "OpenClash", desc: "Giao diện Clash/Mihomo nhiều quy tắc định tuyến.", src: "immortalwrt/luci", enabled: true, heavy: true },
-  { name: "luci-app-adblock", label: "Adblock", desc: "Chặn quảng cáo nhẹ ngay trên dnsmasq (hợp router Flash nhỏ).", src: "immortalwrt/luci", enabled: true },
-  { name: "luci-app-banip", label: "banIP", desc: "Chặn IP tấn công brute-force & botnet từ WAN.", src: "immortalwrt/luci", enabled: true },
-  { name: "luci-app-mwan3", label: "MWAN3", desc: "Cân bằng tải / failover nhiều đường WAN (cáp quang + 4G/5G).", src: "immortalwrt/luci", enabled: true },
-  { name: "luci-proto-wireguard", label: "WireGuard VPN", desc: "VPN tốc độ cao, nhẹ CPU, tích hợp sẵn giao thức LuCI.", src: "immortalwrt/luci", enabled: true },
-  { name: "luci-app-nikki", label: "Nikki (Mihomo)", desc: "Bản Mihomo/Clash thế hệ mới tối ưu tproxy/nftables.", src: "kiddin9/op-packages", enabled: true, heavy: true },
-  { name: "luci-app-momo", label: "Momo", desc: "Proxy hiện đại nhẹ trên nền sing-box/mihomo.", src: "kiddin9/op-packages", enabled: true, heavy: true },
-  { name: "luci-app-meow", label: "Meow", desc: "Proxy gọn nhẹ từ kho kiddin9/op-packages.", src: "kiddin9/op-packages", enabled: true, heavy: true },
-  { name: "luci-app-clashoo", label: "Clashoo", desc: "Biến thể Clash gọn trong kho kiddin9/op-packages.", src: "kiddin9/op-packages", enabled: true, heavy: true },
-  { name: "luci-app-xray", label: "luci-xray", desc: "Giao diện cấu hình Xray trực tiếp trong LuCI.", src: "kiddin9/op-packages", enabled: true, heavy: true },
-  { name: "luci-app-open-box", label: "Open-Box", desc: "Proxy hỗ trợ x86_64/aarch64 từ kho kiddin9/op-packages.", src: "kiddin9/op-packages", enabled: true, heavy: true },
-  { name: "luci-app-v2raya-nextgen", label: "v2rayA", desc: "Giao diện quản lý proxy trực quan nền web riêng.", src: "kiddin9/op-packages", enabled: true, heavy: true },
-  { name: "luci-app-hijpass", label: "HiJpass", desc: "Proxy nhẹ nền firewall4 từ kho kiddin9/op-packages.", src: "kiddin9/op-packages", enabled: true },
-  { name: "luci-app-ksmbd", label: "ksmbd (SMB/NAS)", desc: "Chia sẻ file qua mạng LAN tốc độ cao cho router có USB.", src: "immortalwrt/luci", enabled: true },
-  { name: "luci-app-diskman", label: "DiskMan", desc: "Quản lý ổ cứng / phân vùng USB trực tiếp trong LuCI.", src: "immortalwrt/luci", enabled: true },
-  { name: "luci-app-tailscale-community", label: "Tailscale VPN", desc: "Mesh VPN xuyên NAT cực dễ dùng (bản cộng đồng).", src: "immortalwrt/luci", enabled: true, heavy: true },
-  { name: "luci-app-smartdns", label: "SmartDNS", desc: "DNS nội bộ nhanh nhất, chống DNS leak & lọc quảng cáo.", src: "immortalwrt/luci", enabled: true },
-  { name: "luci-app-mosdns", label: "MosDNS", desc: "Định tuyến DNS thông minh phân luồng nội địa/quốc tế.", src: "kiddin9/op-packages", enabled: true, heavy: true },
-  { name: "luci-app-adblock-fast", label: "Adblock-Fast", desc: "Chặn quảng cáo DNS thế hệ mới, nhẹ & nhanh hơn Adblock.", src: "immortalwrt/luci", enabled: true },
-  { name: "luci-app-lucky", label: "Lucky (Proxy/SSL)", desc: "Reverse Proxy, DDNS, SSL tự động, STUN, Port Forward.", src: "kiddin9/op-packages", enabled: true, heavy: true },
-  { name: "luci-app-filetransfer", label: "FileTransfer", desc: "Upload/cài nhanh .apk/.ipk & tải file trực tiếp qua LuCI.", src: "kiddin9/op-packages", enabled: true },
-  { name: "luci-app-ssr-plus", label: "SSR-Plus", desc: "Bộ proxy đa giao thức phổ biến từ kho kiddin9/op-packages.", src: "kiddin9/op-packages", enabled: true, heavy: true },
-  { name: "luci-app-fchomo", label: "FullCombo Shark!", desc: "Quản lý trực quan mihomo / FullCone NAT (luci-app-fchomo).", src: "kiddin9/op-packages", enabled: true, heavy: true },
-  { name: "luci-app-dae", label: "Dae / Honk", desc: "Cần kernel bật eBPF/BTF (tránh đổi vermagic kernel).", src: "immortalwrt/luci", heavy: true, note: "Cần kernel BTF" },
+];
+const PROXY_MANAGERS = new Set(PROXY_ORDER);
+const DNS_ORDER = [
+  "luci-app-adguardhome", "luci-app-smartdns", "luci-app-mosdns",
+  "luci-app-adblock-fast", "luci-app-adblock", "luci-app-banip",
+];
+const SHORT_LABEL = {
+  "luci-app-passwall": "PassWall",
+  "luci-app-homeproxy": "HomeProxy",
+  "luci-app-ssr-plus": "SSR-Plus",
+  "luci-app-openclash": "OpenClash",
+  "luci-app-nikki": "Nikki",
+  "luci-app-momo": "Momo",
+  "luci-app-meow": "Meow",
+  "luci-app-fchomo": "FullCombo Shark!",
+  "luci-app-clashoo": "Clashoo",
+  "luci-app-xray": "luci-xray",
+  "luci-app-open-box": "Open-Box",
+  "luci-app-v2raya-nextgen": "v2rayA",
+  "luci-app-hijpass": "HiJpass",
+  "luci-app-adguardhome": "AdGuard Home",
+  "luci-app-smartdns": "SmartDNS",
+  "luci-app-mosdns": "MosDNS",
+  "luci-app-adblock-fast": "Adblock-Fast",
+  "luci-app-adblock": "Adblock",
+  "luci-app-banip": "banIP",
+  "luci-theme-design": "Design",
+  "luci-theme-alpha": "Alpha",
+  "luci-theme-kucat": "KuCat",
+  "luci-theme-material": "Material",
+  "luci-app-tailscale-community": "Tailscale",
+  "luci-proto-wireguard": "WireGuard",
+  "luci-app-iperf3-server": "iPerf3",
+  "luci-app-wolplus": "WOL Plus",
+  "luci-app-timewol": "TimeWOL",
+  "luci-app-ksmbd": "ksmbd",
+  "luci-app-samba4": "Samba4",
+  "luci-app-diskman": "DiskMan",
+  "luci-app-filetransfer": "FileTransfer",
+  "luci-app-fileassistant": "FileAssistant",
+  "luci-app-filebrowser": "FileBrowser",
+  "luci-app-openlist": "OpenList",
+  "luci-app-hd-idle": "HD-Idle",
+  "luci-app-statistics": "Statistics",
+  "luci-app-nlbwmon": "Bandwidth",
+  "luci-app-vnstat2": "vnStat2",
+  "luci-app-netdata": "Netdata",
+  "luci-app-ttyd": "TTYD",
+  "luci-app-sqm": "SQM QoS",
+  "luci-app-mwan3": "MWAN3",
+  "luci-app-upnp": "UPnP",
+  "luci-app-ddns": "DDNS",
+  "luci-app-wol": "WOL",
+  "luci-app-zerotier": "ZeroTier",
+  "luci-app-frpc": "frpc",
+  "luci-app-frps": "frps",
+  "luci-app-cloudflared": "Cloudflared",
+  "luci-app-socat": "Socat",
+  "luci-app-lucky": "Lucky",
+  "luci-app-eqos": "EQoS",
+  "luci-app-watchcat": "Watchcat",
+  "luci-app-usteer": "uSteer",
+  "luci-app-dawn": "DAWN",
+  "luci-app-aria2": "Aria2",
+  "luci-app-transmission": "Transmission",
+  "luci-app-arpbind": "ARP Bind",
+  "luci-app-autoreboot": "AutoReboot",
+  "luci-app-ramfree": "RAM Free",
+};
+const KNOWN_SLUGS = [
+  "ssr-plus", "adblock-fast", "tailscale-community", "iperf3-server",
+  "open-box", "v2raya-nextgen", "hd-idle", "theme-alpha", "theme-kucat",
+  "theme-design", "theme-material", "alpha-config",
 ];
 const EXT_PAGE_SIZE = 40;
 
 const state = {
   catalog: null,
   selected: new Set(),
-  group: "all",
   query: "",
   tab: "curated",
   baseRun: null,
@@ -92,7 +132,10 @@ const state = {
   extLimit: EXT_PAGE_SIZE,
   releaseAssets: [],
   evidenceMap: {},
+  releaseError: "",
   devices: [],
+  rawDevices: [],
+  rawGroups: [],
   deviceQuery: "",
   deviceName: "",
   hasCriticalFlash: false,
@@ -121,6 +164,11 @@ const el = (tag, attrs, children) => {
 };
 
 const fmtSize = (kb) => (kb >= 1024 ? (kb / 1024).toFixed(1) + " MB" : kb + " KB");
+const fmtBytesMb = (b) => `${(Number(b || 0) / (1024 * 1024)).toFixed(2)} MB`;
+
+function pkgShortLabel(p) {
+  return SHORT_LABEL[p.name] || p.label.replace(/\s*\(.*\)\s*$/, "") || p.name.replace(/^luci-(app|theme|proto)-/, "");
+}
 
 function sanitizeIp(raw) {
   const v = (raw || "").trim();
@@ -148,6 +196,157 @@ function renderUciPreview() {
   ].join("\n");
 }
 
+function syncManualTextarea() {
+  const ta = document.getElementById("manual-pkgs");
+  if (!ta || document.activeElement === ta) return;
+  ta.value = [...state.selected].join(" ");
+}
+
+function makeChkPill(p) {
+  const checked = state.selected.has(p.name);
+  const isK9 = p.source === "kiddin9/op-packages";
+  const cb = el("input", {
+    type: "checkbox",
+    checked: checked ? "checked" : null,
+    onchange: (e) => {
+      if (e.target.checked) state.selected.add(p.name);
+      else state.selected.delete(p.name);
+      pill.classList.toggle("checked", e.target.checked);
+      syncManualTextarea();
+      renderSummary();
+    },
+  });
+  const pill = el("label", {
+    class: "chk-pill" + (checked ? " checked" : ""),
+    title: `${p.name} · ${p.desc} (${p.source}, ~${fmtSize(p.size_kb_est || 0)})`,
+  }, [
+    cb,
+    el("span", { text: pkgShortLabel(p) }),
+    isK9 ? el("span", { class: "chk-tag is-k9", text: "k9" }) : null,
+  ]);
+  return pill;
+}
+
+function renderPkgRows() {
+  const rProxy = document.getElementById("row-proxy");
+  const rDns = document.getElementById("row-dns");
+  const rTheme = document.getElementById("row-theme");
+  const rTools = document.getElementById("row-tools");
+  if (!state.catalog || !rProxy) return;
+
+  const q = state.query.toLowerCase();
+  const all = state.catalog.packages || [];
+  const byName = new Map(all.map((p) => [p.name, p]));
+  document.getElementById("count-curated").textContent = String(all.length);
+
+  const matchQ = (p) => !q || `${p.name} ${p.label} ${pkgShortLabel(p)} ${p.desc} ${p.source}`.toLowerCase().includes(q);
+
+  rProxy.replaceChildren();
+  rDns.replaceChildren();
+  rTheme.replaceChildren();
+  rTools.replaceChildren();
+
+  // PassWall 2 ready Nightly shortcut
+  if (!q || "passwall2 passwall 2".includes(q)) {
+    rProxy.appendChild(el("a", {
+      class: "chk-pill is-link",
+      href: `../?q=${encodeURIComponent(state.profile || "")}`,
+      title: "PassWall 2 đã được build sẵn thành ROM Nightly riêng — tải ngay ở khung ROM mặc định bên phải.",
+    }, [
+      el("span", { text: "PassWall 2" }),
+      el("span", { class: "chk-tag is-ok", text: "Có sẵn Nightly" }),
+    ]));
+  }
+
+  for (const name of PROXY_ORDER) {
+    const p = byName.get(name);
+    if (p && matchQ(p)) rProxy.appendChild(makeChkPill(p));
+  }
+
+  if (!q || "honk dae ebpf".includes(q)) {
+    rProxy.appendChild(el("span", {
+      class: "chk-pill is-disabled",
+      title: "Không bật vì cần kernel DEBUG_INFO_BTF (tránh đổi vermagic kernel).",
+    }, [
+      el("span", { text: "Honk/Dae" }),
+      el("span", { class: "chk-tag is-warn", text: "Cần BTF" }),
+    ]));
+  }
+
+  const used = new Set([...PROXY_ORDER, ...DNS_ORDER]);
+  for (const name of DNS_ORDER) {
+    const p = byName.get(name);
+    if (p && matchQ(p)) rDns.appendChild(makeChkPill(p));
+  }
+
+  for (const p of all) {
+    if (used.has(p.name) || !matchQ(p)) continue;
+    if (p.group === "theme") rTheme.appendChild(makeChkPill(p));
+    else rTools.appendChild(makeChkPill(p));
+  }
+}
+
+function renderDefaultRoms() {
+  const box = document.getElementById("default-roms");
+  const allLink = document.getElementById("default-roms-all");
+  if (!box) return;
+  box.replaceChildren();
+  if (allLink) allLink.href = `../?q=${encodeURIComponent(state.profile || "")}`;
+
+  const dev = state.rawDevices.find((d) => d.pid === state.profile);
+  if (!dev || !Array.isArray(dev.builds) || !dev.builds.length) {
+    box.appendChild(el("small", { class: "muted", text: "Không tìm thấy ROM mặc định cho thiết bị này trên Firmware Finder." }));
+    return;
+  }
+
+  const baseGroupKey = Object.entries(IB_BATCH1_MAP).find(([, v]) => v.ibTag === state.ibTag)?.[0] || "";
+  const scored = dev.builds.map((b) => {
+    const g = state.rawGroups[b.g];
+    if (!g) return null;
+    const gBase = String(g.key || "").replace(/-Passwall$/, "").replace(/^Duydoan-Master-Passwall-/, "Duydoan-Master-");
+    const exactMatch = baseGroupKey && gBase === baseGroupKey;
+    return { b, g, exactMatch };
+  }).filter(Boolean);
+
+  const exactList = scored.filter((x) => x.exactMatch);
+  const pool = exactList.length ? exactList : scored;
+
+  // Pick 1 clean (No-PassWall) + 1 PassWall 2
+  const cleanPick = pool.find((x) => !x.g.passwall) || null;
+  const pwPick = pool.find((x) => x.g.passwall) || null;
+  const picks = [cleanPick, pwPick].filter(Boolean);
+
+  for (const { b, g } of picks) {
+    const isPw = Boolean(g.passwall);
+    const title = isPw ? "🛡️ ROM có PassWall 2" : "⚪ ROM Thuần (Không PassWall)";
+    const meta = [g.short_label || g.branch, g.build_date, g.modem_version ? `Modem ${g.modem_version}` : ""].filter(Boolean).join(" · ");
+    const files = (b.f || []).slice().sort((x, y) => Number(y[1] === "sysupgrade") - Number(x[1] === "sysupgrade"));
+    const links = files.map((f) => {
+      const [fname, ftype, fsize] = f;
+      const lbl = ftype === "sysupgrade" ? `Sysupgrade (${fmtBytesMb(fsize)})`
+        : ftype === "initramfs" ? `Initramfs (${fmtBytesMb(fsize)})`
+        : ftype === "factory" ? `Factory (${fmtBytesMb(fsize)})`
+        : `${ftype} (${fmtBytesMb(fsize)})`;
+      return el("a", {
+        class: "default-dl-btn" + (ftype === "sysupgrade" ? "" : " is-alt"),
+        href: `${g.dl_base}${fname}`,
+        target: "_blank",
+        rel: "noopener noreferrer",
+        title: fname,
+        text: `⬇ ${lbl}`,
+      });
+    });
+    box.appendChild(el("div", { class: "default-rom-card" + (isPw ? " is-pw" : "") }, [
+      el("div", { class: "default-rom-head" }, [
+        el("strong", { text: title }),
+        el("span", { class: "pill " + (isPw ? "pill-ok" : ""), text: isPw ? "PassWall 2" : "Thuần" }),
+      ]),
+      el("span", { class: "default-rom-meta", text: meta }),
+      el("div", { class: "default-rom-links" }, links),
+    ]));
+  }
+}
+
 function renderSummary() {
   const pkgs = (state.catalog && state.catalog.packages) || [];
   const chosen = pkgs.filter((p) => state.selected.has(p.name));
@@ -156,45 +355,38 @@ function renderSummary() {
   document.getElementById("sel-size").textContent = `~${fmtSize(totalKb)} ước tính`;
   const pct = Math.min(100, Math.round((totalKb / 32768) * 100));
   document.getElementById("meter-fill").style.width = `${pct}%`;
+
   const storageEl = document.getElementById("storage-note");
   if (storageEl) {
     const proxyCount = chosen.filter((p) => PROXY_MANAGERS.has(p.name)).length;
     const overSmall = state.hasCriticalFlash && totalKb > 1200;
     storageEl.classList.toggle("is-flash-warn", overSmall || proxyCount > 1);
     if (proxyCount > 1) {
-      storageEl.textContent = `⚠️ Đang chọn ${proxyCount} trình quản lý proxy cùng lúc — chỉ nên chọn 1 để tránh xung đột DNS/tproxy/firewall.`;
+      storageEl.textContent = `⚠️ Đang chọn ${proxyCount} trình proxy cùng lúc — chỉ nên chọn 1 để tránh xung đột DNS/tproxy/firewall.`;
     } else if (overSmall) {
-      storageEl.textContent = `⚠️ Đã chọn ~${fmtSize(totalKb)} trên router có cảnh báo Flash Guard — nên giảm gói hoặc dùng bộ Cơ bản nhẹ.`;
-    } else if (state.profile) {
-      storageEl.textContent = state.profile === "jdcloud_re-cs-02"
-        ? "JDCloud RE-CS-02 dùng eMMC lớn (~2 GB overlay trống)."
-        : state.hasCriticalFlash
-          ? "⚠️ Thiết bị có cảnh báo Flash Guard — nên chọn ít gói nhẹ."
-          : `Đã chọn: ${state.deviceName || state.profile}. Kiểm tra dung lượng Flash trước khi chọn nhiều gói nặng.`;
+      storageEl.textContent = `⚠️ Đã chọn ~${fmtSize(totalKb)} trên router có cảnh báo Flash Guard — nên giảm gói.`;
+    } else if (!chosen.length) {
+      storageEl.textContent = "Chưa chọn gói thêm nào — có thể tải ROM mặc định phía trên hoặc tích chọn gói ở bên trái.";
+    } else if (state.profile === "jdcloud_re-cs-02") {
+      storageEl.textContent = "JDCloud RE-CS-02 dùng eMMC lớn (~2 GB overlay trống).";
+    } else {
+      storageEl.textContent = `Đã chọn: ${state.deviceName || state.profile}.`;
     }
   }
 
   const tagsEl = document.getElementById("selection");
   tagsEl.replaceChildren();
   if (!chosen.length) {
-    tagsEl.appendChild(el("span", { class: "muted", text: "Chọn ít nhất 1 gói LuCI ở danh sách bên trái." }));
+    tagsEl.appendChild(el("span", { class: "muted", text: "Chưa tích chọn gói LuCI nào." }));
   } else {
     chosen.forEach((p) => tagsEl.appendChild(el("span", { class: "sel-tag", text: p.name })));
   }
-  renderTopSuggestions();
 
   const spec = chosen.map((p) => p.name).join(",");
   const cmdEl = document.getElementById("command");
   const reqEl = document.getElementById("request");
   const copyBtn = document.getElementById("copy");
-  if (!chosen.length) {
-    cmdEl.textContent = "";
-    reqEl.classList.add("hidden");
-    copyBtn.disabled = true;
-    return;
-  }
-
-  if (!state.profile) {
+  if (!chosen.length || !state.profile) {
     cmdEl.textContent = "";
     reqEl.classList.add("hidden");
     copyBtn.disabled = true;
@@ -209,63 +401,7 @@ function renderSummary() {
   }
   const baseArg = state.baseRun ? ` -f base_run_id=${state.baseRun}` : "";
   cmdEl.textContent = `gh workflow run jdc-imagebuilder.yml --repo ${CATALOG_REPO} -f packages=${spec}${baseArg}`;
-  if (state.baseRun) {
-    const issue = new URL(`https://github.com/${CATALOG_REPO}/issues/new`);
-    issue.searchParams.set("title", `Custom firmware ${state.profile} ${spec} base ${state.baseRun}`);
-    issue.searchParams.set("body", `Tạo ảnh thử ${state.profile} theo lựa chọn trên Firmware Finder.`);
-    reqEl.href = issue.toString();
-    reqEl.classList.remove("hidden");
-  } else {
-    reqEl.removeAttribute("href");
-    reqEl.classList.add("hidden");
-  }
-}
-
-function renderCurated() {
-  const grid = document.getElementById("panel-curated");
-  grid.replaceChildren();
-  if (!state.catalog) return;
-  const q = state.query.toLowerCase();
-  const list = state.catalog.packages.filter((p) => {
-    if (state.group !== "all" && p.group !== state.group) return false;
-    if (!q) return true;
-    return `${p.name} ${p.label} ${p.desc} ${p.source}`.toLowerCase().includes(q);
-  });
-  document.getElementById("count-curated").textContent = String(state.catalog.packages.length);
-  if (!list.length) {
-    grid.appendChild(el("p", { class: "muted", text: "Không tìm thấy gói phù hợp. Thử chuyển sang tab Kho mở rộng kiddin9/op-packages." }));
-    return;
-  }
-  for (const p of list) {
-    const checked = state.selected.has(p.name);
-    const cb = el("input", {
-      type: "checkbox",
-      checked: checked ? "checked" : null,
-      onchange: (e) => {
-        if (e.target.checked) state.selected.add(p.name);
-        else state.selected.delete(p.name);
-        card.classList.toggle("checked", e.target.checked);
-        renderSummary();
-      },
-    });
-    const isK9 = p.source === "kiddin9/op-packages";
-    const card = el("label", { class: "pkg-card" + (checked ? " checked" : "") }, [
-      cb,
-      el("div", { class: "pkg-meta" }, [
-        el("span", { class: "pkg-title", text: p.label }),
-        el("span", { class: "pkg-name", text: p.name }),
-        el("p", { class: "pkg-desc", text: p.desc }),
-        el("div", { class: "pkg-pills" }, [
-          p.popular ? el("span", { class: "pill pill-pop", text: "⭐ Phổ biến nhất" }) : null,
-          el("span", { class: "pill " + (isK9 ? "pill-k9" : "pill-ok"), text: isK9 ? "kiddin9/op-packages" : "immortalwrt/luci" }),
-          el("span", { class: "pill", text: fmtSize(p.size_kb_est || 0) }),
-          p.needs_compat ? el("span", { class: "pill pill-warn", text: "cần luci-compat" }) : null,
-          p.heavy ? el("span", { class: "pill pill-warn", text: "Dung lượng lớn" }) : null,
-        ]),
-      ]),
-    ]);
-    grid.appendChild(card);
-  }
+  reqEl.classList.add("hidden");
 }
 
 async function ensureKiddin9Loaded() {
@@ -326,11 +462,8 @@ async function switchTab(tab) {
   document.getElementById("tab-curated").setAttribute("aria-selected", String(isCur));
   document.getElementById("tab-kiddin9").classList.toggle("active", !isCur);
   document.getElementById("tab-kiddin9").setAttribute("aria-selected", String(!isCur));
-  document.getElementById("panel-curated").classList.toggle("hidden", !isCur);
+  document.getElementById("panel-form").classList.toggle("hidden", !isCur);
   document.getElementById("panel-kiddin9").classList.toggle("hidden", isCur);
-  document.getElementById("group-chips").classList.toggle("hidden", !isCur);
-  const topBox = document.getElementById("top-suggest-box");
-  if (topBox) topBox.classList.toggle("hidden", !isCur);
   if (!isCur) {
     await ensureKiddin9Loaded();
     renderKiddin9();
@@ -364,7 +497,6 @@ function applySelectedDevice(dev, updateUrl = true) {
   if (sel && sel.value !== dev.pid) sel.value = dev.pid;
   const back = document.querySelector(".back-link");
   const host = document.getElementById("hostname");
-  const storage = document.getElementById("storage-note");
   const flashNote = document.getElementById("device-flash-note");
   const runLink = document.getElementById("run-link");
   const statusText = document.getElementById("status");
@@ -374,20 +506,13 @@ function applySelectedDevice(dev, updateUrl = true) {
   if (sub) sub.textContent = `${dev.pid} · ${dev.target} · ${dev.ibTag}`;
   if (back) back.href = `../?q=${encodeURIComponent(dev.pid)}`;
   if (host) host.value = dev.pid.replace(/[^a-zA-Z0-9-]/g, "-").slice(0, 32) || "OpenWrt-Doanduy";
-  if (storage) {
-    storage.textContent = dev.pid === "jdcloud_re-cs-02"
-      ? "JDCloud RE-CS-02 dùng eMMC lớn (~2 GB overlay trống)."
-      : state.hasCriticalFlash
-        ? "⚠️ Thiết bị có cảnh báo Flash Guard — nên chọn ít gói nhẹ."
-        : `Đã chọn: ${label}. Kiểm tra dung lượng Flash trước khi chọn nhiều gói nặng.`;
-  }
   if (flashNote) {
     flashNote.textContent = state.hasCriticalFlash
       ? `⚠️ ${label} có lưu ý Flash Guard trên Firmware Finder — hạn chế thêm gói nặng.`
       : `Đang chọn ${label} · ImageBuilder tag: ${dev.ibTag}`;
   }
   if (runLink) runLink.href = CUSTOM_WORKFLOW_URL;
-  renderTopSuggestions();
+  renderDefaultRoms();
   renderDirectDownloads();
   if (statusText) {
     const branchLabel = dev.ibTag.includes("-6.12-")
@@ -395,7 +520,7 @@ function applySelectedDevice(dev, updateUrl = true) {
       : dev.ibTag.includes("-WiFi7-")
         ? "qualcommbe-wifi7 K6.18"
         : "master K6.18";
-    statusText.textContent = `Đóng gói nhanh cho ${dev.pid} từ prerelease ${dev.ibTag} (~45–75s lần đầu, ~9s khi trúng cache). Release ib-* được xuất tự động sau lượt build Nightly (${branchLabel}).`;
+    statusText.textContent = `Đóng gói nhanh cho ${dev.pid} từ ${dev.ibTag} (~45–75s lần đầu, ~9s khi trúng cache). Nền ${branchLabel}.`;
   }
   if (updateUrl) {
     try {
@@ -451,16 +576,32 @@ function buildStem(name) {
   return s.replace(/-(?:squashfs-)?(?:sysupgrade|combined-efi|combined|factory|initramfs(?:-kernel)?)$/i, "");
 }
 
+function parseSlugPackages(raw) {
+  let rem = raw.replace(/-(sysupgrade|combined-efi|combined|factory)$/i, "");
+  const out = [];
+  for (const k of KNOWN_SLUGS) {
+    const re = new RegExp(`(?:^|-)${k}(?=-|$)`, "g");
+    if (re.test(rem)) {
+      out.push(k);
+      rem = rem.replace(re, "-");
+    }
+  }
+  for (const tok of rem.split("-")) {
+    if (tok) out.push(tok);
+  }
+  return out;
+}
+
 function fileBadge(name) {
   const n = name.toLowerCase();
   if (n.endsWith(".manifest")) return "📋 packages.manifest";
   if (n.endsWith(".sha256sums")) return "🔐 SHA256SUMS";
   if (n.endsWith(".evidence.json")) return "🧾 evidence.json";
-  if (n.includes("sysupgrade")) return "⬇️ Sysupgrade (Nâng cấp)";
-  if (n.includes("combined-efi")) return "⬇️ Combined EFI (x86-64)";
-  if (n.includes("combined")) return "⬇️ Combined BIOS (x86-64)";
-  if (n.includes("factory")) return "⬇️ Factory (Cài lần đầu)";
-  if (n.includes("initramfs")) return "⬇️ Initramfs (RAM)";
+  if (n.includes("sysupgrade")) return "⬇️ Sysupgrade";
+  if (n.includes("combined-efi")) return "⬇️ Combined EFI";
+  if (n.includes("combined")) return "⬇️ Combined BIOS";
+  if (n.includes("factory")) return "⬇️ Factory";
+  if (n.includes("initramfs")) return "⬇️ Initramfs";
   return `⬇️ ${name}`;
 }
 
@@ -478,6 +619,7 @@ function fmtDateVi(iso) {
 
 function renderDirectDownloads() {
   const box = document.getElementById("direct-downloads");
+  const sum = document.getElementById("custom-history-summary");
   if (!box) return;
   box.replaceChildren();
   const assets = state.releaseAssets || [];
@@ -498,10 +640,13 @@ function renderDirectDownloads() {
     else if (n.endsWith(".manifest") || n.endsWith(".sha256sums") || n.endsWith(".evidence.json")) g.meta.push(a);
   }
   const builds = [...grouped.values()].filter((g) => g.fw.length > 0).sort((a, b) => (b.updatedAt || "").localeCompare(a.updatedAt || ""));
+  if (sum) {
+    sum.textContent = `📦 Lịch sử bản build tùy biến (${builds.length} bản)`;
+  }
   if (!builds.length) {
     const msg = state.releaseError
       ? state.releaseError
-      : `Chưa có bản build sẵn cho ${state.profile || "thiết bị này"}. Chạy lệnh build bên dưới (~1–1.5 phút) — toàn bộ file sẽ tự hiện ở đây.`;
+      : `Chưa có bản build tùy biến riêng cho ${state.profile || "thiết bị này"}.`;
     box.appendChild(el("small", { class: "muted", text: msg }));
     return;
   }
@@ -515,7 +660,7 @@ function renderDirectDownloads() {
         ? b.stem.slice(`doanduy-custom-${pid}-`.length)
         : (low.startsWith(`doanduy-${pid}-`) ? b.stem.slice(`doanduy-${pid}-`.length) : "");
       if (rest && !rest.startsWith("custom-")) {
-        slugPkgs = rest.replace(/-(sysupgrade|combined-efi|combined|factory)$/i, "").split("-").filter(Boolean);
+        slugPkgs = parseSlugPackages(rest);
       }
     }
     const pkgList = (ev && ev.requested) ? ev.requested : slugPkgs;
@@ -526,7 +671,6 @@ function renderDirectDownloads() {
     const fileRows = [];
     b.fw.sort((x, y) => Number(y.name.includes("sysupgrade")) - Number(x.name.includes("sysupgrade")));
     for (const a of b.fw) {
-      const mb = (Number(a.size || 0) / (1024 * 1024)).toFixed(2);
       fileRows.push(el("a", {
         class: "dl-row",
         href: a.browser_download_url,
@@ -535,7 +679,7 @@ function renderDirectDownloads() {
         title: a.name,
       }, [
         el("span", { class: "dl-row-label", text: fileBadge(a.name) }),
-        el("span", { class: "dl-row-size", text: `${mb} MB` }),
+        el("span", { class: "dl-row-size", text: fmtBytesMb(a.size) }),
       ]));
     }
     const metaRowNodes = b.meta.map((a) => el("a", {
@@ -587,7 +731,7 @@ async function loadDirectReleases() {
   try {
     const resp = await fetch(`https://api.github.com/repos/${CATALOG_REPO}/releases/tags/custom-roms`, { cache: "no-cache" });
     if (resp.status === 403 || resp.status === 429) {
-      state.releaseError = "Tạm chạm giới hạn GitHub API (60 req/giờ/IP). Bấm 'Tất cả bản build ↗' phía trên để tải trực tiếp.";
+      state.releaseError = "Tạm chạm giới hạn GitHub API. Mở 'Kho custom-roms ↗' để tải trực tiếp.";
     } else if (resp.ok) {
       const data = await resp.json();
       const assets = (data.assets || []).filter((a) => a.browser_download_url && String(a.browser_download_url).startsWith(`https://github.com/${CATALOG_REPO}/releases/download/`));
@@ -596,45 +740,6 @@ async function loadDirectReleases() {
     }
   } catch (_) {}
   renderDirectDownloads();
-}
-
-function renderTopSuggestions() {
-  const grid = document.getElementById("top-suggest-grid");
-  if (!grid) return;
-  grid.replaceChildren();
-  for (const s of TOP_SUGGESTIONS) {
-    const isK9 = s.src === "kiddin9/op-packages";
-    const isPicked = Boolean(s.enabled && state.selected.has(s.name));
-    const action = s.readyPw
-      ? el("a", {
-          class: "suggest-link",
-          href: `../?q=${encodeURIComponent(state.profile || "")}`,
-          text: "Mở bản PassWall2 sẵn có →",
-        })
-      : s.enabled
-        ? el("button", {
-            type: "button",
-            class: "suggest-link",
-            text: isPicked ? "✓ Đã chọn (bấm để bỏ)" : "+ Tích chọn gói này",
-            onclick: () => {
-              if (state.selected.has(s.name)) state.selected.delete(s.name);
-              else state.selected.add(s.name);
-              renderCurated();
-              renderSummary();
-            },
-          })
-        : el("span", { class: "muted", text: s.note || "Đang chờ bổ sung core" });
-    grid.appendChild(el("div", { class: "suggest-card" }, [
-      el("strong", { text: s.label }),
-      el("p", { text: s.desc }),
-      el("div", { class: "pkg-pills" }, [
-        el("span", { class: "pill " + (s.readyPw || s.enabled ? "pill-ok" : isK9 ? "pill-k9" : "pill"), text: s.readyPw ? "Có sẵn Nightly" : s.enabled ? "Có sẵn =m" : (s.note || "Chờ bật =m") }),
-        el("span", { class: "pill", text: s.src }),
-        s.heavy ? el("span", { class: "pill pill-warn", text: "Flash ≥128MB" }) : null,
-      ]),
-      el("div", { class: "suggest-card-actions" }, [action]),
-    ]));
-  }
 }
 
 async function init() {
@@ -656,26 +761,26 @@ async function init() {
   document.getElementById("search-input").addEventListener("input", (e) => {
     state.query = e.target.value.trim();
     state.extLimit = EXT_PAGE_SIZE;
-    if (state.tab === "curated") renderCurated();
+    if (state.tab === "curated") renderPkgRows();
     else renderKiddin9();
+  });
+  document.getElementById("manual-pkgs").addEventListener("input", (e) => {
+    const allowedSet = new Set(((state.catalog && state.catalog.packages) || []).map((p) => p.name));
+    const tokens = e.target.value.split(/[\s,]+/).map((t) => t.trim()).filter(Boolean);
+    state.selected = new Set(tokens.filter((t) => allowedSet.has(t)));
+    renderPkgRows();
+    renderSummary();
   });
   document.getElementById("preset-bar").addEventListener("click", (e) => {
     const btn = e.target.closest(".preset-btn");
     if (!btn) return;
-    const presetKey = btn.dataset.preset;
-    const list = PRESETS[presetKey];
+    const list = PRESETS[btn.dataset.preset];
     if (!list) return;
     const allowedSet = new Set(((state.catalog && state.catalog.packages) || []).map((p) => p.name));
     state.selected = new Set(list.filter((n) => allowedSet.has(n)));
-    renderCurated();
+    syncManualTextarea();
+    renderPkgRows();
     renderSummary();
-  });
-  document.getElementById("group-chips").addEventListener("click", (e) => {
-    const btn = e.target.closest(".chip");
-    if (!btn) return;
-    state.group = btn.dataset.group;
-    document.querySelectorAll("#group-chips .chip").forEach((c) => c.classList.toggle("active", c === btn));
-    renderCurated();
   });
   document.getElementById("btn-more-kiddin9").addEventListener("click", () => {
     state.extLimit += EXT_PAGE_SIZE;
@@ -702,9 +807,11 @@ async function init() {
     try {
       const data = await devRes.value.json();
       const groups = data.groups || [];
+      state.rawGroups = groups;
+      state.rawDevices = data.devices || [];
       const seen = new Set();
       const items = [];
-      for (const dev of data.devices || []) {
+      for (const dev of state.rawDevices) {
         if (!dev || !dev.pid || seen.has(dev.pid)) continue;
         let ibInfo = null;
         for (const b of dev.builds || []) {
@@ -758,8 +865,8 @@ async function init() {
   if (catRes.status === "fulfilled" && catRes.value.ok) {
     state.catalog = await catRes.value.json();
     state.catalog.packages = (state.catalog.packages || []).filter((p) => !p.hidden);
-    (state.catalog.default_packages || []).forEach((n) => state.selected.add(n));
-    renderCurated();
+    state.selected = new Set();
+    renderPkgRows();
   }
 
   renderDeviceSelect();

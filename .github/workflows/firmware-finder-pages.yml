@@ -66,7 +66,7 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           python3 - <<'PYEOF'
-          import datetime, json, re, urllib.request
+          import datetime, json, os, re, urllib.request
           from pathlib import Path
 
           def build_stem(name):
@@ -86,7 +86,11 @@ jobs:
               return re.sub(r"-(?:squashfs-)?(?:sysupgrade|combined-efi|combined|factory|initramfs(?:-kernel)?)$", "", s, flags=re.I)
 
           repo = "Doanduy09/Duydoan-LuCI-Catalog"
-          req = urllib.request.Request(f"https://api.github.com/repos/{repo}/releases/tags/custom-roms", headers={"Accept": "application/vnd.github+json", "User-Agent": "Duydoan-Portal"})
+          headers = {"Accept": "application/vnd.github+json", "User-Agent": "Duydoan-Portal"}
+          gh_tok = os.environ.get("GH_TOKEN", "").strip()
+          if gh_tok:
+              headers["Authorization"] = f"Bearer {gh_tok}"
+          req = urllib.request.Request(f"https://api.github.com/repos/{repo}/releases/tags/custom-roms", headers=headers)
           with urllib.request.urlopen(req, timeout=20) as r:
               rel = json.loads(r.read().decode("utf-8"))
           assets = [a for a in (rel.get("assets") or []) if str(a.get("browser_download_url", "")).startswith(f"https://github.com/{repo}/releases/download/")]
@@ -156,7 +160,7 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           python3 - <<'PYEOF'
-          import datetime, json, re, urllib.request
+          import datetime, json, os, re, urllib.request
           from pathlib import Path
 
           def build_stem(name):
@@ -176,7 +180,11 @@ jobs:
               return re.sub(r"-(?:squashfs-)?(?:sysupgrade|combined-efi|combined|factory|initramfs(?:-kernel)?)$", "", s, flags=re.I)
 
           repo = "Doanduy09/Duydoan-LuCI-Catalog"
-          req = urllib.request.Request(f"https://api.github.com/repos/{repo}/releases/tags/custom-roms", headers={"Accept": "application/vnd.github+json", "User-Agent": "Duydoan-Portal"})
+          headers = {"Accept": "application/vnd.github+json", "User-Agent": "Duydoan-Portal"}
+          gh_tok = os.environ.get("GH_TOKEN", "").strip()
+          if gh_tok:
+              headers["Authorization"] = f"Bearer {gh_tok}"
+          req = urllib.request.Request(f"https://api.github.com/repos/{repo}/releases/tags/custom-roms", headers=headers)
           with urllib.request.urlopen(req, timeout=20) as r:
               rel = json.loads(r.read().decode("utf-8"))
           assets = [a for a in (rel.get("assets") or []) if str(a.get("browser_download_url", "")).startswith(f"https://github.com/{repo}/releases/download/")]
