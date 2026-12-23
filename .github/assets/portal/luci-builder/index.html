@@ -5,8 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Duydoan LuCI Customizer · Tùy chọn LuCI cho 687 Thiết Bị</title>
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self'; script-src 'self'; connect-src 'self' https://api.github.com; base-uri 'self'; form-action 'none';">
-  <link rel="stylesheet" href="builder.css">
-  <script src="builder.js" defer></script>
+  <link rel="stylesheet" href="builder.css?v=20261223d">
+  <script src="builder.js?v=20261223d" defer></script>
 </head>
 <body>
   <header class="topbar">
@@ -141,8 +141,24 @@
 
         <div class="actions">
           <p id="status" class="status-box" aria-live="polite">Đang kiểm tra bản nền và ảnh sysupgrade...</p>
+          <button type="button" id="direct-build" class="btn-primary hidden">🚀 Build ROM ngay (không chuyển trang)</button>
           <a id="request" class="btn-primary hidden" target="_blank" rel="noopener noreferrer">🚀 Build ROM này trên GitHub</a>
+          <button type="button" id="wait-build" class="btn-secondary hidden">🔄 Đợi &amp; hiện link tải sau khi xong</button>
+          <div id="live-result" class="live-result hidden" aria-live="polite"></div>
           <a id="run-link" class="btn-secondary" href="https://github.com/Doanduy09/Duydoan-LuCI-Catalog/actions/workflows/custom-imagebuilder.yml" target="_blank" rel="noopener noreferrer">Theo dõi GitHub Actions ↗</a>
+          <details class="cli-box" id="token-box">
+            <summary id="token-summary">🔑 Bật build thẳng không chuyển trang (lưu riêng trên máy này)</summary>
+            <div class="cli-inner">
+              <small class="muted">Dán <strong>Fine-grained Token</strong> của riêng repo <code>Duydoan-LuCI-Catalog</code> (quyền <code>Actions: Read and write</code>). Token chỉ lưu trong trình duyệt này (<code>localStorage</code>), không bao giờ gửi lên GitHub Pages.</small>
+              <input id="gh-token-input" type="password" placeholder="github_pat_..." autocomplete="off" spellcheck="false">
+              <div class="token-actions">
+                <button type="button" id="save-token" class="btn-secondary">Lưu Token</button>
+                <button type="button" id="clear-token" class="btn-secondary">Xóa Token</button>
+              </div>
+              <small id="token-status" class="status-inline" role="status"></small>
+              <a class="dl-all-link" href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener noreferrer">Tạo Fine-grained Token trên GitHub ↗</a>
+            </div>
+          </details>
           <details class="cli-box" id="cli-box">
             <summary>Hoặc chạy bằng lệnh CLI (gh workflow run)</summary>
             <div class="cli-inner">

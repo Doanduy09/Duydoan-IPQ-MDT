@@ -385,10 +385,15 @@ function renderSummary() {
   const spec = chosen.map((p) => p.name).join(",");
   const cmdEl = document.getElementById("command");
   const reqEl = document.getElementById("request");
+  const directBtn = document.getElementById("direct-build");
+  const waitBtn = document.getElementById("wait-build");
   const copyBtn = document.getElementById("copy");
+  const hasToken = Boolean(getSavedToken());
   if (!chosen.length || !state.profile) {
     cmdEl.textContent = "";
     reqEl.classList.add("hidden");
+    if (directBtn) directBtn.classList.add("hidden");
+    if (waitBtn) waitBtn.classList.add("hidden");
     copyBtn.disabled = true;
     return;
   }
@@ -397,14 +402,242 @@ function renderSummary() {
     cmdEl.textContent = `gh workflow run custom-imagebuilder.yml --repo ${CATALOG_REPO} -f ib_tag=${state.ibTag} -f target=${state.target} -f profile=${state.profile} -f packages=${spec}`;
     const issue = new URL(`https://github.com/${CATALOG_REPO}/issues/new`);
     issue.searchParams.set("title", `Custom build ${state.profile} | ${state.ibTag} | ${state.target} | ${spec}`);
-    issue.searchParams.set("body", `Yêu cầu build ROM tùy biến cho **${state.deviceName || state.profile}** (\`${state.profile}\`).\n\n- ImageBuilder: \`${state.ibTag}\`\n- Target: \`${state.target}\`\n- Gói LuCI (${chosen.length}): \`${spec}\`\n\n👉 Bấm **Create** / **Submit new issue** để GitHub Actions tự động đóng gói (~1–1.5 phút).`);
+    issue.searchParams.set("body", `Yêu cầu build ROM tùy biến cho **${state.deviceName || state.profile}** (\`${state.profile}\`).\n\n- ImageBuilder: \`${state.ibTag}\`\n- Target: \`${state.target}\`\n- Gói LuCI (${chosen.length}): \`${spec}\`\n\n👉 Bấm **Create** / **Submit new issue** để GitHub Actions tự động đóng gói (~1–1.5 phút). Sau khi xong, bot sẽ gửi link tải \`.bin\` trực tiếp ngay tại Issue này.`);
     reqEl.href = issue.toString();
-    reqEl.classList.remove("hidden");
+    if (hasToken && directBtn) {
+      directBtn.classList.remove("hidden");
+      reqEl.classList.add("hidden");
+      if (waitBtn) waitBtn.classList.add("hidden");
+    } else {
+      if (directBtn) directBtn.classList.add("hidden");
+      reqEl.classList.remove("hidden");
+      if (waitBtn) waitBtn.classList.remove("hidden");
+    }
     return;
   }
   const baseArg = state.baseRun ? ` -f base_run_id=${state.baseRun}` : "";
   cmdEl.textContent = `gh workflow run jdc-imagebuilder.yml --repo ${CATALOG_REPO} -f packages=${spec}${baseArg}`;
   reqEl.classList.add("hidden");
+  if (directBtn) directBtn.classList.add("hidden");
+  if (waitBtn) waitBtn.classList.add("hidden");
+}
+
+const TOKEN_KEY = `duydoan_gh_pat_v1:${CATALOG_REPO}`;
+function getSavedToken() {
+  try { return (localStorage.getItem(TOKEN_KEY) || "").trim(); } catch { return ""; }
+}
+function updateTokenUi(msg = "") {
+  const sum = document.getElementById("token-summary");
+  const st = document.getElementById("token-status");
+  const has = Boolean(getSavedToken());
+  if (sum) sum.textContent = has ? "🔑 Đã kết nối Token (Build thẳng không chuyển trang)" : "🔑 Bật build thẳng không chuyển trang (lưu riêng trên máy này)";
+  if (st) st.textContent = msg || (has ? "Sẵn sàng bấm Build thẳng không cần mở tab GitHub." : "");
+}
+
+async function triggerDirectBuild() {
+  const tok = getSavedToken();
+  const box = document.getElementById("live-result");
+  const btn = document.getElementById("direct-build");
+  if (!tok || !state.ibTag || !state.profile || !state.selected.size || !box) return;
+  stopBuildWatcher();
+  const spec = [...state.selected].join(",");
+  const targetPid = state.profile.toLowerCase();
+  const startedAt = Date.now() - 10 * 1000;
+  const authHeaders = {
+    Authorization: `Bearer ${tok}`,
+    Accept: "application/vnd.github+json",
+    "Content-Type": "application/json",
+  };
+  if (btn) btn.disabled = true;
+  box.className = "live-result is-waiting";
+  box.classList.remove("hidden");
+  box.replaceChildren(el("strong", { text: "🚀 Đang gửi lệnh build tới GitHub Actions..." }), el("span", { class: "muted", text: `${state.profile} · ${state.selected.size} gói` }));
+  try {
+    const disp = await fetch(`https://api.github.com/repos/${CATALOG_REPO}/actions/workflows/custom-imagebuilder.yml/dispatches`, {
+      method: "POST",
+      headers: authHeaders,
+      body: JSON.stringify({
+        ref: "main",
+        inputs: { ib_tag: state.ibTag, target: state.target, profile: state.profile, packages: spec },
+      }),
+    });
+    if (disp.status !== 204) {
+      const errTxt = await disp.text().catch(() => "");
+      throw new Error(`HTTP ${disp.status} ${errTxt.slice(0, 120)}`.trim());
+    }
+  } catch (err) {
+    if (btn) btn.disabled = false;
+    box.className = "live-result is-waiting";
+    box.replaceChildren(
+      el("strong", { text: "❌ Không gửi được lệnh build" }),
+      el("span", { class: "muted", text: `${err.message}. Kiểm tra Token có quyền Actions: Read and write trên ${CATALOG_REPO}.` }),
+    );
+    return;
+  }
+
+  let runId = null;
+  let runUrl = `https://github.com/${CATALOG_REPO}/actions/workflows/custom-imagebuilder.yml`;
+  let ticks = 0;
+  const MAX_TICKS = 36;
+  const setStatus = (title, sub) => {
+    box.className = "live-result is-waiting";
+    box.replaceChildren(
+      el("strong", { text: title }),
+      el("span", { class: "muted", text: sub }),
+      el("a", { class: "dl-all-link", href: runUrl, target: "_blank", rel: "noopener noreferrer", text: "Xem log trực tiếp ↗" }),
+    );
+  };
+  setStatus("⏳ Đã bắt đầu build trên GitHub...", "Đang chờ máy build nhận việc (~1–1.5 phút tổng cộng).");
+
+  pollTimer = setInterval(async () => {
+    ticks += 1;
+    try {
+      if (!runId) {
+        const lr = await fetch(`https://api.github.com/repos/${CATALOG_REPO}/actions/workflows/custom-imagebuilder.yml/runs?event=workflow_dispatch&per_page=5&t=${Date.now()}`, { headers: authHeaders, cache: "no-cache" });
+        if (lr.ok) {
+          const ld = await lr.json();
+          const hit = (ld.workflow_runs || []).find((r) => new Date(r.created_at).getTime() >= startedAt);
+          if (hit) { runId = hit.id; runUrl = hit.html_url; }
+        }
+      } else {
+        const rr = await fetch(`https://api.github.com/repos/${CATALOG_REPO}/actions/runs/${runId}?t=${Date.now()}`, { headers: authHeaders, cache: "no-cache" });
+        if (rr.ok) {
+          const rd = await rr.json();
+          runUrl = rd.html_url || runUrl;
+          if (rd.status === "completed") {
+            if (rd.conclusion !== "success") {
+              stopBuildWatcher();
+              if (btn) btn.disabled = false;
+              box.className = "live-result is-waiting";
+              box.replaceChildren(
+                el("strong", { text: `❌ Build kết thúc: ${rd.conclusion}` }),
+                el("a", { class: "dl-all-link", href: runUrl, target: "_blank", rel: "noopener noreferrer", text: "Mở log để xem lỗi ↗" }),
+              );
+              return;
+            }
+            const relResp = await fetch(`https://api.github.com/repos/${CATALOG_REPO}/releases/tags/custom-roms?t=${Date.now()}`, { headers: authHeaders, cache: "no-cache" });
+            if (relResp.ok) {
+              const relData = await relResp.json();
+              const fws = (relData.assets || []).filter((a) => {
+                const n = (a.name || "").toLowerCase();
+                return (n.startsWith(`doanduy-custom-${targetPid}-`) || n.startsWith(`doanduy-${targetPid}-`))
+                  && (n.endsWith(".bin") || n.endsWith(".itb") || n.endsWith(".ubi") || n.endsWith(".img.gz"))
+                  && new Date(a.updated_at).getTime() >= startedAt;
+              });
+              stopBuildWatcher();
+              if (btn) btn.disabled = false;
+              state.releaseAssets = relData.assets || state.releaseAssets;
+              renderDirectDownloads();
+              fws.sort((x, y) => Number(y.name.includes("sysupgrade")) - Number(x.name.includes("sysupgrade")));
+              box.className = "live-result";
+              box.replaceChildren(
+                el("strong", { text: `✅ Build thành công! (${state.selected.size} gói)` }),
+                ...(fws.length
+                  ? fws.map((a) => el("a", { class: "dl-row", href: a.browser_download_url, target: "_blank", rel: "noopener noreferrer", title: a.name }, [
+                    el("span", { class: "dl-row-label", text: fileBadge(a.name) }),
+                    el("span", { class: "dl-row-size", text: fmtBytesMb(a.size) }),
+                  ]))
+                  : [el("a", { class: "dl-all-link", href: `https://github.com/${CATALOG_REPO}/releases/tag/custom-roms`, target: "_blank", rel: "noopener noreferrer", text: "Mở kho tải custom-roms ↗" })]),
+              );
+              return;
+            }
+          } else {
+            setStatus(`⏳ Đang build (${rd.status === "queued" ? "đợi runner" : "đang đóng gói"})...`, `Kiểm tra lần ${ticks}/${MAX_TICKS} · thường xong trong ~1–1.5 phút.`);
+            return;
+          }
+        }
+      }
+    } catch (_) {}
+    if (ticks >= MAX_TICKS) {
+      stopBuildWatcher();
+      if (btn) btn.disabled = false;
+      setStatus("⏳ Build đang chạy lâu hơn dự kiến", "Vẫn có thể theo dõi log hoặc tải khi hoàn tất.");
+    }
+  }, 8000);
+}
+
+let pollTimer = null;
+function stopBuildWatcher() {
+  if (pollTimer) { clearInterval(pollTimer); pollTimer = null; }
+}
+
+function startBuildWatcher() {
+  const box = document.getElementById("live-result");
+  const waitBtn = document.getElementById("wait-build");
+  if (!box || !state.profile || !state.selected.size) return;
+  stopBuildWatcher();
+  const startedAt = Date.now() - 10 * 1000;
+  const targetPid = state.profile.toLowerCase();
+  const wantSorted = [...state.selected].sort().join(",");
+  let tries = 0;
+  const MAX_TRIES = 18;
+
+  const setWaiting = (msg) => {
+    box.className = "live-result is-waiting";
+    box.classList.remove("hidden");
+    box.replaceChildren(el("strong", { text: "⏳ Đang chờ bản build hoàn tất..." }), el("span", { class: "muted", text: msg }));
+  };
+  setWaiting(`Đang theo dõi ${targetPid} (${state.selected.size} gói). Sau khi anh bấm Create trên GitHub, trang sẽ tự kiểm tra mỗi 15s (~1–2 phút).`);
+  if (waitBtn) waitBtn.textContent = "⏹ Dừng theo dõi";
+
+  const checkOnce = async () => {
+    tries += 1;
+    try {
+      const r = await fetch(`https://api.github.com/repos/${CATALOG_REPO}/releases/tags/custom-roms?t=${Date.now()}`, { cache: "no-cache" });
+      if (r.ok) {
+        const data = await r.json();
+        const assets = (data.assets || []).filter((a) => {
+          const n = (a.name || "").toLowerCase();
+          return (n.startsWith(`doanduy-custom-${targetPid}-`) || n.startsWith(`doanduy-${targetPid}-`))
+            && (n.endsWith(".bin") || n.endsWith(".itb") || n.endsWith(".ubi") || n.endsWith(".img.gz"))
+            && new Date(a.updated_at).getTime() >= startedAt;
+        });
+        if (assets.length) {
+          stopBuildWatcher();
+          if (waitBtn) waitBtn.textContent = "🔄 Đợi & hiện link tải sau khi xong";
+          state.releaseAssets = data.assets || state.releaseAssets;
+          renderDirectDownloads();
+          assets.sort((x, y) => Number(y.name.includes("sysupgrade")) - Number(x.name.includes("sysupgrade")));
+          box.className = "live-result";
+          box.classList.remove("hidden");
+          box.replaceChildren(
+            el("strong", { text: `✅ Build thành công! (${state.selected.size} gói: ${wantSorted.replace(/luci-(app|theme)-/g, "")})` }),
+            ...assets.map((a) => el("a", {
+              class: "dl-row",
+              href: a.browser_download_url,
+              target: "_blank",
+              rel: "noopener noreferrer",
+            }, [
+              el("span", { class: "dl-row-label", text: fileBadge(a.name) }),
+              el("span", { class: "dl-row-size", text: fmtBytesMb(a.size) }),
+            ])),
+          );
+          return;
+        }
+      } else if (r.status === 403 || r.status === 429) {
+        stopBuildWatcher();
+        if (waitBtn) waitBtn.textContent = "🔄 Đợi & hiện link tải sau khi xong";
+        box.className = "live-result is-waiting";
+        box.replaceChildren(
+          el("strong", { text: "Tạm chạm giới hạn API trình duyệt" }),
+          el("a", { class: "dl-all-link", href: `https://github.com/${CATALOG_REPO}/releases/tag/custom-roms`, target: "_blank", rel: "noopener noreferrer", text: "Mở trực tiếp kho tải custom-roms ↗" }),
+        );
+        return;
+      }
+    } catch (_) {}
+    if (tries >= MAX_TRIES) {
+      stopBuildWatcher();
+      if (waitBtn) waitBtn.textContent = "🔄 Đợi & hiện link tải sau khi xong";
+      box.className = "live-result is-waiting";
+      box.replaceChildren(
+        el("strong", { text: "Chưa thấy file mới sau ~4.5 phút" }),
+        el("a", { class: "dl-all-link", href: `https://github.com/${CATALOG_REPO}/actions/workflows/custom-imagebuilder.yml`, target: "_blank", rel: "noopener noreferrer", text: "Kiểm tra tiến độ trên GitHub Actions ↗" }),
+      );
+    } else {
+      setWaiting(`Lần kiểm tra ${tries}/${MAX_TRIES} — vẫn đang đóng gói trên GitHub (~1–1.5 phút)...`);
+    }
+  };
+  pollTimer = setInterval(checkOnce, 15000);
 }
 
 async function ensureKiddin9Loaded() {
@@ -793,6 +1026,30 @@ async function init() {
   document.getElementById("hostname").addEventListener("input", renderUciPreview);
   document.getElementById("copy").addEventListener("click", () => copyFrom("command", "copy-status", "Đã sao chép lệnh build."));
   document.getElementById("copy-uci").addEventListener("click", () => copyFrom("uci-preview", "copy-uci-status", "Đã sao chép script uci-defaults."));
+  document.getElementById("direct-build").addEventListener("click", triggerDirectBuild);
+  document.getElementById("save-token").addEventListener("click", () => {
+    const v = (document.getElementById("gh-token-input").value || "").trim();
+    if (!v) { updateTokenUi("Hãy dán Token trước khi lưu."); return; }
+    try { localStorage.setItem(TOKEN_KEY, v); } catch (_) {}
+    document.getElementById("gh-token-input").value = "";
+    updateTokenUi("Đã lưu Token trên trình duyệt này.");
+    renderSummary();
+  });
+  document.getElementById("clear-token").addEventListener("click", () => {
+    try { localStorage.removeItem(TOKEN_KEY); } catch (_) {}
+    updateTokenUi("Đã xóa Token khỏi trình duyệt.");
+    renderSummary();
+  });
+  updateTokenUi();
+  document.getElementById("request").addEventListener("click", () => { if (state.ibTag && state.selected.size) startBuildWatcher(); });
+  document.getElementById("wait-build").addEventListener("click", () => {
+    if (pollTimer) {
+      stopBuildWatcher();
+      document.getElementById("wait-build").textContent = "🔄 Đợi & hiện link tải sau khi xong";
+    } else {
+      startBuildWatcher();
+    }
+  });
 
   const params = new URLSearchParams(window.location.search);
   const qProfile = (params.get("profile") || "").trim();

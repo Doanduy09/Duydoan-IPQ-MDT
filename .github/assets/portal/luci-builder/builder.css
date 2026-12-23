@@ -400,6 +400,19 @@ textarea {
 .cli-box { font-size: 0.78rem; margin-top: 2px; }
 .cli-box summary { cursor: pointer; color: var(--muted); font-weight: 600; }
 .cli-inner { margin-top: 6px; display: grid; gap: 6px; }
+.live-result {
+  padding: 10px;
+  border-radius: 10px;
+  border: 1px solid var(--ok-border);
+  background: var(--ok-bg);
+  color: var(--ok-text);
+  display: grid;
+  gap: 6px;
+  font-size: 0.8rem;
+}
+.live-result.is-waiting { border-color: var(--line); background: var(--surface-2); color: var(--text); }
+.live-result strong { font-size: 0.84rem; }
+.token-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
 .device-picker-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 10px; }
 .device-picker-head h2 { margin: 0; font-size: 1rem; }
 .device-picker-row { display: grid; grid-template-columns: 1fr 1.2fr; gap: 10px; margin-bottom: 8px; }
