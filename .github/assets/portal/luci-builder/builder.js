@@ -47,6 +47,7 @@ const PROXY_MANAGERS = new Set([
   "luci-app-passwall", "luci-app-homeproxy", "luci-app-openclash",
   "luci-app-nikki", "luci-app-momo", "luci-app-meow", "luci-app-clashoo",
   "luci-app-xray", "luci-app-open-box", "luci-app-v2raya-nextgen", "luci-app-hijpass",
+  "luci-app-ssr-plus", "luci-app-fchomo",
 ]);
 const TOP_SUGGESTIONS = [
   { name: "luci-app-passwall2", label: "PassWall 2", desc: "Sing-Box + Nftables + Tiếng Việt — đã có sẵn ROM Nightly riêng.", src: "immortalwrt/luci", readyPw: true, heavy: true },
@@ -68,7 +69,8 @@ const TOP_SUGGESTIONS = [
   { name: "luci-app-hijpass", label: "HiJpass", desc: "Proxy nhẹ nền firewall4 từ kho kiddin9/op-packages.", src: "kiddin9/op-packages", enabled: true },
   { name: "luci-app-ksmbd", label: "ksmbd (SMB/NAS)", desc: "Chia sẻ file qua mạng LAN tốc độ cao cho router có USB.", src: "immortalwrt/luci", enabled: true },
   { name: "luci-app-diskman", label: "DiskMan", desc: "Quản lý ổ cứng / phân vùng USB trực tiếp trong LuCI.", src: "immortalwrt/luci", enabled: true },
-  { name: "luci-app-ssr-plus", label: "SSR-Plus", desc: "Thiếu gói trojan-go trong feed hiện tại — tạm chờ xử lý core.", src: "kiddin9/op-packages", heavy: true, note: "Thiếu core trojan-go" },
+  { name: "luci-app-ssr-plus", label: "SSR-Plus", desc: "Bộ proxy đa giao thức phổ biến từ kho kiddin9/op-packages.", src: "kiddin9/op-packages", enabled: true, heavy: true },
+  { name: "luci-app-fchomo", label: "FullCombo Shark!", desc: "Quản lý trực quan mihomo / FullCone NAT (luci-app-fchomo).", src: "kiddin9/op-packages", enabled: true, heavy: true },
   { name: "luci-app-dae", label: "Dae / Honk", desc: "Cần kernel bật eBPF/BTF (tránh đổi vermagic kernel).", src: "immortalwrt/luci", heavy: true, note: "Cần kernel BTF" },
 ];
 const EXT_PAGE_SIZE = 40;

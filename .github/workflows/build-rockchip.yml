@@ -413,6 +413,7 @@ jobs:
               "luci-app-xray", "luci-app-v2raya-nextgen", "luci-app-hijpass", "luci-app-open-box",
               "nikki", "luci-app-nikki", "momo", "luci-app-momo",
               "meow", "luci-app-meow", "clashoo", "luci-app-clashoo",
+              "luci-app-ssr-plus", "mihomo", "luci-app-fchomo",
           ]
           dest_root = Path("package/kiddin9-luci")
           safe_picks = []
@@ -446,7 +447,7 @@ jobs:
               echo "CONFIG_IB=y"
               echo "CONFIG_IB_STANDALONE=y"
             } >> .config
-            for pkg in luci-compat luci-app-statistics luci-app-nlbwmon luci-app-vnstat2 luci-app-iperf3-server luci-app-wolplus luci-app-timewol luci-app-sqm luci-app-upnp luci-app-ddns luci-app-wol luci-app-ttyd luci-app-zerotier luci-theme-design luci-app-adblock luci-app-banip luci-app-mwan3 luci-app-ksmbd luci-app-diskman luci-proto-wireguard luci-app-adguardhome luci-app-homeproxy luci-app-passwall luci-app-openclash luci-app-xray luci-app-v2raya-nextgen luci-app-hijpass luci-app-open-box luci-app-nikki luci-app-momo luci-app-meow luci-app-clashoo; do
+            for pkg in luci-compat luci-app-statistics luci-app-nlbwmon luci-app-vnstat2 luci-app-iperf3-server luci-app-wolplus luci-app-timewol luci-app-sqm luci-app-upnp luci-app-ddns luci-app-wol luci-app-ttyd luci-app-zerotier luci-theme-design luci-app-adblock luci-app-banip luci-app-mwan3 luci-app-ksmbd luci-app-diskman luci-proto-wireguard luci-app-adguardhome luci-app-homeproxy luci-app-passwall luci-app-openclash luci-app-xray luci-app-v2raya-nextgen luci-app-hijpass luci-app-open-box luci-app-nikki luci-app-momo luci-app-meow luci-app-clashoo luci-app-ssr-plus luci-app-fchomo; do
               if ! grep -qx "CONFIG_PACKAGE_${pkg}=y" .config; then
                 sed -i -E "/^(CONFIG_PACKAGE_${pkg}=|# CONFIG_PACKAGE_${pkg} is not set)/d" .config
                 echo "CONFIG_PACKAGE_${pkg}=m" >> .config

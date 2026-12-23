@@ -389,6 +389,32 @@
       "needs_compat": false,
       "size_kb_est": 400,
       "default": false
+    },
+    {
+      "name": "luci-app-ssr-plus",
+      "label": "SSR-Plus",
+      "desc": "Bộ proxy đa giao thức phổ biến từ kho kiddin9/op-packages.",
+      "group": "remote",
+      "source": "kiddin9/op-packages",
+      "kiddin9_cherry_pick": true,
+      "needs_compat": false,
+      "size_kb_est": 8000,
+      "heavy": true,
+      "popular": true,
+      "default": false
+    },
+    {
+      "name": "luci-app-fchomo",
+      "label": "FullCombo Shark! (fchomo)",
+      "desc": "Giao diện trực quan quản lý mihomo / FullCone NAT từ kho kiddin9/op-packages.",
+      "group": "remote",
+      "source": "kiddin9/op-packages",
+      "kiddin9_cherry_pick": true,
+      "needs_compat": false,
+      "size_kb_est": 15000,
+      "heavy": true,
+      "popular": true,
+      "default": false
     }
   ]
 }
