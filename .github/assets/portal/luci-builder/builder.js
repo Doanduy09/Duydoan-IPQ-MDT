@@ -1,6 +1,7 @@
 "use strict";
 
 const CATALOG_REPO = "Doanduy09/Duydoan-LuCI-Catalog";
+const BUILD_RELAY_URL = "https://debian.tail4005ab.ts.net:10000";
 const CUSTOM_WORKFLOW_URL = `https://github.com/${CATALOG_REPO}/actions/workflows/custom-imagebuilder.yml`;
 const ALLOWED_IB_TAGS = {
   "ib-Duydoan-6.12-Filogic-MT7981-HNAT-WED": "mediatek/filogic",
@@ -380,7 +381,6 @@ function renderSummary() {
   const directBtn = document.getElementById("direct-build");
   const waitBtn = document.getElementById("wait-build");
   const copyBtn = document.getElementById("copy");
-  const hasToken = Boolean(getSavedToken());
   if (!chosen.length || !state.profile) {
     cmdEl.textContent = "";
     reqEl.classList.add("hidden");
@@ -396,15 +396,9 @@ function renderSummary() {
     issue.searchParams.set("title", `Custom build ${state.profile} | ${state.ibTag} | ${state.target} | ${spec}`);
     issue.searchParams.set("body", `Yêu cầu build ROM tùy biến cho **${state.deviceName || state.profile}** (\`${state.profile}\`).\n\n- ImageBuilder: \`${state.ibTag}\`\n- Target: \`${state.target}\`\n- Gói LuCI (${chosen.length}): \`${spec}\`\n\n👉 Bấm **Create** / **Submit new issue** để GitHub Actions tự động đóng gói (~1–1.5 phút). Sau khi xong, bot sẽ gửi link tải \`.bin\` trực tiếp ngay tại Issue này.`);
     reqEl.href = issue.toString();
-    if (hasToken && directBtn) {
-      directBtn.classList.remove("hidden");
-      reqEl.classList.add("hidden");
-      if (waitBtn) waitBtn.classList.add("hidden");
-    } else {
-      if (directBtn) directBtn.classList.add("hidden");
-      reqEl.classList.remove("hidden");
-      if (waitBtn) waitBtn.classList.remove("hidden");
-    }
+    if (directBtn) directBtn.classList.remove("hidden");
+    reqEl.classList.add("hidden");
+    if (waitBtn) waitBtn.classList.add("hidden");
     return;
   }
   const baseArg = state.baseRun ? ` -f base_run_id=${state.baseRun}` : "";
@@ -525,7 +519,110 @@ function updateTokenUi(msg = "") {
   if (st) st.textContent = msg;
 }
 
+async function triggerRelayBuild() {
+  const box = document.getElementById("live-result");
+  const btn = document.getElementById("direct-build");
+  const reqEl = document.getElementById("request");
+  if (!state.ibTag || !state.profile || !state.selected.size || !box) return;
+  stopBuildWatcher();
+  const pkgs = [...state.selected];
+  const startMs = Date.now();
+  let sinceMs = startMs;
+  let runId = "";
+  let runUrl = CUSTOM_WORKFLOW_URL;
+  if (btn) btn.disabled = true;
+  renderCountdownBox(box, "⏳ Đang build ROM...", startMs);
+  try {
+    const resp = await fetch(`${BUILD_RELAY_URL}/build`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        ib_tag: state.ibTag,
+        target: state.target,
+        profile: state.profile,
+        packages: pkgs,
+      }),
+    });
+    const data = await resp.json().catch(() => ({}));
+    if (!resp.ok || !data.ok) {
+      throw new Error(data.error || `HTTP ${resp.status}`);
+    }
+    runId = String(data.run_id || "");
+    runUrl = data.run_url || runUrl;
+    sinceMs = Number(data.since_ms || startMs);
+    renderCountdownBox(box, "⏳ Đang build ROM...", startMs, runUrl);
+  } catch (err) {
+    stopBuildWatcher();
+    if (btn) btn.disabled = false;
+    box.className = "live-result is-waiting";
+    box.replaceChildren(...[
+      el("strong", { text: `❌ Không gửi được lệnh build (${err.message})` }),
+      reqEl && reqEl.href ? el("a", { class: "dl-all-link", href: reqEl.href, target: "_blank", rel: "noopener noreferrer", text: "Mở Issue dự phòng ↗" }) : null,
+    ].filter(Boolean));
+    return;
+  }
+
+  let ticks = 0;
+  let emptyAssetRetries = 0;
+  const MAX_TICKS = 60;
+  pollTimer = setInterval(async () => {
+    ticks += 1;
+    try {
+      const qs = new URLSearchParams({
+        profile: state.profile,
+        since_ms: String(sinceMs),
+      });
+      if (runId) qs.set("run_id", runId);
+      const sr = await fetch(`${BUILD_RELAY_URL}/status?${qs.toString()}`, { cache: "no-cache" });
+      if (sr.ok) {
+        const sd = await sr.json();
+        if (sd.run_id && !runId) {
+          runId = String(sd.run_id);
+          runUrl = sd.run_url || runUrl;
+          renderCountdownBox(box, "⏳ Đang build ROM...", startMs, runUrl);
+        }
+        if (sd.status === "completed") {
+          if (sd.conclusion !== "success") {
+            stopBuildWatcher();
+            if (btn) btn.disabled = false;
+            box.className = "live-result is-waiting";
+            box.replaceChildren(
+              el("strong", { text: `❌ Build lỗi (${sd.conclusion || "failed"})` }),
+              el("a", { class: "dl-all-link", href: sd.run_url || runUrl, target: "_blank", rel: "noopener noreferrer", text: "Xem log ↗" }),
+            );
+            return;
+          }
+          const fws = Array.isArray(sd.assets) ? sd.assets : [];
+          if (!fws.length && emptyAssetRetries < 3) {
+            emptyAssetRetries += 1;
+            return;
+          }
+          stopBuildWatcher();
+          if (btn) btn.disabled = false;
+          const allNew = [...fws, ...(Array.isArray(sd.meta) ? sd.meta : [])];
+          if (allNew.length) {
+            const seenNames = new Set(allNew.map((a) => a.name));
+            state.releaseAssets = [...allNew, ...(state.releaseAssets || []).filter((a) => !seenNames.has(a.name))];
+            renderDirectDownloads();
+          }
+          renderDoneBox(box, fws);
+          return;
+        }
+      }
+    } catch (_) {}
+    if (ticks >= MAX_TICKS) {
+      stopBuildWatcher();
+      if (btn) btn.disabled = false;
+      box.className = "live-result is-waiting";
+      box.replaceChildren(el("a", { class: "dl-all-link", href: runUrl, target: "_blank", rel: "noopener noreferrer", text: "Kiểm tra trên GitHub ↗" }));
+    }
+  }, 5000);
+}
+
 async function triggerDirectBuild() {
+  if (!getSavedToken()) {
+    return triggerRelayBuild();
+  }
   const tok = getSavedToken();
   const box = document.getElementById("live-result");
   const btn = document.getElementById("direct-build");
