@@ -373,6 +373,10 @@ textarea {
 }
 .btn-primary { background: var(--primary); color: #fff; border: 1px solid var(--primary); }
 .btn-primary:hover { background: var(--primary-hover); }
+.btn-big { width: 100%; padding: 12px 16px; font-size: 0.98rem; font-weight: 700; }
+.mini-tools { margin-top: 12px; padding-top: 8px; border-top: 1px solid var(--line); display: grid; gap: 6px; }
+.countdown { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 1.5rem; font-weight: 800; letter-spacing: 0.04em; color: var(--primary); }
+.live-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .btn-secondary { background: var(--surface-2); color: var(--text); border: 1px solid var(--line); }
 .btn-secondary:hover { border-color: var(--primary); }
 .btn-secondary:disabled { opacity: 0.55; cursor: not-allowed; }

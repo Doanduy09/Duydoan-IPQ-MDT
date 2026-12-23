@@ -360,27 +360,19 @@ function renderSummary() {
   if (storageEl) {
     const proxyCount = chosen.filter((p) => PROXY_MANAGERS.has(p.name)).length;
     const overSmall = state.hasCriticalFlash && totalKb > 1200;
-    storageEl.classList.toggle("is-flash-warn", overSmall || proxyCount > 1);
-    if (proxyCount > 1) {
-      storageEl.textContent = `⚠️ Đang chọn ${proxyCount} trình proxy cùng lúc — chỉ nên chọn 1 để tránh xung đột DNS/tproxy/firewall.`;
-    } else if (overSmall) {
-      storageEl.textContent = `⚠️ Đã chọn ~${fmtSize(totalKb)} trên router có cảnh báo Flash Guard — nên giảm gói.`;
-    } else if (!chosen.length) {
-      storageEl.textContent = "Chưa chọn gói thêm nào — có thể tải ROM mặc định phía trên hoặc tích chọn gói ở bên trái.";
-    } else if (state.profile === "jdcloud_re-cs-02") {
-      storageEl.textContent = "JDCloud RE-CS-02 dùng eMMC lớn (~2 GB overlay trống).";
-    } else {
-      storageEl.textContent = `Đã chọn: ${state.deviceName || state.profile}.`;
-    }
+    const warn = overSmall || proxyCount > 1;
+    storageEl.classList.toggle("hidden", !warn);
+    storageEl.classList.toggle("is-flash-warn", warn);
+    if (proxyCount > 1) storageEl.textContent = `⚠️ Đang chọn ${proxyCount} proxy — nên chọn 1.`;
+    else if (overSmall) storageEl.textContent = `⚠️ Dung lượng lớn (~${fmtSize(totalKb)}) cho Flash nhỏ.`;
+    else storageEl.textContent = "";
   }
 
+  document.getElementById("sel-count").textContent = `${chosen.length} gói`;
+  document.getElementById("sel-size").textContent = `~${fmtSize(totalKb)}`;
   const tagsEl = document.getElementById("selection");
   tagsEl.replaceChildren();
-  if (!chosen.length) {
-    tagsEl.appendChild(el("span", { class: "muted", text: "Chưa tích chọn gói LuCI nào." }));
-  } else {
-    chosen.forEach((p) => tagsEl.appendChild(el("span", { class: "sel-tag", text: p.name })));
-  }
+  chosen.forEach((p) => tagsEl.appendChild(el("span", { class: "sel-tag", text: pkgShortLabel(p) })));
 
   const spec = chosen.map((p) => p.name).join(",");
   const cmdEl = document.getElementById("command");
@@ -422,6 +414,105 @@ function renderSummary() {
   if (waitBtn) waitBtn.classList.add("hidden");
 }
 
+let pollTimer = null;
+let countdownTimer = null;
+function stopBuildWatcher() {
+  if (pollTimer) { clearInterval(pollTimer); pollTimer = null; }
+  if (countdownTimer) { clearInterval(countdownTimer); countdownTimer = null; }
+}
+function fmtClock(sec) {
+  const s = Math.max(0, Math.abs(Math.round(sec)));
+  const m = String(Math.floor(s / 60)).padStart(2, "0");
+  const r = String(s % 60).padStart(2, "0");
+  return `${m}:${r}`;
+}
+function renderCountdownBox(box, title, startMs, runUrl = "") {
+  const update = () => {
+    const rem = 90 - Math.floor((Date.now() - startMs) / 1000);
+    const clockText = rem >= 0 ? fmtClock(rem) : `+${fmtClock(rem)}`;
+    const clockEl = box.querySelector(".countdown");
+    if (clockEl) clockEl.textContent = clockText;
+  };
+  box.className = "live-result is-waiting";
+  box.classList.remove("hidden");
+  box.replaceChildren(
+    el("div", { class: "live-head" }, [
+      el("strong", { text: title }),
+      el("span", { class: "countdown", text: fmtClock(90) }),
+    ]),
+    runUrl ? el("a", { class: "dl-all-link", href: runUrl, target: "_blank", rel: "noopener noreferrer", text: "Log ↗" }) : null,
+  );
+  if (countdownTimer) clearInterval(countdownTimer);
+  countdownTimer = setInterval(update, 1000);
+  update();
+}
+function renderDoneBox(box, fws) {
+  box.className = "live-result";
+  box.classList.remove("hidden");
+  box.replaceChildren(
+    el("strong", { text: "✅ ROM sẵn sàng!" }),
+    ...(fws.length
+      ? fws.map((a) => el("a", { class: "dl-row", href: a.browser_download_url, target: "_blank", rel: "noopener noreferrer", title: a.name }, [
+        el("span", { class: "dl-row-label", text: fileBadge(a.name) }),
+        el("span", { class: "dl-row-size", text: fmtBytesMb(a.size) }),
+      ]))
+      : [el("a", { class: "dl-all-link", href: `https://github.com/${CATALOG_REPO}/releases/tag/custom-roms`, target: "_blank", rel: "noopener noreferrer", text: "Tải từ custom-roms ↗" })]),
+  );
+}
+
+function startBuildWatcher() {
+  const box = document.getElementById("live-result");
+  const waitBtn = document.getElementById("wait-build");
+  if (!box || !state.profile || !state.selected.size) return;
+  stopBuildWatcher();
+  const startMs = Date.now();
+  const startedAt = startMs - 10 * 1000;
+  const targetPid = state.profile.toLowerCase();
+  let tries = 0;
+  const MAX_TRIES = 24;
+
+  renderCountdownBox(box, "⏳ Đang chờ ROM...", startMs);
+  if (waitBtn) waitBtn.textContent = "Dừng chờ";
+
+  const checkOnce = async () => {
+    tries += 1;
+    try {
+      const r = await fetch(`https://api.github.com/repos/${CATALOG_REPO}/releases/tags/custom-roms?t=${Date.now()}`, { cache: "no-cache" });
+      if (r.ok) {
+        const data = await r.json();
+        const assets = (data.assets || []).filter((a) => {
+          const n = (a.name || "").toLowerCase();
+          return (n.startsWith(`doanduy-custom-${targetPid}-`) || n.startsWith(`doanduy-${targetPid}-`))
+            && (n.endsWith(".bin") || n.endsWith(".itb") || n.endsWith(".ubi") || n.endsWith(".img.gz"))
+            && new Date(a.updated_at).getTime() >= startedAt;
+        });
+        if (assets.length) {
+          stopBuildWatcher();
+          if (waitBtn) waitBtn.textContent = "Chờ & lấy link tải";
+          state.releaseAssets = data.assets || state.releaseAssets;
+          renderDirectDownloads();
+          assets.sort((x, y) => Number(y.name.includes("sysupgrade")) - Number(x.name.includes("sysupgrade")));
+          renderDoneBox(box, assets);
+          return;
+        }
+      } else if (r.status === 403 || r.status === 429) {
+        stopBuildWatcher();
+        if (waitBtn) waitBtn.textContent = "Chờ & lấy link tải";
+        box.className = "live-result is-waiting";
+        box.replaceChildren(el("a", { class: "dl-all-link", href: `https://github.com/${CATALOG_REPO}/releases/tag/custom-roms`, target: "_blank", rel: "noopener noreferrer", text: "Mở kho tải custom-roms ↗" }));
+        return;
+      }
+    } catch (_) {}
+    if (tries >= MAX_TRIES) {
+      stopBuildWatcher();
+      if (waitBtn) waitBtn.textContent = "Chờ & lấy link tải";
+      box.className = "live-result is-waiting";
+      box.replaceChildren(el("a", { class: "dl-all-link", href: `https://github.com/${CATALOG_REPO}/actions/workflows/custom-imagebuilder.yml`, target: "_blank", rel: "noopener noreferrer", text: "Xem tiến độ ↗" }));
+    }
+  };
+  pollTimer = setInterval(checkOnce, 12000);
+}
+
 const TOKEN_KEY = `duydoan_gh_pat_v1:${CATALOG_REPO}`;
 function getSavedToken() {
   try { return (localStorage.getItem(TOKEN_KEY) || "").trim(); } catch { return ""; }
@@ -430,8 +521,8 @@ function updateTokenUi(msg = "") {
   const sum = document.getElementById("token-summary");
   const st = document.getElementById("token-status");
   const has = Boolean(getSavedToken());
-  if (sum) sum.textContent = has ? "🔑 Đã kết nối Token (Build thẳng không chuyển trang)" : "🔑 Bật build thẳng không chuyển trang (lưu riêng trên máy này)";
-  if (st) st.textContent = msg || (has ? "Sẵn sàng bấm Build thẳng không cần mở tab GitHub." : "");
+  if (sum) sum.textContent = has ? "🔑 Token: Đã bật" : "🔑 Token build thẳng";
+  if (st) st.textContent = msg;
 }
 
 async function triggerDirectBuild() {
@@ -442,16 +533,15 @@ async function triggerDirectBuild() {
   stopBuildWatcher();
   const spec = [...state.selected].join(",");
   const targetPid = state.profile.toLowerCase();
-  const startedAt = Date.now() - 10 * 1000;
+  const startMs = Date.now();
+  const startedAt = startMs - 10 * 1000;
   const authHeaders = {
     Authorization: `Bearer ${tok}`,
     Accept: "application/vnd.github+json",
     "Content-Type": "application/json",
   };
   if (btn) btn.disabled = true;
-  box.className = "live-result is-waiting";
-  box.classList.remove("hidden");
-  box.replaceChildren(el("strong", { text: "🚀 Đang gửi lệnh build tới GitHub Actions..." }), el("span", { class: "muted", text: `${state.profile} · ${state.selected.size} gói` }));
+  renderCountdownBox(box, "⏳ Đang build ROM...", startMs);
   try {
     const disp = await fetch(`https://api.github.com/repos/${CATALOG_REPO}/actions/workflows/custom-imagebuilder.yml/dispatches`, {
       method: "POST",
@@ -461,33 +551,19 @@ async function triggerDirectBuild() {
         inputs: { ib_tag: state.ibTag, target: state.target, profile: state.profile, packages: spec },
       }),
     });
-    if (disp.status !== 204) {
-      const errTxt = await disp.text().catch(() => "");
-      throw new Error(`HTTP ${disp.status} ${errTxt.slice(0, 120)}`.trim());
-    }
+    if (disp.status !== 204) throw new Error(`HTTP ${disp.status}`);
   } catch (err) {
+    stopBuildWatcher();
     if (btn) btn.disabled = false;
     box.className = "live-result is-waiting";
-    box.replaceChildren(
-      el("strong", { text: "❌ Không gửi được lệnh build" }),
-      el("span", { class: "muted", text: `${err.message}. Kiểm tra Token có quyền Actions: Read and write trên ${CATALOG_REPO}.` }),
-    );
+    box.replaceChildren(el("strong", { text: `❌ Lỗi Token (${err.message})` }));
     return;
   }
 
   let runId = null;
   let runUrl = `https://github.com/${CATALOG_REPO}/actions/workflows/custom-imagebuilder.yml`;
   let ticks = 0;
-  const MAX_TICKS = 36;
-  const setStatus = (title, sub) => {
-    box.className = "live-result is-waiting";
-    box.replaceChildren(
-      el("strong", { text: title }),
-      el("span", { class: "muted", text: sub }),
-      el("a", { class: "dl-all-link", href: runUrl, target: "_blank", rel: "noopener noreferrer", text: "Xem log trực tiếp ↗" }),
-    );
-  };
-  setStatus("⏳ Đã bắt đầu build trên GitHub...", "Đang chờ máy build nhận việc (~1–1.5 phút tổng cộng).");
+  const MAX_TICKS = 45;
 
   pollTimer = setInterval(async () => {
     ticks += 1;
@@ -497,7 +573,11 @@ async function triggerDirectBuild() {
         if (lr.ok) {
           const ld = await lr.json();
           const hit = (ld.workflow_runs || []).find((r) => new Date(r.created_at).getTime() >= startedAt);
-          if (hit) { runId = hit.id; runUrl = hit.html_url; }
+          if (hit) {
+            runId = hit.id;
+            runUrl = hit.html_url;
+            renderCountdownBox(box, "⏳ Đang build ROM...", startMs, runUrl);
+          }
         }
       } else {
         const rr = await fetch(`https://api.github.com/repos/${CATALOG_REPO}/actions/runs/${runId}?t=${Date.now()}`, { headers: authHeaders, cache: "no-cache" });
@@ -510,8 +590,8 @@ async function triggerDirectBuild() {
               if (btn) btn.disabled = false;
               box.className = "live-result is-waiting";
               box.replaceChildren(
-                el("strong", { text: `❌ Build kết thúc: ${rd.conclusion}` }),
-                el("a", { class: "dl-all-link", href: runUrl, target: "_blank", rel: "noopener noreferrer", text: "Mở log để xem lỗi ↗" }),
+                el("strong", { text: `❌ Build lỗi (${rd.conclusion})` }),
+                el("a", { class: "dl-all-link", href: runUrl, target: "_blank", rel: "noopener noreferrer", text: "Xem log ↗" }),
               );
               return;
             }
@@ -529,21 +609,9 @@ async function triggerDirectBuild() {
               state.releaseAssets = relData.assets || state.releaseAssets;
               renderDirectDownloads();
               fws.sort((x, y) => Number(y.name.includes("sysupgrade")) - Number(x.name.includes("sysupgrade")));
-              box.className = "live-result";
-              box.replaceChildren(
-                el("strong", { text: `✅ Build thành công! (${state.selected.size} gói)` }),
-                ...(fws.length
-                  ? fws.map((a) => el("a", { class: "dl-row", href: a.browser_download_url, target: "_blank", rel: "noopener noreferrer", title: a.name }, [
-                    el("span", { class: "dl-row-label", text: fileBadge(a.name) }),
-                    el("span", { class: "dl-row-size", text: fmtBytesMb(a.size) }),
-                  ]))
-                  : [el("a", { class: "dl-all-link", href: `https://github.com/${CATALOG_REPO}/releases/tag/custom-roms`, target: "_blank", rel: "noopener noreferrer", text: "Mở kho tải custom-roms ↗" })]),
-              );
+              renderDoneBox(box, fws);
               return;
             }
-          } else {
-            setStatus(`⏳ Đang build (${rd.status === "queued" ? "đợi runner" : "đang đóng gói"})...`, `Kiểm tra lần ${ticks}/${MAX_TICKS} · thường xong trong ~1–1.5 phút.`);
-            return;
           }
         }
       }
@@ -551,93 +619,10 @@ async function triggerDirectBuild() {
     if (ticks >= MAX_TICKS) {
       stopBuildWatcher();
       if (btn) btn.disabled = false;
-      setStatus("⏳ Build đang chạy lâu hơn dự kiến", "Vẫn có thể theo dõi log hoặc tải khi hoàn tất.");
-    }
-  }, 8000);
-}
-
-let pollTimer = null;
-function stopBuildWatcher() {
-  if (pollTimer) { clearInterval(pollTimer); pollTimer = null; }
-}
-
-function startBuildWatcher() {
-  const box = document.getElementById("live-result");
-  const waitBtn = document.getElementById("wait-build");
-  if (!box || !state.profile || !state.selected.size) return;
-  stopBuildWatcher();
-  const startedAt = Date.now() - 10 * 1000;
-  const targetPid = state.profile.toLowerCase();
-  const wantSorted = [...state.selected].sort().join(",");
-  let tries = 0;
-  const MAX_TRIES = 18;
-
-  const setWaiting = (msg) => {
-    box.className = "live-result is-waiting";
-    box.classList.remove("hidden");
-    box.replaceChildren(el("strong", { text: "⏳ Đang chờ bản build hoàn tất..." }), el("span", { class: "muted", text: msg }));
-  };
-  setWaiting(`Đang theo dõi ${targetPid} (${state.selected.size} gói). Sau khi anh bấm Create trên GitHub, trang sẽ tự kiểm tra mỗi 15s (~1–2 phút).`);
-  if (waitBtn) waitBtn.textContent = "⏹ Dừng theo dõi";
-
-  const checkOnce = async () => {
-    tries += 1;
-    try {
-      const r = await fetch(`https://api.github.com/repos/${CATALOG_REPO}/releases/tags/custom-roms?t=${Date.now()}`, { cache: "no-cache" });
-      if (r.ok) {
-        const data = await r.json();
-        const assets = (data.assets || []).filter((a) => {
-          const n = (a.name || "").toLowerCase();
-          return (n.startsWith(`doanduy-custom-${targetPid}-`) || n.startsWith(`doanduy-${targetPid}-`))
-            && (n.endsWith(".bin") || n.endsWith(".itb") || n.endsWith(".ubi") || n.endsWith(".img.gz"))
-            && new Date(a.updated_at).getTime() >= startedAt;
-        });
-        if (assets.length) {
-          stopBuildWatcher();
-          if (waitBtn) waitBtn.textContent = "🔄 Đợi & hiện link tải sau khi xong";
-          state.releaseAssets = data.assets || state.releaseAssets;
-          renderDirectDownloads();
-          assets.sort((x, y) => Number(y.name.includes("sysupgrade")) - Number(x.name.includes("sysupgrade")));
-          box.className = "live-result";
-          box.classList.remove("hidden");
-          box.replaceChildren(
-            el("strong", { text: `✅ Build thành công! (${state.selected.size} gói: ${wantSorted.replace(/luci-(app|theme)-/g, "")})` }),
-            ...assets.map((a) => el("a", {
-              class: "dl-row",
-              href: a.browser_download_url,
-              target: "_blank",
-              rel: "noopener noreferrer",
-            }, [
-              el("span", { class: "dl-row-label", text: fileBadge(a.name) }),
-              el("span", { class: "dl-row-size", text: fmtBytesMb(a.size) }),
-            ])),
-          );
-          return;
-        }
-      } else if (r.status === 403 || r.status === 429) {
-        stopBuildWatcher();
-        if (waitBtn) waitBtn.textContent = "🔄 Đợi & hiện link tải sau khi xong";
-        box.className = "live-result is-waiting";
-        box.replaceChildren(
-          el("strong", { text: "Tạm chạm giới hạn API trình duyệt" }),
-          el("a", { class: "dl-all-link", href: `https://github.com/${CATALOG_REPO}/releases/tag/custom-roms`, target: "_blank", rel: "noopener noreferrer", text: "Mở trực tiếp kho tải custom-roms ↗" }),
-        );
-        return;
-      }
-    } catch (_) {}
-    if (tries >= MAX_TRIES) {
-      stopBuildWatcher();
-      if (waitBtn) waitBtn.textContent = "🔄 Đợi & hiện link tải sau khi xong";
       box.className = "live-result is-waiting";
-      box.replaceChildren(
-        el("strong", { text: "Chưa thấy file mới sau ~4.5 phút" }),
-        el("a", { class: "dl-all-link", href: `https://github.com/${CATALOG_REPO}/actions/workflows/custom-imagebuilder.yml`, target: "_blank", rel: "noopener noreferrer", text: "Kiểm tra tiến độ trên GitHub Actions ↗" }),
-      );
-    } else {
-      setWaiting(`Lần kiểm tra ${tries}/${MAX_TRIES} — vẫn đang đóng gói trên GitHub (~1–1.5 phút)...`);
+      box.replaceChildren(el("a", { class: "dl-all-link", href: runUrl, target: "_blank", rel: "noopener noreferrer", text: "Kiểm tra trên GitHub ↗" }));
     }
-  };
-  pollTimer = setInterval(checkOnce, 15000);
+  }, 6000);
 }
 
 async function ensureKiddin9Loaded() {
@@ -734,30 +719,18 @@ function applySelectedDevice(dev, updateUrl = true) {
   const back = document.querySelector(".back-link");
   const host = document.getElementById("hostname");
   const flashNote = document.getElementById("device-flash-note");
-  const runLink = document.getElementById("run-link");
-  const statusText = document.getElementById("status");
 
   document.title = `Duydoan LuCI Customizer · ${dev.name || dev.pid}`;
-  if (h1) h1.textContent = `Tùy chọn LuCI · ${dev.name || dev.pid}`;
-  if (sub) sub.textContent = `${dev.pid} · ${dev.target} · ${dev.ibTag}`;
+  if (h1) h1.textContent = dev.name || dev.pid;
+  if (sub) sub.textContent = `${dev.pid} · ${dev.target}`;
   if (back) back.href = `../?q=${encodeURIComponent(dev.pid)}`;
   if (host) host.value = dev.pid.replace(/[^a-zA-Z0-9-]/g, "-").slice(0, 32) || "OpenWrt-Doanduy";
   if (flashNote) {
-    flashNote.textContent = state.hasCriticalFlash
-      ? `⚠️ ${label} có lưu ý Flash Guard trên Firmware Finder — hạn chế thêm gói nặng.`
-      : `Đang chọn ${label} · ImageBuilder tag: ${dev.ibTag}`;
+    flashNote.classList.toggle("hidden", !state.hasCriticalFlash);
+    flashNote.textContent = state.hasCriticalFlash ? "⚠️ Flash nhỏ — hạn chế gói nặng." : "";
   }
-  if (runLink) runLink.href = CUSTOM_WORKFLOW_URL;
   renderDefaultRoms();
   renderDirectDownloads();
-  if (statusText) {
-    const branchLabel = dev.ibTag.includes("-6.12-")
-      ? "25.12 K6.12"
-      : dev.ibTag.includes("-WiFi7-")
-        ? "qualcommbe-wifi7 K6.18"
-        : "master K6.18";
-    statusText.textContent = `Đóng gói nhanh cho ${dev.pid} từ ${dev.ibTag} (~45–75s lần đầu, ~9s khi trúng cache). Nền ${branchLabel}.`;
-  }
   if (updateUrl) {
     try {
       const u = new URL(window.location.href);
@@ -877,7 +850,7 @@ function renderDirectDownloads() {
   }
   const builds = [...grouped.values()].filter((g) => g.fw.length > 0).sort((a, b) => (b.updatedAt || "").localeCompare(a.updatedAt || ""));
   if (sum) {
-    sum.textContent = `📦 Lịch sử bản build tùy biến (${builds.length} bản)`;
+    sum.textContent = `📦 Lịch sử build (${builds.length})`;
   }
   if (!builds.length) {
     const msg = state.releaseError
@@ -1045,7 +1018,7 @@ async function init() {
   document.getElementById("wait-build").addEventListener("click", () => {
     if (pollTimer) {
       stopBuildWatcher();
-      document.getElementById("wait-build").textContent = "🔄 Đợi & hiện link tải sau khi xong";
+      document.getElementById("wait-build").textContent = "Chờ & lấy link tải";
     } else {
       startBuildWatcher();
     }

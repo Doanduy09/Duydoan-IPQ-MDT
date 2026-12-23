@@ -3,10 +3,10 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Duydoan LuCI Customizer · Tùy chọn LuCI cho 687 Thiết Bị</title>
+  <title>Duydoan LuCI Customizer</title>
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self'; script-src 'self'; connect-src 'self' https://api.github.com; base-uri 'self'; form-action 'none';">
-  <link rel="stylesheet" href="builder.css?v=20261223d">
-  <script src="builder.js?v=20261223d" defer></script>
+  <link rel="stylesheet" href="builder.css?v=20261223e">
+  <script src="builder.js?v=20261223e" defer></script>
 </head>
 <body>
   <header class="topbar">
@@ -14,12 +14,9 @@
       <div class="brand">
         <a class="back-link" href="../">← Firmware Finder</a>
         <div>
-          <h1 id="page-title">Tùy chọn LuCI · Build Firmware Nhanh</h1>
-          <p class="subtitle" id="page-subtitle">Mặc định gồm 2 ROM gốc (Thuần &amp; PassWall 2) · Tích chọn thêm LuCI khi cần build riêng</p>
+          <h1 id="page-title">Tùy chọn LuCI</h1>
+          <p class="subtitle" id="page-subtitle">Chọn router → tích gói → bấm Build ROM</p>
         </div>
-      </div>
-      <div class="backup-pill" title="Sao lưu trước khi thêm mục tùy chọn LuCI">
-        Backup: <code>portal-golden-backup-20261221</code>
       </div>
     </div>
   </header>
@@ -28,45 +25,42 @@
     <div class="main-col">
       <section class="panel" aria-label="Chọn thiết bị router">
         <div class="device-picker-head">
-          <h2>1. Chọn thiết bị router</h2>
+          <h2>1. Chọn router</h2>
           <span class="badge" id="count-devices">0 thiết bị</span>
         </div>
         <div class="device-picker-row">
-          <input id="device-search" type="search" placeholder="Tìm nhanh router... (zx7981pd, nr3053, mt3053, ax6000, ax3600, jdc...)" autocomplete="off" spellcheck="false">
-          <select id="device-select" aria-label="Danh sách router hỗ trợ ImageBuilder"></select>
+          <input id="device-search" type="search" placeholder="Tìm router... (tuf-ax6000, zx7981pd, jdc...)" autocomplete="off" spellcheck="false">
+          <select id="device-select" aria-label="Danh sách router"></select>
         </div>
-        <p id="device-flash-note" class="muted">Đang tải danh sách thiết bị từ Firmware Finder...</p>
+        <p id="device-flash-note" class="muted hidden"></p>
       </section>
 
-      <section class="panel" aria-label="Tích chọn gói LuCI cần thêm">
+      <section class="panel" aria-label="Chọn gói LuCI">
         <div class="tabs" role="tablist">
           <button type="button" class="tab-btn active" id="tab-curated" role="tab" aria-selected="true">
-            ✅ Tùy chỉnh nhanh (Tích chọn) <span class="badge" id="count-curated">0</span>
+            Chọn gói <span class="badge" id="count-curated">0</span>
           </button>
           <button type="button" class="tab-btn" id="tab-kiddin9" role="tab" aria-selected="false">
-            📦 Kho mở rộng kiddin9/op-packages <span class="badge" id="count-kiddin9">498</span>
+            Kho mở rộng <span class="badge" id="count-kiddin9">498</span>
           </button>
         </div>
 
         <div id="panel-form">
           <div class="form-group">
-            <label class="field" for="manual-pkgs">
-              <span class="group-label">Gói tùy chọn thêm <small class="muted">(cách nhau bằng dấu cách, ví dụ: <code>luci-app-aria2 luci-app-ddns</code>)</small></span>
-              <textarea id="manual-pkgs" rows="2" placeholder="Ví dụ: luci-app-adguardhome luci-app-tailscale-community luci-theme-alpha" spellcheck="false"></textarea>
-            </label>
+            <textarea id="manual-pkgs" rows="2" placeholder="Gõ tên gói cách nhau bằng dấu cách (vd: luci-app-aria2 luci-app-ddns)" spellcheck="false"></textarea>
             <div class="quick-bar">
-              <input id="search-input" type="search" placeholder="Lọc nhanh tên gói..." autocomplete="off" spellcheck="false">
-              <div class="presets" id="preset-bar" role="group" aria-label="Bộ gói chọn nhanh">
-                <button type="button" class="preset-btn" data-preset="lite">⚡ Cơ bản nhẹ</button>
-                <button type="button" class="preset-btn" data-preset="mesh">📡 Đo mạng &amp; Mesh</button>
-                <button type="button" class="preset-btn" data-preset="full">🧰 Đầy đủ nhẹ (9 gói)</button>
-                <button type="button" class="preset-btn preset-clear" data-preset="clear">Bỏ chọn hết</button>
+              <input id="search-input" type="search" placeholder="Lọc nhanh..." autocomplete="off" spellcheck="false">
+              <div class="presets" id="preset-bar" role="group" aria-label="Chọn nhanh">
+                <button type="button" class="preset-btn" data-preset="lite">Nhẹ</button>
+                <button type="button" class="preset-btn" data-preset="mesh">Mesh</button>
+                <button type="button" class="preset-btn" data-preset="full">Đầy đủ (9)</button>
+                <button type="button" class="preset-btn preset-clear" data-preset="clear">Xóa hết</button>
               </div>
             </div>
           </div>
 
           <div class="form-group">
-            <div class="group-label">🌐 Proxy &amp; VPN <small class="muted">(chỉ nên chọn 1 trình proxy mỗi bản build · PassWall 2 có sẵn ROM Nightly riêng)</small></div>
+            <div class="group-label">🌐 Proxy &amp; VPN</div>
             <div id="row-proxy" class="chk-row"></div>
           </div>
 
@@ -76,40 +70,37 @@
           </div>
 
           <div class="form-group">
-            <div class="group-label">🎨 Giao diện (Themes)</div>
+            <div class="group-label">🎨 Giao diện</div>
             <div id="row-theme" class="chk-row"></div>
           </div>
 
           <div class="form-group">
-            <div class="group-label">🛠️ Mạng, Giám sát, Lưu trữ &amp; Tiện ích</div>
+            <div class="group-label">🛠️ Mạng &amp; Tiện ích</div>
             <div id="row-tools" class="chk-row"></div>
           </div>
 
           <details class="compact-details" id="defaults-details">
-            <summary>Gói có sẵn &amp; cấu hình lần đầu (uci-defaults)</summary>
-            <p class="muted">Mọi bản ROM đều đã tích hợp sẵn LuCI Tiếng Việt, <code>luci-app-doanduy-modem</code>, <code>curl</code>, <code>wget-ssl</code>, <code>uqmi</code>, <code>umbim</code>, <code>sms-tool</code>. Cấu hình thêm khi khởi động lần đầu (chạy local, không gửi mật khẩu lên GitHub):</p>
+            <summary>Cấu hình IP / Hostname</summary>
             <div class="form-row">
               <label class="field">
-                <span>IP LAN mặc định</span>
+                <span>IP LAN</span>
                 <input id="lan-ip" type="text" value="192.168.1.1" placeholder="192.168.1.1">
               </label>
               <label class="field">
-                <span>Tên thiết bị (Hostname)</span>
+                <span>Hostname</span>
                 <input id="hostname" type="text" value="OpenWrt-Doanduy" placeholder="OpenWrt-Doanduy">
               </label>
             </div>
             <pre id="uci-preview" class="code-box" tabindex="0"></pre>
-            <button type="button" id="copy-uci" class="btn-secondary">Sao chép script uci-defaults</button>
+            <button type="button" id="copy-uci" class="btn-secondary">Sao chép</button>
             <span id="copy-uci-status" class="status-inline" role="status"></span>
           </details>
         </div>
 
         <div id="panel-kiddin9" class="hidden" role="tabpanel" aria-labelledby="tab-kiddin9">
-          <p class="notice-warn">
-            <strong>Lưu ý tương thích:</strong> Đây là toàn bộ ứng viên từ <code>kiddin9/op-packages</code>. Không kéo cả 498 gói trực tiếp vào feed chính để tránh ghi đè <code>firewall4</code>, <code>nss</code> hoặc <code>wpad</code>. Bấm <strong>Xem nguồn</strong> hoặc <strong>Đề xuất thêm</strong> để kiểm tra phụ thuộc trước khi đưa vào whitelist ImageBuilder.
-          </p>
+          <p class="notice-warn">Danh mục 498 gói từ <code>kiddin9/op-packages</code>. Bấm <strong>Xem nguồn</strong> hoặc <strong>Đề xuất thêm</strong> trước khi thêm vào whitelist.</p>
           <div id="kiddin9-list" class="ext-list"></div>
-          <button type="button" id="btn-more-kiddin9" class="btn-secondary hidden">Hiển thị thêm gói</button>
+          <button type="button" id="btn-more-kiddin9" class="btn-secondary hidden">Hiển thị thêm</button>
         </div>
       </section>
     </div>
@@ -118,86 +109,66 @@
       <section class="panel sticky-card" aria-labelledby="build-title">
         <div class="default-roms-box" id="default-roms-box">
           <div class="dl-head">
-            <h3>💿 ROM mặc định (Nightly)</h3>
-            <a id="default-roms-all" class="dl-all-link" href="../">Xem Firmware Finder ↗</a>
+            <h3>💿 ROM mặc định</h3>
+            <a id="default-roms-all" class="dl-all-link" href="../">Tất cả ↗</a>
           </div>
-          <p class="muted">Tải ngay bản Thuần hoặc PassWall 2 gốc. Chỉ cần tích chọn gói ở bên trái khi muốn build thêm LuCI mới.</p>
           <div id="default-roms" class="default-roms-list">
-            <small class="muted">Đang tải ROM mặc định cho thiết bị...</small>
+            <small class="muted">Đang tải...</small>
           </div>
         </div>
 
-        <h2 id="build-title">🔧 Build thêm LuCI đã chọn</h2>
+        <h2 id="build-title">🔧 Build ROM</h2>
         <div class="size-meter">
           <div class="size-meter-top">
-            <span id="sel-count">0 gói đã chọn</span>
-            <span id="sel-size">0 KB ước tính</span>
+            <span id="sel-count">0 gói</span>
+            <span id="sel-size">0 KB</span>
           </div>
           <div class="meter-track"><div id="meter-fill" class="meter-fill"></div></div>
-          <small id="storage-note" class="muted">Chưa chọn gói thêm nào — hãy tích chọn ở bên trái.</small>
+          <small id="storage-note" class="muted hidden"></small>
         </div>
 
         <output id="selection" class="selected-tags" aria-live="polite"></output>
 
         <div class="actions">
-          <p id="status" class="status-box" aria-live="polite">Đang kiểm tra bản nền và ảnh sysupgrade...</p>
-          <button type="button" id="direct-build" class="btn-primary hidden">🚀 Build ROM ngay (không chuyển trang)</button>
-          <a id="request" class="btn-primary hidden" target="_blank" rel="noopener noreferrer">🚀 Build ROM này trên GitHub</a>
-          <button type="button" id="wait-build" class="btn-secondary hidden">🔄 Đợi &amp; hiện link tải sau khi xong</button>
+          <button type="button" id="direct-build" class="btn-primary btn-big hidden">🚀 Build ROM</button>
+          <a id="request" class="btn-primary btn-big hidden" target="_blank" rel="noopener noreferrer">🚀 Build ROM</a>
           <div id="live-result" class="live-result hidden" aria-live="polite"></div>
-          <a id="run-link" class="btn-secondary" href="https://github.com/Doanduy09/Duydoan-LuCI-Catalog/actions/workflows/custom-imagebuilder.yml" target="_blank" rel="noopener noreferrer">Theo dõi GitHub Actions ↗</a>
+          <button type="button" id="wait-build" class="btn-secondary hidden">Chờ &amp; lấy link tải</button>
+        </div>
+
+        <div class="mini-tools">
           <details class="cli-box" id="token-box">
-            <summary id="token-summary">🔑 Bật build thẳng không chuyển trang (lưu riêng trên máy này)</summary>
+            <summary id="token-summary">🔑 Token build thẳng</summary>
             <div class="cli-inner">
-              <small class="muted">Dán <strong>Fine-grained Token</strong> của riêng repo <code>Duydoan-LuCI-Catalog</code> (quyền <code>Actions: Read and write</code>). Token chỉ lưu trong trình duyệt này (<code>localStorage</code>), không bao giờ gửi lên GitHub Pages.</small>
               <input id="gh-token-input" type="password" placeholder="github_pat_..." autocomplete="off" spellcheck="false">
               <div class="token-actions">
-                <button type="button" id="save-token" class="btn-secondary">Lưu Token</button>
-                <button type="button" id="clear-token" class="btn-secondary">Xóa Token</button>
+                <button type="button" id="save-token" class="btn-secondary">Lưu</button>
+                <button type="button" id="clear-token" class="btn-secondary">Xóa</button>
               </div>
               <small id="token-status" class="status-inline" role="status"></small>
-              <a class="dl-all-link" href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener noreferrer">Tạo Fine-grained Token trên GitHub ↗</a>
+              <a class="dl-all-link" href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener noreferrer">Tạo Token (1 repo: Duydoan-LuCI-Catalog, Actions R/W) ↗</a>
             </div>
           </details>
+
+          <details class="cli-box" id="custom-history-box">
+            <summary id="custom-history-summary">📦 Lịch sử build</summary>
+            <div class="history-inner">
+              <div id="direct-downloads" class="build-cards">
+                <small class="muted">Đang tải...</small>
+              </div>
+              <a id="releases-all" class="dl-all-link" href="https://github.com/Doanduy09/Duydoan-LuCI-Catalog/releases/tag/custom-roms" target="_blank" rel="noopener noreferrer">Kho custom-roms ↗</a>
+            </div>
+          </details>
+
           <details class="cli-box" id="cli-box">
-            <summary>Hoặc chạy bằng lệnh CLI (gh workflow run)</summary>
+            <summary>CLI</summary>
             <div class="cli-inner">
               <pre id="command" class="code-box" tabindex="0"></pre>
-              <button type="button" id="copy" class="btn-secondary">Sao chép lệnh gh workflow run</button>
+              <button type="button" id="copy" class="btn-secondary">Sao chép lệnh</button>
               <p id="copy-status" class="status-inline" role="status"></p>
             </div>
           </details>
         </div>
-
-        <details class="rollback-box" id="custom-history-box">
-          <summary id="custom-history-summary">📦 Lịch sử bản build tùy biến</summary>
-          <div class="history-inner">
-            <div class="dl-head">
-              <small class="muted">Các bản đã đóng gói riêng trước đây</small>
-              <a id="releases-all" class="dl-all-link" href="https://github.com/Doanduy09/Duydoan-LuCI-Catalog/releases/tag/custom-roms" target="_blank" rel="noopener noreferrer">Kho custom-roms ↗</a>
-            </div>
-            <div id="direct-downloads" class="build-cards">
-              <small class="muted">Đang tải danh sách firmware có sẵn...</small>
-            </div>
-          </div>
-        </details>
-
-        <details class="rollback-box">
-          <summary>Hoặc tải bản Artifact qua GitHub Actions / CLI</summary>
-          <ol class="dl-steps">
-            <li>Chạy lệnh build phía trên (<strong>~1–1.5 phút</strong> lần đầu, <strong>~9s</strong> khi trúng cache).</li>
-            <li>Sau khi xong, toàn bộ file (<code>sysupgrade</code>, <code>factory</code>/<code>initramfs</code> nếu có, <code>manifest</code>, <code>SHA256SUMS</code>) tự hiện ở mục <strong>Lịch sử bản build tùy biến</strong> phía trên.</li>
-          </ol>
-          <pre id="dl-command" class="code-box" tabindex="0">gh run download &lt;RUN_ID&gt; --repo Doanduy09/Duydoan-LuCI-Catalog</pre>
-        </details>
-
-        <details class="rollback-box">
-          <summary>⏪ Khôi phục bản giao diện cũ</summary>
-          <p>Nếu cần quay về bản Firmware Finder trước khi thêm mục tùy chọn LuCI:</p>
-          <pre class="code-box">git fetch origin
-git checkout -B master backup/portal-before-luci-builder-20261221
-git push origin master --force-with-lease</pre>
-        </details>
       </section>
     </aside>
   </main>
