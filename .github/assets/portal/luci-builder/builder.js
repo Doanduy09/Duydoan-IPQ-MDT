@@ -419,6 +419,13 @@ let pollTimer = null;
 let countdownTimer = null;
 // Match the filename contract in jdc_image.artifact_label, including cached
 // builds where the same packages were requested in a different order.
+function isCustomAsset(asset) {
+  if (!asset?.name || !/^[a-zA-Z0-9_+.-]+$/.test(asset.name) || !(asset.size > 0)) return false;
+  const base = `https://github.com/${CATALOG_REPO}/releases/download/custom-roms/`;
+  return asset.browser_download_url === base + asset.name ||
+    asset.browser_download_url === base + encodeURIComponent(asset.name);
+}
+
 async function firmwareMatcher(profile, packages) {
   const labels = packages.map(name => name.replace(/^luci-app-/, "").replace(/^luci-/, ""));
   let expected = labels.join("-");
@@ -430,7 +437,7 @@ async function firmwareMatcher(profile, packages) {
   }
   const prefix = `doanduy-custom-${profile}-`;
   return asset => {
-    if (!asset?.browser_download_url || !(asset.size > 0) || !/\.(bin|itb|ubi|img\.gz)$/i.test(asset.name)) return false;
+    if (!isCustomAsset(asset) || !/\.(bin|itb|ubi|img\.gz)$/i.test(asset.name)) return false;
     const stem = buildStem(asset.name);
     if (!stem.startsWith(prefix)) return false;
     const label = stem.slice(prefix.length);
@@ -468,8 +475,7 @@ function fmtClock(sec) {
 }
 function renderCountdownBox(box, title, startMs, runUrl = "") {
   const update = () => {
-    const rem = 90 - Math.floor((Date.now() - startMs) / 1000);
-    const clockText = rem >= 0 ? fmtClock(rem) : `+${fmtClock(rem)}`;
+    const clockText = fmtClock(Math.floor((Date.now() - startMs) / 1000));
     const clockEl = box.querySelector(".countdown");
     if (clockEl) clockEl.textContent = clockText;
   };
@@ -478,7 +484,7 @@ function renderCountdownBox(box, title, startMs, runUrl = "") {
   box.replaceChildren(...[
     el("div", { class: "live-head" }, [
       el("strong", { text: title }),
-      el("span", { class: "countdown", text: fmtClock(90) }),
+      el("span", { class: "countdown", text: fmtClock(0), title: "Thời gian đã chờ" }),
     ]),
     runUrl ? el("a", { class: "dl-all-link", href: runUrl, target: "_blank", rel: "noopener noreferrer", text: "Log ↗" }) : null,
   ].filter(Boolean));
@@ -486,7 +492,7 @@ function renderCountdownBox(box, title, startMs, runUrl = "") {
   countdownTimer = setInterval(update, 1000);
   update();
 }
-function renderDoneBox(box, fws) {
+function renderDoneBox(box, fws, runUrl) {
   box.className = "live-result";
   box.classList.remove("hidden");
   box.replaceChildren(
@@ -495,6 +501,7 @@ function renderDoneBox(box, fws) {
       el("span", { class: "dl-row-label", text: fileBadge(a.name) }),
       el("span", { class: "dl-row-size", text: fmtBytesMb(a.size) }),
     ])),
+    el("a", { class: "dl-all-link", href: runUrl, target: "_blank", rel: "noopener noreferrer", text: "Xem trên GitHub ↗" }),
   );
 }
 
@@ -633,15 +640,17 @@ async function watchBuild(mode) {
       }
       if (files.length) {
         stopBuildWatcher();
-        const updated = [...files, ...meta];
+        const updated = [...meta.filter(isCustomAsset), ...files];
         const assets = new Map(updated.map(a => [a.name, a]));
         state.releaseAssets = [...assets.values(),
           ...(state.releaseAssets || []).filter(a => !assets.has(a.name))];
         renderDirectDownloads();
-        renderDoneBox(box, files);
+        renderDoneBox(box, files, runUrl);
         return;
       }
-      if (failures) renderCountdownBox(box, title, start, runUrl);
+      if (runComplete) {
+        renderCountdownBox(box, "GitHub đã build xong · Đang chờ đồng bộ file ROM phù hợp", start, runUrl);
+      } else if (failures) renderCountdownBox(box, title, start, runUrl);
       failures = 0;
     } catch (error) {
       if (signal.aborted) return;
@@ -795,6 +804,8 @@ function renderDeviceSelect() {
 }
 
 function buildStem(name) {
+  const extra = String(name || "").match(/^(.+?)-(?:squashfs-|initramfs-)?(?:kernel|recovery)\.(?:bin|itb|ubi|img\.gz)$/i);
+  if (extra) return extra[1];
   let s = String(name || "");
   for (const suf of [
     "-squashfs-sysupgrade.bin", "-squashfs-sysupgrade.itb", "-squashfs-sysupgrade.img.gz",
@@ -802,7 +813,7 @@ function buildStem(name) {
     "-squashfs-combined-efi.img.gz", "-squashfs-combined.img.gz",
     "-combined-efi.img.gz", "-combined.img.gz",
     "-squashfs-factory.bin", "-squashfs-factory.ubi", "-factory.bin", "-factory.ubi",
-    "-initramfs-kernel.bin", "-initramfs.itb", "-initramfs.bin",
+    "-initramfs.itb", "-initramfs.bin",
     ".evidence.json", ".manifest", ".sha256sums", ".bin", ".itb", ".ubi", ".img.gz",
   ]) {
     if (s.toLowerCase().endsWith(suf)) {
@@ -839,6 +850,8 @@ function fileBadge(name) {
   if (n.includes("combined")) return "⬇️ Combined BIOS";
   if (n.includes("factory")) return "⬇️ Factory";
   if (n.includes("initramfs")) return "⬇️ Initramfs";
+  if (/-kernel\./.test(n)) return "⬇️ Kernel";
+  if (/-recovery\./.test(n)) return "⬇️ Recovery";
   return `⬇️ ${name}`;
 }
 
@@ -859,7 +872,7 @@ function renderDirectDownloads() {
   const sum = document.getElementById("custom-history-summary");
   if (!box) return;
   box.replaceChildren();
-  const assets = state.releaseAssets || [];
+  const assets = (state.releaseAssets || []).filter(isCustomAsset);
   const pid = (state.profile || "").toLowerCase();
   const matchesProfile = (name) => {
     const n = name.toLowerCase();
