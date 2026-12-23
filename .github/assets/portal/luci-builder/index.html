@@ -141,11 +141,16 @@
 
         <div class="actions">
           <p id="status" class="status-box" aria-live="polite">Đang kiểm tra bản nền và ảnh sysupgrade...</p>
-          <a id="request" class="btn-primary hidden" target="_blank" rel="noopener noreferrer">🚀 Gửi yêu cầu build trên GitHub</a>
+          <a id="request" class="btn-primary hidden" target="_blank" rel="noopener noreferrer">🚀 Build ROM này trên GitHub</a>
           <a id="run-link" class="btn-secondary" href="https://github.com/Doanduy09/Duydoan-LuCI-Catalog/actions/workflows/custom-imagebuilder.yml" target="_blank" rel="noopener noreferrer">Theo dõi GitHub Actions ↗</a>
-          <pre id="command" class="code-box" tabindex="0"></pre>
-          <button type="button" id="copy" class="btn-secondary">Sao chép lệnh gh workflow run</button>
-          <p id="copy-status" class="status-inline" role="status"></p>
+          <details class="cli-box" id="cli-box">
+            <summary>Hoặc chạy bằng lệnh CLI (gh workflow run)</summary>
+            <div class="cli-inner">
+              <pre id="command" class="code-box" tabindex="0"></pre>
+              <button type="button" id="copy" class="btn-secondary">Sao chép lệnh gh workflow run</button>
+              <p id="copy-status" class="status-inline" role="status"></p>
+            </div>
+          </details>
         </div>
 
         <details class="rollback-box" id="custom-history-box">

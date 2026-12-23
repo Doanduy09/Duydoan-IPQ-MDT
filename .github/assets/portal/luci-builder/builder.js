@@ -395,8 +395,11 @@ function renderSummary() {
   copyBtn.disabled = false;
   if (state.ibTag) {
     cmdEl.textContent = `gh workflow run custom-imagebuilder.yml --repo ${CATALOG_REPO} -f ib_tag=${state.ibTag} -f target=${state.target} -f profile=${state.profile} -f packages=${spec}`;
-    reqEl.removeAttribute("href");
-    reqEl.classList.add("hidden");
+    const issue = new URL(`https://github.com/${CATALOG_REPO}/issues/new`);
+    issue.searchParams.set("title", `Custom build ${state.profile} | ${state.ibTag} | ${state.target} | ${spec}`);
+    issue.searchParams.set("body", `Yêu cầu build ROM tùy biến cho **${state.deviceName || state.profile}** (\`${state.profile}\`).\n\n- ImageBuilder: \`${state.ibTag}\`\n- Target: \`${state.target}\`\n- Gói LuCI (${chosen.length}): \`${spec}\`\n\n👉 Bấm **Create** / **Submit new issue** để GitHub Actions tự động đóng gói (~1–1.5 phút).`);
+    reqEl.href = issue.toString();
+    reqEl.classList.remove("hidden");
     return;
   }
   const baseArg = state.baseRun ? ` -f base_run_id=${state.baseRun}` : "";
