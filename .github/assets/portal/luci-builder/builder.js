@@ -173,6 +173,7 @@ function renderSummary() {
   } else {
     chosen.forEach((p) => tagsEl.appendChild(el("span", { class: "sel-tag", text: p.name })));
   }
+  renderTopSuggestions();
 
   const spec = chosen.map((p) => p.name).join(",");
   const cmdEl = document.getElementById("command");
@@ -611,7 +612,6 @@ function renderTopSuggestions() {
               if (state.selected.has(s.name)) state.selected.delete(s.name);
               else state.selected.add(s.name);
               renderCurated();
-              renderTopSuggestions();
               renderSummary();
             },
           })
