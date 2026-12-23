@@ -476,6 +476,14 @@ jobs:
                       if (src_dir / "Makefile").is_file():
                           shutil.copytree(src_dir, dest_root / name, symlinks=True)
                           print(f">> [IB] Cherry-picked {name} from {repo}@{commit[:8]}")
+                  mosdns_feed = Path("feeds/packages/net/mosdns")
+                  if "luci-app-mosdns" in safe_picks and (mosdns_feed / "Makefile").is_file() and "etc/init.d/mosdns" in (mosdns_feed / "Makefile").read_text(encoding="utf-8", errors="ignore"):
+                      subprocess.run(["git", "-C", str(src), "sparse-checkout", "add", "mosdns"], check=True)
+                      mosdns_src = src / "mosdns"
+                      if (mosdns_src / "Makefile").is_file():
+                          shutil.rmtree(mosdns_feed)
+                          shutil.copytree(mosdns_src, mosdns_feed, symlinks=True)
+                          print(f">> [IB] Replaced feeds/packages/net/mosdns with binary-only {repo}@{commit[:8]}/mosdns (prevents /etc/init.d/mosdns apk clash)")
           PYEOF
             rm -rf tmp/.packageinfo tmp/info
             sed -i -E '/^CONFIG_IB(=|_STANDALONE=)|^# CONFIG_IB(_STANDALONE)? is not set/d' .config
