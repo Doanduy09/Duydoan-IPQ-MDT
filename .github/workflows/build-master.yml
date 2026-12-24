@@ -20,6 +20,7 @@ on:
           - ramips-mt7621
           - ipq40xx-generic
           - x86-64
+          - airoha-en7523
       modem_revision:
         description: 'Commit modem để build thử (40 ký tự, yêu cầu release=false)'
         required: false
@@ -191,16 +192,26 @@ jobs:
                   "target_dir": "bin/targets/x86/64",
                   "tag_prefix": f"{prefix}-x86-64",
                   "release_title": "[K6.18 · x86-64] Soft-Router & VM (UEFI+BIOS)",
+              },
+              {
+                  "ref": branch_ref,
+                  "id": "airoha-en7523",
+                  "title": f"Airoha EN7523 AX3000 (ARMv7 K6.18 | MT7916 + MT7530 + NPU){badge}",
+                  "job_title": f"[master] Airoha EN7523 AX3000 (K6.18){badge}",
+                  "config": "airoha_en7523.config",
+                  "target_dir": "bin/targets/airoha/en7523",
+                  "tag_prefix": f"{prefix}-Airoha-EN7523",
+                  "release_title": "[K6.18 · EN7523] Airoha EN7523 AX3000 Router",
               }
           ]
 
           if target == "all":
-              selected = items
+              selected = [t for t in items if t["id"] != "airoha-en7523"]
           else:
               selected = [t for t in items if t["id"] == target]
 
           if not selected:
-              raise SystemExit(f"Target {target!r} is unavailable on {branch_ref}; choose all, mediatek-filogic, mediatek-mt7622, qualcommax-ipq50xx, ramips-mt7621, ipq40xx-generic, or x86-64")
+              raise SystemExit(f"Target {target!r} is unavailable on {branch_ref}; choose all, mediatek-filogic, mediatek-mt7622, qualcommax-ipq50xx, ramips-mt7621, ipq40xx-generic, x86-64, or airoha-en7523")
 
           for idx, it in enumerate(selected):
               it["save_shared_dl"] = (idx == 0)
