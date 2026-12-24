@@ -1,5 +1,18 @@
 // Match complete source strings. Unrecognized release data stays in the source language.
 const labels = new Map([
+  ["Trình quản lý modem","Modem manager"],
+  ["Không cài trình quản lý","No modem manager"],
+  ["Build từ mã nguồn MDT","Build from MDT source"],
+  ["Chỉ dành cho người có quyền chạy GitHub Actions. Gói tùy chọn, IP và hostname của chế độ nhanh không được áp dụng.","Requires GitHub Actions access. Quick build packages, IP and hostname do not apply."],
+  ["Không kèm bộ DoanDuy Mesh, OTA, Multi-WAN và quản lý truy cập. Driver nền có thể vẫn còn.","Excludes DoanDuy Mesh, OTA, Multi-WAN and access control. Base drivers may remain."],
+  ["QModem thử nghiệm, chỉ dùng phi thương mại. Chưa kiểm chứng phần cứng.","Experimental QModem for noncommercial use only. Hardware unverified."],
+  ["Driver modem","Modem driver"],
+  ["Tự động","Automatic"],
+  ["Tác vụ","Action"],
+  ["Kiểm tra cấu hình","Check configuration"],
+  ["Biên dịch ROM thử nghiệm","Compile experimental firmware"],
+  ["Chạy lệnh bằng GitHub CLI hoặc nhập các giá trị dưới đây vào Run workflow trên master. ROM thử nghiệm lưu ở Artifacts trong 3 ngày.","Use GitHub CLI or enter the values below in Run workflow on master. Experimental images are stored in Artifacts for 3 days."],
+  ["Đã sao chép lệnh.","Command copied."],
   ["Trạng thái hệ thống","System status"],
   ["So sánh hai bản ROM","Compare two firmware images"],
   ["Lưu bộ gói cho máy này","Save packages for this device"],

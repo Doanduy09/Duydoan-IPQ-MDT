@@ -104,3 +104,12 @@ gói đã dùng để build.
 - ROM tùy chỉnh là bản thử nghiệm và được công khai. Issue của chủ kho cũng công khai IP và hostname nếu điền. Tránh đưa thông tin nhạy cảm vào bản build. Chỉ mục Catalog mới chỉ ghi cờ tùy chỉnh mạng. Dữ liệu cũ có thể thiếu nhánh hoặc mã lần chạy.
 - [Trạng thái](https://doanduy09.github.io/Duydoan-IPQ-MDT/luci-builder/status.html) kiểm tra kết nối ngay trên trình duyệt. Nếu relay lỗi, kiểm tra GitHub Actions trước khi dùng CLI hoặc token để tránh gửi trùng. Đường dự phòng vẫn cần GitHub Actions.
 - Nhãn Stable cần tiêu đề phát hành bắt đầu bằng [Stable] và không phải bản phát hành thử. Hardware Verified cần báo cáo thử thực tế gắn với SHA-256 của tệp. Luôn đối chiếu mã băm và đúng bố cục phân vùng trước khi nạp.
+
+## Chọn trình quản lý modem
+
+Trong [LuCI Builder](https://doanduy09.github.io/Duydoan-IPQ-MDT/luci-builder/), chọn thiết bị, nhánh và trình quản lý. DoanDuy giữ đường build nhanh hiện tại. Chọn QModem Next hoặc không cài trình quản lý sẽ chuyển sang [MDT modem selection](https://github.com/Doanduy09/Duydoan-IPQ-MDT/actions/workflows/modem-source.yml). Có thể chọn build từ mã nguồn cho DoanDuy.
+
+- Dùng tài khoản có quyền chạy workflow trên master. Sao chép lệnh GitHub CLI trong Builder hoặc nhập đúng các trường vào Run workflow. Chạy `defconfig_only` trước để kiểm tra lựa chọn gói và giới hạn flash. Chọn `build` để biên dịch một thiết bị. Tải tệp kèm SHA256SUMS, manifest và build.json tại Artifacts trong 3 ngày. Không tự phát hành hay cập nhật OTA.
+- Phiên bản mã nguồn được cố định theo 6 nhánh trong [modem_source.py](.github/scripts/modem_source.py). Chỉ các target master có tùy chọn master-passwall. Gói, IP LAN và hostname của ImageBuilder không áp dụng cho workflow này.
+- QModem Next thử nghiệm, [giấy phép giới hạn sử dụng thương mại](https://github.com/FUjr/QModem/blob/cf4185da37e4b4c55d91508b359baaccb0ed8a86/LICENSE). Chế độ auto chọn NSS RAWIP trên IPQ807x, Vendor USB trên IPQ60xx jdcloud_re-cs-02 và Generic cho thiết bị còn lại. NSS có thể bị từ chối nếu profile bắt buộc driver khác. Hãy kiểm tra cả cổng vật lý và modem. Cấu hình đạt chưa chứng minh khả năng kết nối hoặc tốc độ.
+- Hai lựa chọn ngoài DoanDuy không có bộ Mesh, OTA, Multi-WAN và kiểm soát truy cập đi kèm gói DoanDuy. Chế độ none vẫn có thể chứa driver và công cụ mạng nền.

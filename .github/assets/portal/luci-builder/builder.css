@@ -499,3 +499,10 @@ textarea {
 .health-card[data-ok="true"] output { color:var(--ok-text); }
 .health-card[data-ok="false"] output { color:var(--warn-text); }
 @media(max-width:540px){ #compare-grid { grid-template-columns: minmax(0,1fr); } }
+
+#source-choice, #source-pw { display:block; margin:12px 0; font-size:.9rem; }
+#source-panel p { font-size:.9rem; line-height:1.55; }
+#source-command { white-space:pre-wrap; overflow-wrap:anywhere; }
+#source-panel .dl-all-link, #source-status { display:block; margin-top:10px; }
+#source-panel .field, #source-panel select, #modem-manager { max-width:100%; width:100%; }
+#source-panel select, #modem-manager { border:1px solid var(--line); border-radius:8px; padding:10px; color:inherit; background:var(--surface); }

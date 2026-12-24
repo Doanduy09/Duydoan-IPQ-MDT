@@ -13,6 +13,7 @@ const groups = [
   "Duydoan-6.12-Filogic-MT7981-HNAT-WED-Passwall",
   "Duydoan-Master-MediaTek-Filogic-All",
   "Duydoan-WiFi7-QualcommBE-IPQ95xx",
+  "Duydoan-6.12-FullNSS-IPQ807x", "Duydoan-6.12-FullNSS-IPQ60xx",
 ].map((key, i) => ({
   key, passwall: i === 1, kernel: i < 2 ? "6.12" : "6.18",
   short_label: i < 2 ? "25.12" : "K6.18", dl_base: "https://portal.test/rom/" + i + "/",
@@ -23,6 +24,9 @@ const devices = [stock, stock + "-ubootmod", "xiaomi_be7000", "asus_rt-ax59u",
     g, f: [[pid + "-sysupgrade.bin", "sysupgrade", 1024]],
   })),
 }));
+for (const [pid,g] of [["xiaomi_ax3600",4],["jdcloud_re-cs-02",5]]) {
+  devices.push({pid,name:pid,builds:[{g,f:[[pid+".bin","sysupgrade",1024]]}]});
+}
 const assets = [1, 4, 6].map(i => {
   const name = "doanduy-custom-" + devices[i].pid + "-sqm-sysupgrade.bin";
   return { name, size: 1024, browser_download_url:
@@ -104,6 +108,26 @@ async function check(browser, width) {
   assert.match(await page.locator("#default-roms a").getAttribute("href"), /rom\/2\//);
   assert.ok((await id("command").textContent()).includes(master));
   assert.match(await id("uci-preview").textContent(), /192\.168\.10\.1/);
+  assert.equal(await id("modem-manager").inputValue(), "doanduy");
+  await id("modem-manager").selectOption("qmodem");
+  assert.ok(await build.isHidden());
+  assert.ok(await page.locator("#qm-driver option[value=nss]").isDisabled());
+  await build.dispatchEvent("click");
+  assert.equal(posts.length, 0);
+  assert.match(await id("source-command").textContent(), /target=filogic .*manager=qmodem .*mode=defconfig_only/);
+  await id("source-passwall").check();
+  await id("source-mode").selectOption("build");
+  assert.match(await id("source-command").textContent(), /passwall=true -f mode=build/);
+  assert.doesNotMatch(await id("source-command").textContent(), /192\.168|Duy-Test|sqm/);
+  await page.locator(".portal-language [lang=en]").click();
+  assert.match(await id("suite-warning").innerText(), /Excludes/);
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  await page.locator(".portal-language [lang=vi]").click();
+  await id("modem-manager").selectOption("none");
+  assert.match(await id("source-command").textContent(), /manager=none/);
+  assert.ok(await id("qm-driver").isHidden());
+  await id("modem-manager").selectOption("doanduy");
+  assert.ok(await build.isVisible());
   await id("save-kit").click();
   await id("manual-pkgs").fill("luci-app-sqm luci-app-sqmm");
   assert.ok(await build.isDisabled());
@@ -139,7 +163,16 @@ async function check(browser, width) {
   await page.goto(base + "?profile=" + stock + "&ib_tag=" + master);
   await ready();
   assert.equal(await id("ib-select").inputValue(), master);
+  await select("xiaomi_ax3600");
+  await id("modem-manager").selectOption("qmodem");
+  await id("qm-driver").selectOption("nss");
+  assert.match(await id("source-command").textContent(), /target=ipq807x .*driver=nss/);
+  await select("jdcloud_re-cs-02");
+  assert.match(await id("source-command").textContent(), /target=ipq60xx .*driver=auto/);
+  assert.match(await id("resolved-driver").textContent(), /Vendor USB/);
+  assert.ok(await page.locator("#qm-driver option[value=nss]").isDisabled());
   await id("device-search").fill("no-match");
+  assert.equal(await id("source-command").textContent(),"");
   assert.equal(await id("device-select").inputValue(), "");
   assert.ok(await id("ib-select").isHidden());
   assert.equal(posts.length, 1);

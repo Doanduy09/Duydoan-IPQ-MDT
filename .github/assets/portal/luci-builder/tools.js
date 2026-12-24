@@ -95,6 +95,14 @@ function compareImages() {
 }
 
 function initTools() {
+  for (const id of ["modem-manager","source-toggle","qm-driver","source-passwall","source-mode"]) {
+    ui(id).onchange = () => {
+      if (id === "modem-manager") ui("source-toggle").checked = false;
+      renderSource();
+    };
+  }
+  ui("source-copy").onclick = () => copyFrom("source-command", "source-status", "Đã sao chép lệnh.");
+  renderSource();
   fetch("image-limits.json").then(r=>r.json()).then(data=>{
     limits=data.masterKiB || {};
     if (state.catalog) renderSummary();
@@ -124,7 +132,7 @@ function initTools() {
   }
   ui("owner-issue").onclick = ()=>{
     const {badIp,badHost,net}=readNetwork();
-    if (!ui("request").href || badIp || badHost || invalidPackages.length || buildController) return;
+    if (sourceBuild() || !ui("request").href || badIp || badHost || invalidPackages.length || buildController) return;
     const url=new URL(ui("request").href);
     if (Object.keys(net).length) {
       if (!confirm(document.documentElement.lang==="en"?"Publish the current LAN IP or hostname in a public GitHub Issue?":"Công khai IP LAN hoặc hostname hiện tại trong Issue GitHub?")) return;
@@ -152,4 +160,50 @@ function releaseStatus(g) {
     }
   };
   return button;
+}
+
+function sourceBuild() {
+  return ui("modem-manager").value !== "doanduy" || ui("source-toggle").checked;
+}
+
+function renderSource() {
+  const manager = ui("modem-manager").value;
+  const enabled = sourceBuild();
+  ui("source-choice").classList.toggle("hidden", manager !== "doanduy");
+  ui("source-panel").classList.toggle("hidden", !enabled);
+  ui("quick-panel").classList.toggle("hidden", enabled);
+  ui("quick-build").classList.toggle("hidden", enabled);
+  ui("source-status").textContent = "";
+  ui("source-command").textContent = "";
+  ui("source-copy").disabled = true;
+  if (!enabled) return;
+  ui("suite-warning").classList.toggle("hidden", manager === "doanduy");
+  ui("qm-settings").classList.toggle("hidden", manager !== "qmodem");
+  const targets = {
+    "qualcommax/ipq807x":"ipq807x", "qualcommax/ipq60xx":"ipq60xx",
+    "qualcommbe/ipq53xx":"ipq53xx", "qualcommbe/ipq95xx":"ipq95xx",
+    "rockchip/armv8":"armv8", "mediatek/mt7622":"mt7622", "qualcommax/ipq50xx":"ipq50xx",
+    "ipq40xx/generic":"ipq40xx", "ramips/mt7621":"mt7621", "x86/64":"x86",
+  };
+  const target = state.target === "mediatek/filogic" ?
+    (state.ibTag.includes("MT7981") ? "mt7981" : state.ibTag.includes("MT7986") ? "mt7986" : "filogic") :
+    targets[state.target];
+  const master = ["filogic","mt7622","ipq50xx","ipq40xx","mt7621","x86"].includes(target);
+  ui("source-pw").classList.toggle("hidden", !master);
+  const driverBox = ui("qm-driver");
+  driverBox.querySelector('[value=nss]').disabled = target !== "ipq807x";
+  if (target !== "ipq807x" && driverBox.value === "nss") driverBox.value = "auto";
+  const driver = manager === "qmodem" ? driverBox.value : "auto";
+  const auto = target === "ipq807x" ? "NSS RAWIP" :
+    target === "ipq60xx" && state.profile === "jdcloud_re-cs-02" ? "Vendor USB" : "Generic";
+  ui("resolved-driver").textContent = target && driver === "auto" ? "→ " + auto : "";
+  if (!target || !/^[A-Za-z0-9][A-Za-z0-9_.+-]{0,99}$/.test(state.profile)) {
+    ui("source-status").textContent = "Chọn router để bắt đầu";
+    return;
+  }
+  const options = {target, profile:state.profile, manager, driver,
+    passwall:master && ui("source-passwall").checked, mode:ui("source-mode").value};
+  ui("source-command").textContent = "gh workflow run modem-source.yml -R Doanduy09/Duydoan-IPQ-MDT --ref master " +
+    Object.entries(options).map(([name,value])=>"-f "+name+"="+value).join(" ");
+  ui("source-copy").disabled = false;
 }

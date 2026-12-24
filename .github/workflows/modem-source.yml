@@ -1,0 +1,90 @@
+name: MDT modem selection
+run-name: ${{ inputs.target }} / ${{ inputs.profile }} / ${{ inputs.manager }} / ${{ inputs.mode }}
+on:
+  workflow_dispatch:
+    inputs:
+      target:
+        description: "Seed (mt7981/mt7986 = WED 6.12, filogic = master)"
+        type: choice
+        options: [ipq807x, ipq60xx, mt7981, mt7986, ipq53xx, ipq95xx, armv8, filogic, mt7622, ipq50xx, ipq40xx, mt7621, x86]
+        required: true
+      profile:
+        description: "Exact device ID from LuCI Builder"
+        type: string
+        required: true
+      manager:
+        description: "QModem noncommercial only. Only DoanDuy includes its suite."
+        type: choice
+        options: [doanduy, qmodem, none]
+        default: doanduy
+        required: true
+      driver:
+        description: "QModem driver (leave auto for other managers)"
+        type: choice
+        options: [auto, generic, vendor-usb, nss]
+        default: auto
+        required: true
+      passwall:
+        description: "Use master-passwall (master targets only)"
+        type: choice
+        options: ["false", "true"]
+        default: "false"
+        required: true
+      mode:
+        description: "Check configuration or compile experimental firmware"
+        type: choice
+        options: [defconfig_only, build]
+        default: defconfig_only
+        required: true
+permissions:
+  contents: read
+jobs:
+  source:
+    if: github.ref == 'refs/heads/master'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    env:
+      SETTINGS: ${{ toJSON(inputs) }}
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+          path: control
+      - id: plan
+        run: python3 control/.github/scripts/modem_source.py plan
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          persist-credentials: false
+          ref: ${{ steps.plan.outputs.revision }}
+          path: source
+      - name: Prepare locked source
+        working-directory: source
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends build-essential flex bison gawk gettext libncurses-dev libssl-dev libelf-dev zlib1g-dev python3-setuptools rsync unzip file wget
+          if [[ "${{ inputs.mode == 'build' }}" == true ]]; then
+            # Reclaim space only on the disposable GitHub-hosted build VM.
+            test "$RUNNER_ENVIRONMENT" = github-hosted
+            sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup
+            sudo apt-get install -y --no-install-recommends autoconf automake autopoint bc binutils bzip2 ccache clang cmake cpio curl device-tree-compiler dos2unix gcc-multilib g++-multilib genisoimage git gperf help2man intltool jq libbpf-dev libc6-dev-i386 libclang-dev libdw-dev libglib2.0-dev libgmp3-dev libltdl-dev libmpc-dev libmpfr-dev libreadline-dev libtool lld llvm ninja-build p7zip-full patch perl pkgconf python3-cryptography python3-dev python3-docutils python3-packaging python3-pip python3-ply python3-pyelftools qemu-utils re2c squashfs-tools subversion swig texinfo xmlto xxd xz-utils zstd
+            bash .github/scripts/prepare-build-host.sh --mirrors-only
+          fi
+          bash scripts/ci-prepare.sh
+      - name: Verify single profile, flash guard and driver isolation
+        working-directory: source
+        run: python3 -u ../control/.github/scripts/modem_source.py configure
+      - name: Build and check firmware
+        if: inputs.mode == 'build'
+        working-directory: source
+        run: |
+          make -j8 download || make -j1 V=s download
+          make -j"$(nproc)" || make -j1 V=s
+          python3 ../control/.github/scripts/modem_source.py collect
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        if: inputs.mode == 'build'
+        with:
+          name: experimental-${{ inputs.manager }}-${{ inputs.profile }}-${{ github.run_id }}
+          path: result/
+          if-no-files-found: error
+          retention-days: 3
