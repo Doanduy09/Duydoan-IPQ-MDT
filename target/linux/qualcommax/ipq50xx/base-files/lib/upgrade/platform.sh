@@ -83,7 +83,7 @@ linksys_bootconfig_set_primaryboot() {
 		echo "failed to toggle primaryboot on 0:HLOS part"
 		return 1
 	}
-	
+
 	set_bootconfig_primaryboot "$tempfile" "rootfs" $2
 	[ $? -ne 0 ] && {
 		echo "failed to toggle primaryboot for rootfs part"
@@ -252,6 +252,72 @@ cudy_p5_check_single_rootfs() {
 	fi
 }
 
+
+tplink_ex511_set_primaryboot() {
+	local partname="$1"
+	local value="$2"
+	local mtdidx tempfile
+
+	mtdidx=$(find_mtd_index "$partname")
+	[ -n "$mtdidx" ] || {
+		echo "cannot find mtd index for $partname"
+		return 1
+	}
+
+	tempfile="/tmp/bootconfig_write.bin"
+	dd if=/dev/mtd"$mtdidx" of="$tempfile" bs=1 count=336 2>/dev/null || {
+		echo "failed to read $partname"
+		return 1
+	}
+
+	set_bootconfig_primaryboot "$tempfile" "0:HLOS" "$value" || return 1
+	set_bootconfig_primaryboot "$tempfile" "rootfs" "$value" || return 1
+
+	mtd write "$tempfile" /dev/mtd"$mtdidx" || {
+		echo "failed to write $partname"
+		return 1
+	}
+}
+
+tplink_ex511_pre_upgrade() {
+	local mtdidx tempfile cur
+
+	CI_UBIPART="rootfs"
+
+	mtdidx=$(find_mtd_index "0:BOOTCONFIG")
+	[ -n "$mtdidx" ] || {
+		echo "cannot find 0:BOOTCONFIG -- refusing to upgrade"
+		return 1
+	}
+
+	tempfile=/tmp/bootconfig_read.bin
+	dd if=/dev/mtd"$mtdidx" of="$tempfile" bs=1 count=336 2>/dev/null || {
+		echo "failed to read 0:BOOTCONFIG -- refusing to upgrade"
+		return 1
+	}
+
+	validate_bootconfig_magic "$tempfile" || {
+		echo "0:BOOTCONFIG holds no valid table -- refusing to upgrade"
+		return 1
+	}
+
+	cur=$(get_bootconfig_primaryboot "$tempfile" "rootfs")
+	case "$cur" in
+	0)
+		echo "upgrading into rootfs; boot table already selects it"
+		;;
+	1)
+		echo "upgrading into rootfs; moving the boot table back to it"
+		tplink_ex511_set_primaryboot "0:BOOTCONFIG" 0 || return 1
+		tplink_ex511_set_primaryboot "0:BOOTCONFIG1" 0 || return 1
+		;;
+	*)
+		echo "unexpected primaryboot value '$cur' -- refusing to upgrade"
+		return 1
+		;;
+	esac
+}
+
 platform_check_image() {
 	case "$(board_name)" in
 	cudy,p5-ubootmod)
@@ -395,7 +461,10 @@ platform_do_upgrade() {
 		fi
 		nand_do_upgrade_success
 		;;
+	tplink,archer-air-r5-v1|\
+	tplink,archer-ax53-v2|\
 	tplink,archer-ax55-v1|\
+	tplink,archer-ax58-v2|\
 	tplink,eap650-outdoor-v1|\
 	tplink,re700x)
 		# Dual boot: install into the inactive rootfs/rootfs_1 slot,
@@ -435,7 +504,8 @@ platform_do_upgrade() {
 		remove_oem_ubi_volume wifi_fw
 		nand_do_upgrade "$1"
 		;;
-	xiaomi,cr8806)
+	xiaomi,cr8806|\
+	xiaomi,ra80)
 		local slot=0
 
 		CI_UBIPART="rootfs"
@@ -468,6 +538,7 @@ platform_do_upgrade() {
 		nand_do_upgrade "$1"
 		;;
 	xiaomi,ax6000|\
+	xiaomi,mi-router-ax3000t-v2|\
 	xiaomi,redmi-ax5400)
 		# Make sure that UART is enabled
 		fw_setenv boot_wait on
@@ -475,7 +546,11 @@ platform_do_upgrade() {
 
 		# Enforce single partition.
 		fw_setenv flag_boot_rootfs 0
-		fw_setenv flag_last_success 0
+		if [ "$(board_name)" = "xiaomi,mi-router-ax3000t-v2" ]; then
+			fw_setenv flag_last_success 1
+		else
+			fw_setenv flag_last_success 0
+		fi
 		fw_setenv flag_boot_success 1
 		fw_setenv flag_try_sys1_failed 8
 		fw_setenv flag_try_sys2_failed 8
@@ -486,6 +561,42 @@ platform_do_upgrade() {
 		CI_DATA_UBIPART="rootfs"
 		nand_do_upgrade "$1"
 		;;
+	h3c,magic-bx54-eu|\
+	h3c,magic-nx30|\
+	h3c,magic-nx54|\
+	h3c,magic-rc3000-v1|\
+	h3c,magic-rc3000-v2|\
+	h3c,magic-rc3000-v3)
+		CI_UBIPART="$(sed -n 's/.*ubi\.mtd=\([^ ]*\).*/\1/p' /proc/cmdline)"
+		[ -n "$CI_UBIPART" ] || {
+			echo "cannot tell the running slot (no ubi.mtd= on the command line)"
+			nand_do_upgrade_failed
+		}
+		nand_do_upgrade "$1"
+		;;
+	tplink,ex511-v2)
+		tplink_ex511_pre_upgrade "$1" || return 1
+		remove_oem_ubi_volume bt_fw
+		remove_oem_ubi_volume ubi_rootfs
+		remove_oem_ubi_volume kernel
+		nand_do_upgrade "$1"
+		;;
+	tplink,mx515v-v1)
+		CI_UBIPART="rootfs"
+		tplink_set_boot_idx 0 || {
+			echo "failed to set tp_boot_idx 0"
+			return 1
+		}
+		remove_oem_ubi_volume bt_fw
+		remove_oem_ubi_volume ubi_rootfs
+		remove_oem_ubi_volume kernel
+		nand_do_upgrade "$1"
+		;;
+	ruijie,rg-ma3063)
+		CI_UBIPART="rootfs"
+		nand_do_upgrade "$1"
+		;;
+	netgear,wax630e|\
 	xunison,exigo-hub-d50-5g|\
 	yuncore,ax830|\
 	yuncore,ax850|\
