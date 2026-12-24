@@ -206,7 +206,7 @@ jobs:
     name: "Build [${{ matrix.tag_prefix }}] ${{ matrix.job_title }}"
     needs: plan
     runs-on: ubuntu-latest
-    timeout-minutes: 240
+    timeout-minutes: 355
     strategy:
       fail-fast: false
       matrix: ${{ fromJson(needs.plan.outputs.matrix) }}
