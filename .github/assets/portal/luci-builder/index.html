@@ -5,9 +5,9 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Duydoan LuCI Customizer</title>
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self'; script-src 'self'; connect-src 'self' https://api.github.com https://debian.tail4005ab.ts.net:10000; base-uri 'self'; form-action 'none';">
-  <link rel="stylesheet" href="builder.css?v=20261224a">
-  <script src="builder.js?v=20261224d" defer></script>
-  <script type="module" src="../i18n.js?v=20261224e"></script>
+  <link rel="stylesheet" href="builder.css?v=20261224f">
+  <script src="builder.js?v=20261224f" defer></script>
+  <script type="module" src="../i18n.js?v=20261224f"></script>
 </head>
 <body>
   <header class="topbar">
@@ -34,6 +34,10 @@
           <input id="device-search" type="search" placeholder="Tìm router... (tuf-ax6000, zx7981pd, jdc...)" autocomplete="off" spellcheck="false">
           <select id="device-select" aria-label="Danh sách router"></select>
         </div>
+        <label class="field hidden" id="ib-field">
+          <span>Nhánh firmware</span>
+          <select id="ib-select" disabled></select>
+        </label>
         <p id="device-flash-note" class="muted hidden"></p>
       </section>
 
@@ -87,13 +91,14 @@
             <div class="form-row">
               <label class="field">
                 <span>IP LAN</span>
-                <input id="lan-ip" type="text" value="192.168.1.1" placeholder="192.168.1.1">
+                <input id="lan-ip" aria-describedby="network-error" type="text" value="192.168.1.1" placeholder="192.168.1.1">
               </label>
               <label class="field">
                 <span>Hostname</span>
-                <input id="hostname" type="text" value="OpenWrt-Doanduy" placeholder="OpenWrt-Doanduy">
+                <input id="hostname" aria-describedby="network-error" type="text" value="OpenWrt-Doanduy" placeholder="OpenWrt-Doanduy">
               </label>
             </div>
+            <p class="is-flash-warn hidden" id="network-error" role="alert"></p>
             <pre id="uci-preview" class="code-box" tabindex="0"></pre>
             <button type="button" id="copy-uci" class="btn-secondary">Sao chép</button>
             <span id="copy-uci-status" class="status-inline" role="status"></span>
@@ -135,6 +140,7 @@
         <div class="actions">
           <button type="button" id="direct-build" class="btn-primary btn-big hidden">🚀 Build ROM</button>
           <a id="request" class="btn-primary btn-big hidden" target="_blank" rel="noopener noreferrer">🚀 Build ROM</a>
+          <a href="#defaults-details" id="network-fix" class="is-flash-warn hidden">Kiểm tra lại IP LAN và hostname</a>
           <div id="live-result" class="live-result hidden" aria-live="polite"></div>
           <button type="button" id="wait-build" class="btn-secondary hidden">Chờ &amp; lấy link tải</button>
         </div>

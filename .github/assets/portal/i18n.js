@@ -1,4 +1,4 @@
-import { english } from "./english.js?v=20261224e";
+import { english } from "./english.js?v=20261224f";
 
 const storageKey = "duydoan.portal.language";
 const attributes = ["placeholder", "title", "aria-label"];
@@ -6,7 +6,7 @@ const original = new WeakMap();
 const skip = "script,style,pre,code,textarea,.portal-language";
 const css = document.createElement("link");
 css.rel = "stylesheet";
-css.href = new URL("./i18n.css?v=20261224e", import.meta.url);
+css.href = new URL("./i18n.css?v=20261224f", import.meta.url);
 document.head.append(css);
 
 const picker = document.createElement("div");

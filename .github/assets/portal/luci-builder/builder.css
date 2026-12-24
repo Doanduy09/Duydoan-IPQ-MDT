@@ -420,7 +420,10 @@ textarea {
 .device-picker-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 10px; }
 .device-picker-head h2 { margin: 0; font-size: 1rem; }
 .device-picker-row { display: grid; grid-template-columns: 1fr 1.2fr; gap: 10px; margin-bottom: 8px; }
-.device-picker-row input, .device-picker-row select {
+#ib-field { display: block; margin-top: 10px; }
+#ib-select { min-width: 0; max-width: 100%; }
+.field input[aria-invalid="true"] { border-color: var(--warn-text); }
+.device-picker-row input, .device-picker-row select, #ib-select {
   width: 100%;
   padding: 9px 12px;
   border-radius: 9px;
