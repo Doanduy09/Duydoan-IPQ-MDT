@@ -316,7 +316,11 @@ function renderDefaultRoms() {
   const allLink = document.getElementById("default-roms-all");
   if (!box) return;
   box.replaceChildren();
-  if (allLink) allLink.href = `../?q=${encodeURIComponent(state.profile || "")}`;
+  if (allLink) allLink.href = state.profile ? `../?q=${encodeURIComponent(state.profile)}` : "../";
+  if (!state.profile) {
+    box.textContent = "Chọn router để xem ROM mặc định.";
+    return;
+  }
 
   const dev = state.rawDevices.find((d) => d.pid === state.profile);
   if (!dev || !Array.isArray(dev.builds) || !dev.builds.length) {
@@ -376,8 +380,16 @@ let selectionKey = "";
 function renderSummary() {
   const key = JSON.stringify([state.profile, state.ibTag, ...state.selected]);
   if (selectionKey && key !== selectionKey) {
+    const live = document.getElementById("live-result");
+    const wasWatching = Boolean(buildController) && !state.profile;
     stopBuildWatcher();
-    document.getElementById("live-result").classList.add("hidden");
+    if (wasWatching) {
+      const log = live.querySelector("a") || el("a", { href: CUSTOM_WORKFLOW_URL, text: "GitHub Actions ↗" });
+      live.className = "live-result";
+      live.replaceChildren("Đã dừng theo dõi. Bản build trước có thể vẫn đang chạy trên GitHub. ", log);
+    } else {
+      live.classList.add("hidden");
+    }
   }
   selectionKey = key;
   const pkgs = (state.catalog && state.catalog.packages) || [];
@@ -555,7 +567,8 @@ async function watchBuild(mode) {
   const box = document.getElementById("live-result");
   const { profile, target, ibTag } = state;
   const packages = [...state.selected];
-  if (!profile || !ibTag || !packages.length || !box) return;
+  if (!profile || !target || !ibTag || !packages.length || !box ||
+      document.getElementById("device-select").value !== profile) return;
   stopBuildWatcher();
   buildController = new AbortController();
   const { signal } = buildController;
@@ -769,6 +782,27 @@ async function copyFrom(elementId, statusId, msgOk) {
   }
 }
 
+let hostnameEdited = false;
+
+function clearDevice(message = "Chọn router để bắt đầu") {
+  Object.assign(state, { profile: "", target: "", ibTag: "", deviceName: "", hasCriticalFlash: false });
+  document.title = "Duydoan LuCI Customizer";
+  document.getElementById("page-title").textContent = message;
+  document.getElementById("page-subtitle").textContent = "Kiểm tra đúng phiên bản và bố cục phân vùng trước khi build.";
+  document.querySelector(".back-link").href = "../";
+  const note = document.getElementById("device-flash-note");
+  note.textContent = "";
+  note.classList.add("hidden");
+  if (!hostnameEdited) document.getElementById("hostname").value = "OpenWrt-Doanduy";
+  const url = new URL(location.href);
+  for (const key of ["profile", "target", "ib_tag"]) url.searchParams.delete(key);
+  if (url.href !== location.href) history.replaceState(null, "", url);
+  renderDefaultRoms();
+  renderDirectDownloads();
+  renderUciPreview();
+  renderSummary();
+}
+
 function applySelectedDevice(dev, updateUrl = true) {
   state.profile = dev.pid;
   state.target = dev.target;
@@ -789,7 +823,7 @@ function applySelectedDevice(dev, updateUrl = true) {
   if (h1) h1.textContent = dev.name || dev.pid;
   if (sub) sub.textContent = `${dev.pid} · ${dev.target}`;
   if (back) back.href = `../?q=${encodeURIComponent(dev.pid)}`;
-  if (host) host.value = dev.pid.replace(/[^a-zA-Z0-9-]/g, "-").slice(0, 32) || "OpenWrt-Doanduy";
+  if (host && !hostnameEdited) host.value = dev.pid.replace(/[^a-zA-Z0-9-]/g, "-").slice(0, 32) || "OpenWrt-Doanduy";
   if (flashNote) {
     flashNote.classList.toggle("hidden", !state.hasCriticalFlash);
     flashNote.textContent = state.hasCriticalFlash ? "⚠️ Flash nhỏ — hạn chế gói nặng." : "";
@@ -815,12 +849,12 @@ function renderDeviceSelect() {
   if (!sel) return;
   const q = state.deviceQuery.toLowerCase();
   const list = state.devices.filter((d) => !q || `${d.name} ${d.pid} ${d.vendor} ${d.target} ${d.ibTag}`.toLowerCase().includes(q));
-  if (countEl) countEl.textContent = `${state.devices.length} thiết bị`;
+  if (countEl) countEl.textContent = `${list.length}/${state.devices.length} thiết bị`;
   sel.replaceChildren();
-  if (!list.length) {
-    sel.appendChild(el("option", { value: "", text: "Không tìm thấy thiết bị phù hợp" }));
-    return;
-  }
+  const prompt = new Option(list.length ? "Chọn router và phiên bản" : "Không tìm thấy thiết bị phù hợp", "");
+  prompt.disabled = true;
+  sel.appendChild(prompt);
+  sel.disabled = !list.length;
   for (const d of list) {
     const opt = el("option", {
       value: d.pid,
@@ -829,6 +863,7 @@ function renderDeviceSelect() {
     if (d.pid === state.profile) opt.selected = true;
     sel.appendChild(opt);
   }
+  if (!sel.value || sel.value !== state.profile) sel.selectedIndex = 0;
 }
 
 function buildStem(name) {
@@ -900,6 +935,10 @@ function renderDirectDownloads() {
   const sum = document.getElementById("custom-history-summary");
   if (!box) return;
   box.replaceChildren();
+  if (!state.profile) {
+    if (sum) sum.textContent = "Lịch sử ROM tùy biến";
+    return;
+  }
   const assets = (state.releaseAssets || []).filter(isCustomAsset);
   const pid = (state.profile || "").toLowerCase();
   const matchesProfile = (name) => {
@@ -1025,10 +1064,7 @@ async function init() {
     state.deviceQuery = e.target.value.trim();
     renderDeviceSelect();
     const sel = document.getElementById("device-select");
-    if (sel && sel.value && sel.value !== state.profile) {
-      const match = state.devices.find((d) => d.pid === sel.value);
-      if (match) applySelectedDevice(match, true);
-    }
+    if (!sel.value) clearDevice();
   });
   document.getElementById("device-select").addEventListener("change", (e) => {
     const match = state.devices.find((d) => d.pid === e.target.value);
@@ -1065,7 +1101,11 @@ async function init() {
     renderKiddin9();
   });
   document.getElementById("lan-ip").addEventListener("input", () => { renderUciPreview(); renderSummary(); });
-  document.getElementById("hostname").addEventListener("input", () => { renderUciPreview(); renderSummary(); });
+  document.getElementById("hostname").addEventListener("input", (e) => {
+    hostnameEdited = Boolean(e.target.value.trim());
+    renderUciPreview();
+    renderSummary();
+  });
   document.getElementById("copy").addEventListener("click", () => copyFrom("command", "copy-status", "Đã sao chép lệnh build."));
   document.getElementById("copy-uci").addEventListener("click", () => copyFrom("uci-preview", "copy-uci-status", "Đã sao chép script uci-defaults."));
   document.getElementById("direct-build").addEventListener("click", triggerDirectBuild);
@@ -1146,7 +1186,7 @@ async function init() {
 
   const initial = qProfile
     ? state.devices.find(d => d.pid === qProfile && (!qIbTag || d.ibTag === qIbTag) && (!qTarget || d.target === qTarget))
-    : state.devices[0];
+    : null;
 
   if (catRes.status === "fulfilled" && catRes.value.ok) {
     state.catalog = await catRes.value.json();
@@ -1156,14 +1196,12 @@ async function init() {
   }
 
   renderDeviceSelect();
-  if (initial) {
+  if (initial && Array.from(document.getElementById("device-select").options).some(opt => opt.value === initial.pid)) {
     applySelectedDevice(initial, false);
+  } else if (!state.devices.length) {
+    clearDevice("Không tải được danh sách router. Hãy tải lại trang.");
   } else {
-    document.getElementById("device-select").selectedIndex = -1;
-    document.getElementById("page-title").textContent = state.devices.length
-      ? "Thiết bị hoặc biến thể không khớp. Hãy chọn lại router."
-      : "Không tải được danh sách router. Hãy tải lại trang.";
-    renderSummary();
+    clearDevice(qProfile ? "Thiết bị hoặc biến thể không khớp. Hãy chọn lại router." : undefined);
   }
   loadDirectReleases();
 }
