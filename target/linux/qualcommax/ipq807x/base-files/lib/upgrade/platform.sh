@@ -48,11 +48,15 @@ platform_pre_upgrade() {
 platform_do_upgrade() {
 	case "$(board_name)" in
 	aliyun,ap8220|\
+	arista,c-230|\
+	arista,c-260|\
+	arista,c-360|\
 	zte,mf269-stock)
 		CI_UBIPART="rootfs"
 		nand_do_upgrade "$1"
 		;;
 	arcadyan,aw1000|\
+	tplink,tl-er2260t|\
 	cmcc,rm2-6|\
 	compex,wpq873|\
 	dynalink,dl-wrx36|\
@@ -234,7 +238,7 @@ platform_do_upgrade() {
 		CI_KERNPART="0:HLOS_1"
 		CI_ROOTPART="rootfs_1"
 		emmc_do_upgrade "$1"
-		;;		
+		;;
 	verizon,cr1000a)
 		CI_KERNPART="0:HLOS"
 		CI_ROOTPART="rootfs"

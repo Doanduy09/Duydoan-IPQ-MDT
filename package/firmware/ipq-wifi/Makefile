@@ -137,6 +137,11 @@ ALLWIFIBOARDS:= \
 	zn_m2 \
 	philips_ly1800 \
 	sy_y6010
+	arista_c-200 \
+	arista_c-230 \
+	arista_c-260 \
+	arista_c-360 \
+	dptech_ap3000-2c \
 
 ALLWIFIPACKAGES:=$(foreach BOARD,$(ALLWIFIBOARDS),ipq-wifi-$(BOARD))
 
@@ -244,6 +249,10 @@ $(eval $(call generate-ipq-wifi-package,8devices_mango,8devices Mango))
 $(eval $(call generate-ipq-wifi-package,alfa-network_ap120c-ax,ALFA Network AP120C-AX))
 $(eval $(call generate-ipq-wifi-package,aliyun_ap8220,Aliyun AP8220))
 $(eval $(call generate-ipq-wifi-package,arcadyan_aw1000,Arcadyan AW1000))
+$(eval $(call generate-ipq-wifi-package,arista_c-200,Arista C-200))
+$(eval $(call generate-ipq-wifi-package,arista_c-230,Arista C-230))
+$(eval $(call generate-ipq-wifi-package,arista_c-260,Arista C-260))
+$(eval $(call generate-ipq-wifi-package,arista_c-360,Arista C-360))
 $(eval $(call generate-ipq-wifi-package,aruba_ap-303,Aruba AP-303))
 $(eval $(call generate-ipq-wifi-package,aruba_ap-303h,Aruba AP-303H))
 $(eval $(call generate-ipq-wifi-package,aruba_ap-325,Aruba AP-325))
@@ -254,6 +263,7 @@ $(eval $(call generate-ipq-wifi-package,cambiumnetworks_xe34,Cambium Networks XE
 $(eval $(call generate-ipq-wifi-package,cmcc_mr3000d-ci,CMCC MR3000D-CI))
 $(eval $(call generate-ipq-wifi-package,cmcc_rm2-6,CMCC RM2-6))
 $(eval $(call generate-ipq-wifi-package,compex_wpq873,Compex WPQ-873))
+$(eval $(call generate-ipq-wifi-package,dptech_ap3000-2c,DPtech AP3000-2C))
 $(eval $(call generate-ipq-wifi-package,dynalink_dl-wrx36,Dynalink DL-WRX36))
 $(eval $(call generate-ipq-wifi-package,edgecore_eap102,Edgecore EAP102))
 $(eval $(call generate-ipq-wifi-package,edimax_cax1800,Edimax CAX1800))
