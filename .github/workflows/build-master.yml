@@ -412,7 +412,7 @@ jobs:
             echo "CONFIG_PACKAGE_bridger=y" >> .config
             echo "CONFIG_PACKAGE_luci-app-turboacc=y" >> .config
             echo "CONFIG_PACKAGE_luci-i18n-turboacc-vi=y" >> .config
-          elif [ "${{ matrix.id }}" = "ipq40xx-generic" ]; then
+          elif [ "${{ matrix.id }}" = "ipq40xx-generic" ] || [ "${{ matrix.id }}" = "airoha-en7523" ]; then
             sed -i '/CONFIG_PACKAGE_athena-led/d; /CONFIG_PACKAGE_luci-app-athena-led/d' .config
             echo "# CONFIG_PACKAGE_athena-led is not set" >> .config
             echo "# CONFIG_PACKAGE_luci-app-athena-led is not set" >> .config
