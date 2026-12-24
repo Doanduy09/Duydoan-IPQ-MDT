@@ -184,9 +184,33 @@ function sanitizeHostname(raw) {
   return cleaned.slice(0, 32) || "OpenWrt-Doanduy";
 }
 
+function getCustomNet() {
+  const rawIp = (document.getElementById("lan-ip")?.value || "").trim();
+  const rawHost = (document.getElementById("hostname")?.value || "").trim();
+  const out = {};
+  if (rawIp && rawIp !== "192.168.1.1") {
+    const parts = rawIp.split(".");
+    if (parts.length === 4 && parts.every((p) => /^\d{1,3}$/.test(p) && Number(p) >= 0 && Number(p) <= 255)) {
+      out.lan_ip = rawIp;
+    }
+  }
+  const cleanHost = rawHost.replace(/[^a-zA-Z0-9-]/g, "").slice(0, 32);
+  if (cleanHost && cleanHost !== "OpenWrt-Doanduy" && cleanHost !== state.profile?.replace(/[^a-zA-Z0-9-]/g, "-").slice(0, 32)) {
+    out.hostname = cleanHost;
+  }
+  return out;
+}
+
 function renderUciPreview() {
   const ip = sanitizeIp(document.getElementById("lan-ip").value);
   const host = sanitizeHostname(document.getElementById("hostname").value);
+  const sum = document.querySelector("#defaults-details summary");
+  if (sum) {
+    const net = getCustomNet();
+    sum.textContent = net.lan_ip || net.hostname
+      ? `⚙️ Đã đặt: ${[net.lan_ip ? `IP ${net.lan_ip}` : "", net.hostname ? `Host ${net.hostname}` : ""].filter(Boolean).join(" · ")}`
+      : "Cấu hình IP / Hostname (nhúng thẳng vào ROM)";
+  }
   document.getElementById("uci-preview").textContent = [
     "#!/bin/sh",
     `uci set network.lan.ipaddr='${ip}'`,
@@ -398,7 +422,9 @@ function renderSummary() {
   }
   copyBtn.disabled = false;
   if (state.ibTag) {
-    cmdEl.textContent = `gh workflow run custom-imagebuilder.yml --repo ${CATALOG_REPO} -f ib_tag=${state.ibTag} -f target=${state.target} -f profile=${state.profile} -f packages=${spec}`;
+    const net = getCustomNet();
+    const netCli = `${net.lan_ip ? ` -f lan_ip=${net.lan_ip}` : ""}${net.hostname ? ` -f hostname=${net.hostname}` : ""}`;
+    cmdEl.textContent = `gh workflow run custom-imagebuilder.yml --repo ${CATALOG_REPO} -f ib_tag=${state.ibTag} -f target=${state.target} -f profile=${state.profile} -f packages=${spec}${netCli}`;
     const issue = new URL(`https://github.com/${CATALOG_REPO}/issues/new`);
     issue.searchParams.set("title", `Custom build ${state.profile} | ${state.ibTag} | ${state.target} | ${spec}`);
     issue.searchParams.set("body", `Yêu cầu build ROM tùy biến cho **${state.deviceName || state.profile}** (\`${state.profile}\`).\n\n- ImageBuilder: \`${state.ibTag}\`\n- Target: \`${state.target}\`\n- Gói LuCI (${chosen.length}): \`${spec}\`\n\n👉 Bấm **Create** / **Submit new issue** để GitHub Actions tự động đóng gói (~1–1.5 phút). Sau khi xong, bot sẽ gửi link tải \`.bin\` trực tiếp ngay tại Issue này.`);
@@ -536,7 +562,8 @@ async function watchBuild(mode) {
   const start = Date.now();
   const api = `https://api.github.com/repos/${CATALOG_REPO}`;
   const headers = mode === "github" ? { Authorization: `Bearer ${getSavedToken()}` } : {};
-  const inputs = { profile, target, ib_tag: ibTag, packages };
+  const net = getCustomNet();
+  const inputs = { profile, target, ib_tag: ibTag, packages, ...net };
   let runId = "";
   let runUrl = CUSTOM_WORKFLOW_URL;
   let since = start;
@@ -1037,8 +1064,8 @@ async function init() {
     state.extLimit += EXT_PAGE_SIZE;
     renderKiddin9();
   });
-  document.getElementById("lan-ip").addEventListener("input", renderUciPreview);
-  document.getElementById("hostname").addEventListener("input", renderUciPreview);
+  document.getElementById("lan-ip").addEventListener("input", () => { renderUciPreview(); renderSummary(); });
+  document.getElementById("hostname").addEventListener("input", () => { renderUciPreview(); renderSummary(); });
   document.getElementById("copy").addEventListener("click", () => copyFrom("command", "copy-status", "Đã sao chép lệnh build."));
   document.getElementById("copy-uci").addEventListener("click", () => copyFrom("uci-preview", "copy-uci-status", "Đã sao chép script uci-defaults."));
   document.getElementById("direct-build").addEventListener("click", triggerDirectBuild);
