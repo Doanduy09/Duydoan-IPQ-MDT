@@ -150,7 +150,7 @@ ALLWIFIBOARDS:= \
 	zyxel_nbg7815 \
 	zyxel_nwa110ax \
 	zyxel_nwa210ax \
-	zyxel_scr50axe
+	zyxel_scr50axe \
 	xiaomi_ra80 \
 	tplink_archer-ax53-v2 \
 	tplink_archer-ax58-v2 \
@@ -165,7 +165,7 @@ ALLWIFIBOARDS:= \
 	h3c_magic-nx54 \
 	xiaomi_mi-router-ax3000t-v2 \
 	ruijie_rg-ma3063 \
-	netgear_wax630e \
+	netgear_wax630e
 
 ALLWIFIPACKAGES:=$(foreach BOARD,$(ALLWIFIBOARDS),ipq-wifi-$(BOARD))
 
