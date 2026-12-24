@@ -506,3 +506,9 @@ textarea {
 #source-panel .dl-all-link, #source-status { display:block; margin-top:10px; }
 #source-panel .field, #source-panel select, #modem-manager { max-width:100%; width:100%; }
 #source-panel select, #modem-manager { border:1px solid var(--line); border-radius:8px; padding:10px; color:inherit; background:var(--surface); }
+
+.top-devices { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 10px; font-size: 0.78rem; }
+.top-devices-label { font-weight: 700; color: var(--muted); margin-right: 2px; }
+.top-device-chip { display: inline-flex; align-items: center; gap: 4px; padding: 3px 9px; border-radius: 999px; border: 1px solid var(--line); background: var(--surface-2); color: var(--text); font-size: 0.76rem; font-weight: 600; cursor: pointer; }
+.top-device-chip:hover { border-color: var(--primary); color: var(--primary); }
+.top-device-chip b { color: var(--primary); font-variant-numeric: tabular-nums; }

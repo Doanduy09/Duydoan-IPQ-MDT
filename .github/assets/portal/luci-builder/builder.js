@@ -1267,6 +1267,7 @@ async function init() {
     clearDevice(qProfile ? "Thiết bị hoặc biến thể không khớp. Hãy chọn lại router." : undefined);
   }
   loadDirectReleases();
+  loadTopDevices();
 }
 
 const liveStats = { dl_clean: 0, dl_pw2: 0, dl_custom: 0, custom_builds: 0 };
@@ -1301,7 +1302,7 @@ function initLiveStats() {
     if (low.includes("duydoan-luci-catalog/releases/download/")) kind = "custom";
     else if (low.includes("duydoan-ipq-mdt/releases/download/")) kind = low.includes("passwall") ? "pw2" : "clean";
     if (!kind) return;
-    const url = `${BUILD_RELAY_URL}/hit?type=${kind}`;
+    const url = `${BUILD_RELAY_URL}/hit?type=${kind}${state.profile ? `&profile=${encodeURIComponent(state.profile)}` : ""}`;
     try {
       if (navigator.sendBeacon) navigator.sendBeacon(url, "");
       else fetch(url, { method: "POST", keepalive: true }).catch(() => {});
@@ -1310,6 +1311,79 @@ function initLiveStats() {
     liveStats[field] += 1;
     renderLiveStats();
   });
+}
+
+const TOP_DEVICES_CACHE_KEY = "dd_top_devices_v1";
+const TOP_DEVICES_TTL_MS = 30 * 60 * 1000;
+function renderTopDevices(items) {
+  const box = document.getElementById("top-devices");
+  if (!box || !Array.isArray(items) || !items.length) return;
+  const byPid = new Map(state.devices.map((d) => [d.pid, d]));
+  const rows = items.filter((it) => byPid.has(it.pid)).slice(0, 8);
+  if (!rows.length) return;
+  const fmt = (n) => Number(n || 0).toLocaleString("vi-VN");
+  box.replaceChildren(
+    el("span", {
+      class: "top-devices-label",
+      text: "🏆 Tải nhiều:",
+      title: "Tổng lượt tải từ GitHub Releases (có thể bao gồm tải tự động/mirror)",
+    }),
+    ...rows.map((it) => {
+      const dev = byPid.get(it.pid);
+      return el("button", {
+        type: "button",
+        class: "top-device-chip",
+        title: `${dev.name} (${dev.pid}) · ${fmt(it.count)} lượt tải`,
+        onclick: () => {
+          const search = document.getElementById("device-search");
+          if (search && search.value) { search.value = ""; renderDeviceSelect(); }
+          if (dev.branches && dev.branches.length) applySelectedDevice(dev, true, dev.branches[0]);
+        },
+      }, [document.createTextNode(`${dev.name} `), el("b", { text: fmt(it.count) })]);
+    }),
+  );
+  box.classList.remove("hidden");
+}
+async function loadTopDevices() {
+  if (!state.devices.length) return;
+  try {
+    const cached = JSON.parse(localStorage.getItem(TOP_DEVICES_CACHE_KEY) || "null");
+    if (cached && Date.now() - Number(cached.ts || 0) < TOP_DEVICES_TTL_MS && Array.isArray(cached.items)) {
+      renderTopDevices(cached.items);
+      return;
+    }
+  } catch (_) {}
+  try {
+    const res = await fetch(`https://api.github.com/repos/Doanduy09/Duydoan-IPQ-MDT/releases?per_page=100`, {
+      headers: { Accept: "application/vnd.github+json" },
+    });
+    if (!res.ok) return;
+    const rels = await res.json();
+    if (!Array.isArray(rels)) return;
+    const pids = state.devices.map((d) => d.pid).filter(Boolean).sort((a, b) => b.length - a.length);
+    const counts = new Map();
+    for (const r of rels) {
+      const tag = String(r && r.tag_name || "");
+      if (tag.startsWith("ib-") || tag.includes("manifest")) continue;
+      for (const a of (r && r.assets) || []) {
+        const name = String(a && a.name || "");
+        const dl = Number(a && a.download_count || 0);
+        if (dl <= 0 || !/\.(bin|itb|ubi|img\.gz|tar)$/i.test(name)) continue;
+        for (const pid of pids) {
+          if (name.includes(`-${pid}-`)) {
+            counts.set(pid, (counts.get(pid) || 0) + dl);
+            break;
+          }
+        }
+      }
+    }
+    const items = Array.from(counts.entries())
+      .map(([pid, count]) => ({ pid, count }))
+      .sort((a, b) => b.count - a.count || a.pid.localeCompare(b.pid))
+      .slice(0, 12);
+    try { localStorage.setItem(TOP_DEVICES_CACHE_KEY, JSON.stringify({ ts: Date.now(), items })); } catch (_) {}
+    renderTopDevices(items);
+  } catch (_) {}
 }
 
 init();
