@@ -5,10 +5,10 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Duydoan LuCI Customizer</title>
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self'; script-src 'self'; connect-src 'self' https://raw.githubusercontent.com https://api.github.com https://debian.tail4005ab.ts.net:10000; base-uri 'self'; form-action 'none';">
-  <link rel="stylesheet" href="builder.css?v=20261225a">
-  <script src="tools.js?v=20261225a" defer></script>
-  <script src="builder.js?v=20261225a" defer></script>
-  <script type="module" src="../i18n.js?v=20261225a"></script>
+  <link rel="stylesheet" href="builder.css?v=20261225b">
+  <script src="tools.js?v=20261225b" defer></script>
+  <script src="builder.js?v=20261225b" defer></script>
+  <script type="module" src="../i18n.js?v=20261225b"></script>
 </head>
 <body>
   <header class="topbar">
@@ -45,7 +45,6 @@
           <span>Trình quản lý modem</span>
           <select id="modem-manager">
             <option value="doanduy">DoanDuy Modem</option>
-            <option value="qmodem">QModem Next</option>
             <option value="none">Không cài trình quản lý</option>
           </select>
         </label>
@@ -61,18 +60,6 @@
         <h2>Build từ mã nguồn MDT</h2>
         <p>Chỉ dành cho người có quyền chạy GitHub Actions. Gói tùy chọn, IP và hostname của chế độ nhanh không được áp dụng.</p>
         <p id="suite-warning" class="is-flash-warn">Không kèm bộ DoanDuy Mesh, OTA, Multi-WAN và quản lý truy cập. Driver nền có thể vẫn còn.</p>
-        <div id="qm-settings">
-          <p>QModem thử nghiệm, chỉ dùng phi thương mại. Chưa kiểm chứng phần cứng.</p>
-          <label class="field"><span>Driver modem</span>
-            <select id="qm-driver">
-              <option value="auto">Tự động</option>
-              <option value="generic">Generic</option>
-              <option value="vendor-usb">Vendor USB</option>
-              <option value="nss">NSS RAWIP</option>
-            </select>
-          </label>
-          <small id="resolved-driver"></small>
-        </div>
         <label id="source-pw"><input type="checkbox" id="source-passwall"> PassWall 2 (master-passwall)</label>
         <label class="field"><span>Tác vụ</span>
           <select id="source-mode">

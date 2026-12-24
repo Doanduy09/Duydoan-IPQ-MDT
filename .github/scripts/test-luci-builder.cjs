@@ -109,12 +109,11 @@ async function check(browser, width) {
   assert.ok((await id("command").textContent()).includes(master));
   assert.match(await id("uci-preview").textContent(), /192\.168\.10\.1/);
   assert.equal(await id("modem-manager").inputValue(), "doanduy");
-  await id("modem-manager").selectOption("qmodem");
+  await id("modem-manager").selectOption("none");
   assert.ok(await build.isHidden());
-  assert.ok(await page.locator("#qm-driver option[value=nss]").isDisabled());
   await build.dispatchEvent("click");
   assert.equal(posts.length, 0);
-  assert.match(await id("source-command").textContent(), /target=filogic .*manager=qmodem .*mode=defconfig_only/);
+  assert.match(await id("source-command").textContent(), /target=filogic .*manager=none .*mode=defconfig_only/);
   await id("source-passwall").check();
   await id("source-mode").selectOption("build");
   assert.match(await id("source-command").textContent(), /passwall=true -f mode=build/);
@@ -125,7 +124,6 @@ async function check(browser, width) {
   await page.locator(".portal-language [lang=vi]").click();
   await id("modem-manager").selectOption("none");
   assert.match(await id("source-command").textContent(), /manager=none/);
-  assert.ok(await id("qm-driver").isHidden());
   await id("modem-manager").selectOption("doanduy");
   assert.ok(await build.isVisible());
   await id("save-kit").click();
@@ -163,14 +161,6 @@ async function check(browser, width) {
   await page.goto(base + "?profile=" + stock + "&ib_tag=" + master);
   await ready();
   assert.equal(await id("ib-select").inputValue(), master);
-  await select("xiaomi_ax3600");
-  await id("modem-manager").selectOption("qmodem");
-  await id("qm-driver").selectOption("nss");
-  assert.match(await id("source-command").textContent(), /target=ipq807x .*driver=nss/);
-  await select("jdcloud_re-cs-02");
-  assert.match(await id("source-command").textContent(), /target=ipq60xx .*driver=auto/);
-  assert.match(await id("resolved-driver").textContent(), /Vendor USB/);
-  assert.ok(await page.locator("#qm-driver option[value=nss]").isDisabled());
   await id("device-search").fill("no-match");
   assert.equal(await id("source-command").textContent(),"");
   assert.equal(await id("device-select").inputValue(), "");

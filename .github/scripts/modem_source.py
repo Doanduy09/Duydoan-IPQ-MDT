@@ -32,92 +32,46 @@ SEEDS = {
     "mt7621": ("master", "ramips_mt7621", "ramips_mt7621"),
     "x86": ("master", "x86_64", "x86_64"),
 }
-QM = "cf4185da37e4b4c55d91508b359baaccb0ed8a86"
 DM = "luci-app-doanduy-modem"
-NEXT = {"qmodem", "luci-app-qmodem-next", "modem_scan", "ubus-at-daemon"}
-NSS = {"kmod-qmi_wwan_q_nss", "kmod-pcie_mhi_nss", "kmod-rmnet-nss"}
-GENERIC = {"kmod-usb-net-qmi-wwan", "kmod-mhi-pci-generic"}
+LEGACY_CONFLICTS = {"luci-app-qmodem", "qmodem", "luci-app-qmodem-next", "modem_scan", "ubus-at-daemon", "modemmanager", "luci-proto-modemmanager"}
 CFG = Path(".config")
 GUARD = ".github/scripts/inject-common-kmods.sh"
 
 
-def plan(target, profile, manager, driver, passwall, mode):
+def plan(target, profile, manager, driver="auto", passwall="false", mode="defconfig_only"):
     if target not in SEEDS or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.+-]{0,99}", profile):
         raise ValueError("Invalid target or device profile")
-    if manager not in ("doanduy", "qmodem", "none") or mode not in ("defconfig_only", "build"):
+    if manager not in ("doanduy", "none") or mode not in ("defconfig_only", "build"):
         raise ValueError("Unknown manager or action")
     branch, seed, board = SEEDS[target]
     if passwall not in ("true", "false") or (passwall == "true" and branch != "master"):
         raise ValueError("PassWall selection requires a master target")
     if passwall == "true":
         branch = "master-passwall"
-    if manager != "qmodem":
-        if driver != "auto":
-            raise ValueError("Driver selection requires QModem")
-        driver = "base"
-    else:
-        if driver == "auto":
-            driver = ("nss" if target == "ipq807x" else
-                      "vendor-usb" if (target, profile) == ("ipq60xx", "jdcloud_re-cs-02") else "generic")
-        if driver not in ("generic", "vendor-usb", "nss") or (driver == "nss" and target != "ipq807x"):
-            raise ValueError("NSS modem drivers require IPQ807x")
-    return dict(target=target, profile=profile, manager=manager, driver=driver, mode=mode,
+    if driver not in ("", "auto", "base"):
+        raise ValueError("Custom modem driver selection has been removed")
+    return dict(target=target, profile=profile, manager=manager, driver="base", mode=mode,
                 branch=branch, revision=REVISIONS[branch], seed=seed, board=board)
 
 
 def packages(p):
-    required, excluded = set(), {"luci-app-qmodem", "modemmanager", "luci-proto-modemmanager"}
+    required, excluded = set(), set(LEGACY_CONFLICTS)
     if p["branch"] == "master-passwall":
         required.update(["luci-app-passwall2", "luci-i18n-passwall2-vi", "sing-box"])
         excluded.add("xray-core")
     if p["branch"] == "qualcomm-nss-25.12":
         required.update("kmod-qca-nss-dp kmod-qca-nss-drv kmod-qca-nss-ecm kmod-qca-nss-drv-pppoe kmod-qca-nss-drv-bridge-mgr kmod-qca-nss-drv-vlan-mgr".split())
     (required if p["manager"] == "doanduy" else excluded).add(DM)
-    (required if p["manager"] == "qmodem" else excluded).update(NEXT)
-    driver = p["driver"]
-    (required if driver == "nss" else excluded).update(NSS)
-    if driver in ("vendor-usb", "nss"):
-        excluded.update(GENERIC | {"uqmi", "luci-proto-qmi", "kmod-mhi-net",
-                                  "kmod-mhi-wwan-ctrl", "kmod-mhi-wwan-mbim"})
-    if driver == "vendor-usb":
-        required.add("kmod-qmi_wwan_q")
-    else:
-        excluded.add("kmod-qmi_wwan_q")
-    excluded.add("kmod-pcie_mhi")
-    if driver == "generic":
-        required.add("kmod-usb-net-qmi-wwan")
-    if driver != "base":
-        excluded.add("sms-tool")
+    excluded.update(["kmod-qmi_wwan_q", "kmod-pcie_mhi"])
     return required, excluded
 
 
 def overlay(p):
     required, excluded = packages(p)
-    if p["manager"] == "qmodem":
-        driver = p["driver"]
-        required.add("qmodem_INCLUDE_"+driver.split("-")[0]+"-qmi-wwan")
-        if driver == "nss":
-            required.update(["qmodem_INCLUDE_ADD_PCI_SUPPORT", "qmodem_NSS_MHI_PCIe_DRIVER"])
-        elif driver == "generic" and p["target"] in ("ipq807x", "ipq60xx"):
-            required.update(["qmodem_INCLUDE_ADD_PCI_SUPPORT", "qmodem_GENERIC_MHI_PCIe_DRIVER", "kmod-mhi-pci-generic"])
-        else:
-            excluded.add("qmodem_INCLUDE_ADD_PCI_SUPPORT")
     if p["branch"] == "master-passwall":
         required.update(["luci-app-passwall2_Basic_Core_SingBox", "luci-app-passwall2_Nftables_Transparent_Proxy"])
         excluded.update(["luci-app-passwall2_Basic_Core_All", "luci-app-passwall2_Basic_Core_Xray"])
     return required, excluded
-
-
-def patch_ecm():
-    path = Path("feeds/nss_packages/qca-nss-ecm/Makefile")
-    text = path.read_text()
-    old = "ifneq ($(CONFIG_PACKAGE_kmod-qmi_wwan_q),)\nECM_MAKE_OPTS+=ECM_INTERFACE_RAWIP_ENABLE=n\nendif"
-    if text.count(old) != 1 or text.count("ECM_INTERFACE_RAWIP_ENABLE") != 1:
-        raise ValueError("Unknown ECM recipe")
-    flags = ("$(CONFIG_PACKAGE_kmod-usb-net-qmi-wwan-quectel-nss) "
-             "$(CONFIG_PACKAGE_kmod-qmi_wwan_q_nss) $(CONFIG_PACKAGE_kmod-pcie_mhi_nss)")
-    text = text.replace(old, "ifneq ($(filter y m,"+flags+"),)\nECM_MAKE_OPTS+=ECM_INTERFACE_RAWIP_ENABLE=y\nelse\n"+old+"\nendif")
-    path.write_text(text)
 
 
 def run(*args):
@@ -125,15 +79,6 @@ def run(*args):
 
 
 def configure(p):
-    if p["manager"] == "qmodem":
-        Path("feeds.conf").write_text(Path("feeds.conf.default").read_text() +
-                                     "\nsrc-git qmodem https://github.com/FUjr/QModem.git^"+QM+"\n")
-        run("./scripts/feeds", "update", "qmodem")
-        if subprocess.check_output(["git", "-C", "feeds/qmodem", "rev-parse", "HEAD"], text=True).strip() != QM:
-            raise ValueError("Unpinned QModem feed")
-        run("./scripts/feeds", "install", "-a", "-p", "qmodem")
-    if p["driver"] == "nss":
-        patch_ecm()
     seed = Path(p["seed"]+".config").read_text()
     board, profile = p["board"], p["profile"]
     device = "CONFIG_TARGET_"+board+"_DEVICE_"+profile
@@ -160,8 +105,6 @@ def configure(p):
         raise ValueError("Profile was dropped or changed")
     check_packages(required, excluded, {s[15:-2] for s in cfg if s.startswith("CONFIG_PACKAGE_") and s.endswith("=y")},
                    {s[15:-2] for s in cfg if s.startswith("CONFIG_PACKAGE_") and s.endswith(("=y", "=m"))})
-    if p["driver"] == "nss" and not {"CONFIG_NSS_DRV_RMNET_ENABLE=y", "CONFIG_NSS_DRV_C2C_ENABLE=y"} <= cfg:
-        raise ValueError("Missing NSS modem acceleration options")
     print("Validated", p, flush=True)
 
 
@@ -203,7 +146,7 @@ def collect(p):
     for file in manifests:
         shutil.copyfile(file, out/file.name)
     (out/"SHA256SUMS").write_text("\n".join(sums)+"\n")
-    (out/"build.json").write_text(json.dumps(dict(p, hardware_verified=False, qmodem=QM if p["manager"]=="qmodem" else None), indent=2))
+    (out/"build.json").write_text(json.dumps(dict(p, hardware_verified=False, qmodem=None), indent=2))
 
 
 if __name__ == "__main__":

@@ -5,7 +5,6 @@ const labels = new Map([
   ["Build từ mã nguồn MDT","Build from MDT source"],
   ["Chỉ dành cho người có quyền chạy GitHub Actions. Gói tùy chọn, IP và hostname của chế độ nhanh không được áp dụng.","Requires GitHub Actions access. Quick build packages, IP and hostname do not apply."],
   ["Không kèm bộ DoanDuy Mesh, OTA, Multi-WAN và quản lý truy cập. Driver nền có thể vẫn còn.","Excludes DoanDuy Mesh, OTA, Multi-WAN and access control. Base drivers may remain."],
-  ["QModem thử nghiệm, chỉ dùng phi thương mại. Chưa kiểm chứng phần cứng.","Experimental QModem for noncommercial use only. Hardware unverified."],
   ["Driver modem","Modem driver"],
   ["Tự động","Automatic"],
   ["Tác vụ","Action"],

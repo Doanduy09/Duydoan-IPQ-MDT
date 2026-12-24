@@ -13,16 +13,10 @@ on:
         type: string
         required: true
       manager:
-        description: "QModem noncommercial only. Only DoanDuy includes its suite."
+        description: "Only DoanDuy includes its full suite."
         type: choice
-        options: [doanduy, qmodem, none]
+        options: [doanduy, none]
         default: doanduy
-        required: true
-      driver:
-        description: "QModem driver (leave auto for other managers)"
-        type: choice
-        options: [auto, generic, vendor-usb, nss]
-        default: auto
         required: true
       passwall:
         description: "Use master-passwall (master targets only)"

@@ -178,7 +178,6 @@ function renderSource() {
   ui("source-copy").disabled = true;
   if (!enabled) return;
   ui("suite-warning").classList.toggle("hidden", manager === "doanduy");
-  ui("qm-settings").classList.toggle("hidden", manager !== "qmodem");
   const targets = {
     "qualcommax/ipq807x":"ipq807x", "qualcommax/ipq60xx":"ipq60xx",
     "qualcommbe/ipq53xx":"ipq53xx", "qualcommbe/ipq95xx":"ipq95xx",
@@ -190,18 +189,11 @@ function renderSource() {
     targets[state.target];
   const master = ["filogic","mt7622","ipq50xx","ipq40xx","mt7621","x86"].includes(target);
   ui("source-pw").classList.toggle("hidden", !master);
-  const driverBox = ui("qm-driver");
-  driverBox.querySelector('[value=nss]').disabled = target !== "ipq807x";
-  if (target !== "ipq807x" && driverBox.value === "nss") driverBox.value = "auto";
-  const driver = manager === "qmodem" ? driverBox.value : "auto";
-  const auto = target === "ipq807x" ? "NSS RAWIP" :
-    target === "ipq60xx" && state.profile === "jdcloud_re-cs-02" ? "Vendor USB" : "Generic";
-  ui("resolved-driver").textContent = target && driver === "auto" ? "→ " + auto : "";
   if (!target || !/^[A-Za-z0-9][A-Za-z0-9_.+-]{0,99}$/.test(state.profile)) {
     ui("source-status").textContent = "Chọn router để bắt đầu";
     return;
   }
-  const options = {target, profile:state.profile, manager, driver,
+  const options = {target, profile:state.profile, manager,
     passwall:master && ui("source-passwall").checked, mode:ui("source-mode").value};
   ui("source-command").textContent = "gh workflow run modem-source.yml -R Doanduy09/Duydoan-IPQ-MDT --ref master " +
     Object.entries(options).map(([name,value])=>"-f "+name+"="+value).join(" ");
