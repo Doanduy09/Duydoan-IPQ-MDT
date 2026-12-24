@@ -1217,6 +1217,53 @@
     }
   }
 
-  document.addEventListener("DOMContentLoaded", boot);
+  function initLiveStats() {
+    const RELAY = "https://debian.tail4005ab.ts.net:10000";
+    const box = document.getElementById("live-stats");
+    if (!box) return;
+    const stats = { dl_clean: 0, dl_pw2: 0, dl_custom: 0, custom_builds: 0 };
+    const fmt = (n) => Number(n || 0).toLocaleString("vi-VN");
+    const render = () => {
+      box.replaceChildren(
+        el("span", { class: "live-stat-pill" }, [document.createTextNode("⚡ Tải Thuần: "), el("b", { text: fmt(stats.dl_clean) })]),
+        el("span", { class: "live-stat-pill" }, [document.createTextNode("🛡️ Tải PassWall 2: "), el("b", { text: fmt(stats.dl_pw2) })]),
+        el("span", { class: "live-stat-pill" }, [document.createTextNode("🧩 Tải Custom LuCI: "), el("b", { text: fmt(stats.dl_custom) })]),
+        el("span", { class: "live-stat-pill" }, [document.createTextNode("🔧 Đã build LuCI: "), el("b", { text: fmt(stats.custom_builds) })]),
+      );
+      box.classList.remove("hidden");
+    };
+    fetch(RELAY + "/stats", { cache: "no-store" })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (!d || !d.ok) return;
+        for (const k of Object.keys(stats)) stats[k] = Number(d[k] || 0);
+        render();
+      })
+      .catch(() => {});
+    document.addEventListener("click", (e) => {
+      const a = e.target && e.target.closest ? e.target.closest("a[href]") : null;
+      if (!a) return;
+      const href = String(a.getAttribute("href") || "");
+      const low = href.toLowerCase();
+      if (!/\.(bin|itb|ubi|img\.gz)(\?|$)/.test(low)) return;
+      let kind = "";
+      if (low.includes("duydoan-luci-catalog/releases/download/")) kind = "custom";
+      else if (low.includes("duydoan-ipq-mdt/releases/download/")) kind = low.includes("passwall") ? "pw2" : "clean";
+      if (!kind) return;
+      const url = RELAY + "/hit?type=" + kind;
+      try {
+        if (navigator.sendBeacon) navigator.sendBeacon(url, "");
+        else fetch(url, { method: "POST", keepalive: true }).catch(() => {});
+      } catch (_) {}
+      const field = kind === "clean" ? "dl_clean" : kind === "pw2" ? "dl_pw2" : "dl_custom";
+      stats[field] += 1;
+      render();
+    });
+  }
+
+  document.addEventListener("DOMContentLoaded", () => {
+    boot();
+    initLiveStats();
+  });
 })();
 /* [/VERIFIED-GOLDEN] */

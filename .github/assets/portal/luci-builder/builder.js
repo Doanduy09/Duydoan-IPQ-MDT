@@ -585,6 +585,7 @@ async function watchBuild(mode) {
           });
       if (signal.aborted) return;
       if (mode === "relay" && !data.ok) throw new Error("Thiếu xác nhận từ máy build");
+      if (mode === "relay" && data.stats) renderLiveStats(data.stats);
       runId = String(data.run_id || data.workflow_run_id || "");
       since = Number(data.since_ms || start);
       if (runId) runUrl = `https://github.com/${CATALOG_REPO}/actions/runs/${runId}`;
@@ -1140,4 +1141,48 @@ async function init() {
   loadDirectReleases();
 }
 
+const liveStats = { dl_clean: 0, dl_pw2: 0, dl_custom: 0, custom_builds: 0 };
+function renderLiveStats(next) {
+  if (next && typeof next === "object") {
+    for (const k of Object.keys(liveStats)) {
+      if (next[k] !== undefined) liveStats[k] = Number(next[k] || 0);
+    }
+  }
+  const box = document.getElementById("live-stats");
+  if (!box) return;
+  const fmt = (n) => Number(n || 0).toLocaleString("vi-VN");
+  box.replaceChildren(
+    el("span", { class: "live-stat-pill" }, [document.createTextNode("⚡ Tải Thuần: "), el("b", { text: fmt(liveStats.dl_clean) })]),
+    el("span", { class: "live-stat-pill" }, [document.createTextNode("🛡️ Tải PassWall 2: "), el("b", { text: fmt(liveStats.dl_pw2) })]),
+    el("span", { class: "live-stat-pill" }, [document.createTextNode("🧩 Tải Custom: "), el("b", { text: fmt(liveStats.dl_custom) })]),
+    el("span", { class: "live-stat-pill" }, [document.createTextNode("🔧 Build LuCI: "), el("b", { text: fmt(liveStats.custom_builds) })]),
+  );
+  box.classList.remove("hidden");
+}
+function initLiveStats() {
+  fetch(`${BUILD_RELAY_URL}/stats`, { cache: "no-store" })
+    .then((r) => (r.ok ? r.json() : null))
+    .then((d) => { if (d && d.ok) renderLiveStats(d); })
+    .catch(() => {});
+  document.addEventListener("click", (e) => {
+    const a = e.target && e.target.closest ? e.target.closest("a[href]") : null;
+    if (!a) return;
+    const low = String(a.getAttribute("href") || "").toLowerCase();
+    if (!/\.(bin|itb|ubi|img\.gz)(\?|$)/.test(low)) return;
+    let kind = "";
+    if (low.includes("duydoan-luci-catalog/releases/download/")) kind = "custom";
+    else if (low.includes("duydoan-ipq-mdt/releases/download/")) kind = low.includes("passwall") ? "pw2" : "clean";
+    if (!kind) return;
+    const url = `${BUILD_RELAY_URL}/hit?type=${kind}`;
+    try {
+      if (navigator.sendBeacon) navigator.sendBeacon(url, "");
+      else fetch(url, { method: "POST", keepalive: true }).catch(() => {});
+    } catch (_) {}
+    const field = kind === "clean" ? "dl_clean" : kind === "pw2" ? "dl_pw2" : "dl_custom";
+    liveStats[field] += 1;
+    renderLiveStats();
+  });
+}
+
 init();
+initLiveStats();

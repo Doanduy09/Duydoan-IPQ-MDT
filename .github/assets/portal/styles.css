@@ -1227,4 +1227,7 @@ td a:hover { text-decoration: underline; }
   .luci-builder-cta { flex-direction: column; align-items: stretch; }
   .luci-builder-cta-btn { justify-content: center; }
 }
+.live-stats { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; font-size: 0.8rem; color: var(--text-muted); }
+.live-stat-pill { display: inline-flex; align-items: center; gap: 5px; padding: 3px 10px; border-radius: 999px; background: var(--surface-2); border: 1px solid var(--border); font-weight: 600; color: var(--text); }
+.live-stat-pill b { color: var(--primary); font-variant-numeric: tabular-nums; }
 /* [/VERIFIED-GOLDEN] */

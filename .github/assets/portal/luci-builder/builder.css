@@ -473,3 +473,6 @@ textarea {
   .sticky-card { position: static; }
   .form-row, .device-picker-row { grid-template-columns: 1fr; }
 }
+.live-stats { display: flex; flex-wrap: wrap; gap: 7px; font-size: 0.78rem; color: var(--muted); }
+.live-stat-pill { display: inline-flex; align-items: center; gap: 4px; padding: 3px 9px; border-radius: 999px; background: var(--surface-2); border: 1px solid var(--line); font-weight: 600; color: var(--text); }
+.live-stat-pill b { color: var(--primary); font-variant-numeric: tabular-nums; }
