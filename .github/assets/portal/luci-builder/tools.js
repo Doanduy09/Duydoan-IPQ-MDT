@@ -95,7 +95,7 @@ function compareImages() {
 }
 
 function initTools() {
-  for (const id of ["modem-manager","source-toggle","qm-driver","source-passwall","source-mode"]) {
+  for (const id of ["modem-manager","source-toggle","source-passwall","source-mode"]) {
     ui(id).onchange = () => {
       if (id === "modem-manager") ui("source-toggle").checked = false;
       renderSource();
