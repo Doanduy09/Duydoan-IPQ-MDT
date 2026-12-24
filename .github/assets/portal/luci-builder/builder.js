@@ -338,7 +338,6 @@ function renderBranches(branches) {
 function renderDefaultRoms() {
   ui("source-mode").value = "defconfig_only";
   ui("source-passwall").checked = false;
-  ui("qm-driver").value = "auto";
   renderSource();
   compareImages();
   ui("kit-result").textContent = "";
