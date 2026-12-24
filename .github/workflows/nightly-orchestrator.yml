@@ -576,12 +576,18 @@ jobs:
               skipped_info = []
               for wf, branch, cost, inputs_dict, grp_list in FULL_QUEUE:
                   cand = CANDIDATES.get(branch) if isinstance(CANDIDATES, dict) else None
-                  if isinstance(cand, dict) and SHA40_RE.fullmatch(str(cand.get("candidate_sha", ""))) and str(cand.get("trial_ref", "")).startswith(f"refs/sync-trials/{branch}"):
-                      c_inputs = dict(inputs_dict)
-                      c_inputs["candidate_sha"] = str(cand["candidate_sha"]).lower()
-                      c_inputs["candidate_ref"] = str(cand["trial_ref"])
-                      active_q.append((wf, cost, c_inputs, grp_list, f"{branch}: candidate@{str(cand['candidate_sha'])[:8]}"))
-                      continue
+                  cand_sha = str(cand.get("candidate_sha", "")).lower() if isinstance(cand, dict) else ""
+                  cand_ref = str(cand.get("trial_ref", "")) if isinstance(cand, dict) else ""
+                  if SHA40_RE.fullmatch(cand_sha) and (cand_ref == f"refs/sync-trials/{branch}" or cand_ref.startswith(f"refs/sync-trials/{branch}/")):
+                      live_ref = gh_api_json(f"repos/{REPO}/git/ref/{cand_ref.removeprefix('refs/')}") or {}
+                      live_sha = str((live_ref.get("object") or {}).get("sha") or "").strip().lower()
+                      if live_sha == cand_sha:
+                          c_inputs = dict(inputs_dict)
+                          c_inputs["candidate_sha"] = cand_sha
+                          c_inputs["candidate_ref"] = cand_ref
+                          active_q.append((wf, cost, c_inputs, grp_list, f"{branch}: candidate@{cand_sha[:8]}"))
+                          continue
+                      log(f"[WARN] Stale candidate ref {cand_ref}: live={live_sha[:8] or 'missing'} expected={cand_sha[:8]} -> falling back to LKG")
                   if force_all:
                       active_q.append((wf, cost, inputs_dict, grp_list, f"{branch}: force_all=true"))
                       continue
@@ -838,7 +844,12 @@ jobs:
                   log(f"[CANDIDATE BLOCKED] {br} run={rid} status={st} conclusion={conc} -> keeping LKG {bsha[:8]}")
                   lines.append(f"🛡️ Candidate `{br}` (`{csha[:8]}`) bị chặn (`{conc}`), <b>giữ nguyên LKG `{bsha[:8]}`</b>.")
                   send_tg(f"🛡️ <b>[Pure Option D — BLOCKED]</b> Candidate nhánh <code>{br}</code> (<code>{csha[:8]}</code>) lỗi (<code>{conc}</code>) -> <b>Giữ nguyên bản LKG cũ</b> (<code>{bsha[:8]}</code>)!")
-              gh_cmd(["api", "-X", "DELETE", f"repos/{REPO}/git/refs/{tref_api}"], retries=1)
+              cur_tref = gh_api_json(f"repos/{REPO}/git/ref/{tref_api}") or {}
+              cur_tref_sha = str((cur_tref.get("object") or {}).get("sha") or "").strip().lower()
+              if cur_tref_sha == csha:
+                  gh_cmd(["api", "-X", "DELETE", f"repos/{REPO}/git/refs/{tref_api}"], retries=1)
+              elif cur_tref_sha:
+                  log(f"[CAS DELETE SKIP] {tref} moved: expected={csha[:8]} actual={cur_tref_sha[:8]}")
 
           for wf, _cost, _inputs in pending:
               failed += 1
