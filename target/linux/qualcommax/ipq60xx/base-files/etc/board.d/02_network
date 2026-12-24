@@ -12,14 +12,10 @@ ipq60xx_setup_interfaces()
 
 	case "$board" in
 	8devices,mango-dvk|\
-	dptech,ap3000-2c|\
 	glinet,gl-axt1800|\
 	link,nn6000-v1|\
 	lg,gapd-7500)
 		ucidef_set_interfaces_lan_wan "lan1 lan2" "wan"
-		;;
-	arista,c-200)
-		ucidef_set_interface_lan "lan1" "dhcp"
 		;;
 	alfa-network,ap120c-ax|\
 	wallys,dr6018s)

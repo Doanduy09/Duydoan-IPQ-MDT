@@ -542,29 +542,3 @@ define Device/wallys_dr6018s
 	DEVICE_PACKAGES := ath11k-firmware-qcn9074 ipq-wifi-wallys_dr6018s kmod-ath11k-pci
 endef
 TARGET_DEVICES += wallys_dr6018s
-
-define Device/arista_c-200
-	$(call Device/FitImage)
-	$(call Device/UbiFit)
-	DEVICE_VENDOR := Arista
-	DEVICE_MODEL := C-200
-	BLOCKSIZE := 128k
-	PAGESIZE := 2048
-	DEVICE_DTS_CONFIG := config@cp01-c3
-	SOC := ipq6010
-	DEVICE_PACKAGES := ipq-wifi-arista_c-200 kmod-tpm-tis-spi tpm2-tools
-endef
-TARGET_DEVICES += arista_c-200
-
-define Device/dptech_ap3000-2c
-	$(call Device/FitImage)
-	$(call Device/UbiFit)
-	DEVICE_VENDOR := DPtech
-	DEVICE_MODEL := AP3000-2C
-	BLOCKSIZE := 128k
-	PAGESIZE := 2048
-	SOC := ipq6000
-	DEVICE_DTS_CONFIG := config@cp03-c1-DP019
-	DEVICE_PACKAGES := ipq-wifi-dptech_ap3000-2c
-endef
-TARGET_DEVICES += dptech_ap3000-2c

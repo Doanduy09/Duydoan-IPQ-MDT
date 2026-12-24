@@ -25,14 +25,6 @@ ipq807x_setup_interfaces()
 	asus,rt-ax89x-b2)
 		ucidef_set_interfaces_lan_wan "lan1 lan2 lan3 lan4 lan5 lan6 lan7 lan8 10g-sfp 10g-copper" "wan"
 		;;
-	arista,c-230|\
-	arista,c-260|\
-	arista,c-360)
-		ucidef_set_interface_lan "lan1 lan2" "dhcp"
-		;;
-	tplink,tl-er2260t)
-		ucidef_set_interfaces_lan_wan "ge1 ge2 ge3 ge4 10ge2" "10ge1"
-		;;
 	arcadyan,aw1000|\
 	buffalo,wxr-5950ax12|\
 	dynalink,dl-wrx36|\
