@@ -479,3 +479,23 @@ textarea {
 .live-stats { display: flex; flex-wrap: wrap; gap: 7px; font-size: 0.78rem; color: var(--muted); }
 .live-stat-pill { display: inline-flex; align-items: center; gap: 4px; padding: 3px 9px; border-radius: 999px; background: var(--surface-2); border: 1px solid var(--line); font-weight: 600; color: var(--text); }
 .live-stat-pill b { color: var(--primary); font-variant-numeric: tabular-nums; }
+
+.kit-actions { display:flex; gap:6px; flex-wrap:wrap; align-items:center; margin:12px 0; }
+.kit-actions button:disabled, #owner-issue:disabled { opacity:.55; cursor:default; }
+#compare-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; margin-top:12px; }
+#compare-grid section, .build-snapshot, .health-card {
+  background:var(--surface-2); border:1px solid var(--line); border-radius:12px;
+  padding:12px; min-width:0; overflow-wrap:anywhere; font-size:.84rem; line-height:1.55;
+}
+#compare-grid select { width:100%; padding:8px; border:1px solid var(--line); border-radius:7px; color:inherit; background:var(--surface); }
+#compare-grid code, #compare-grid small, .build-snapshot small, #estimate, #index-status, .build-card small { display:block; overflow-wrap:anywhere; margin:5px 0; }
+#compare-grid code { font-size:.73rem; }
+#compatibility, #package-error { font-size:.84rem; overflow-wrap:anywhere; }
+#compatibility:empty { display:none; }
+#fallback p { font-size:.85rem; }
+.health { max-width:760px; margin:24px auto; padding:0 16px; }
+.health-card { margin:12px 0; display:flex; gap:12px; justify-content:space-between; flex-wrap:wrap; }
+.health-card output { color:var(--muted); }
+.health-card[data-ok="true"] output { color:var(--ok-text); }
+.health-card[data-ok="false"] output { color:var(--warn-text); }
+@media(max-width:540px){ #compare-grid { grid-template-columns: minmax(0,1fr); } }

@@ -1,0 +1,155 @@
+"use strict";
+const ui = id => document.getElementById(id);
+const note = text => el("small", { text });
+let invalidPackages = [];
+let limits = {};
+const indexUrl = "https://raw.githubusercontent.com/Doanduy09/Duydoan-LuCI-Catalog/main/catalog/custom-roms-index.json";
+
+function distance(a,b) {
+  const row = Array.from({ length:b.length+1 }, (_,i) => i);
+  for (const ch of a) {
+    let prev = row[0]++;
+    for (let i=1; i<=b.length; i++) {
+      const next = row[i];
+      row[i] = Math.min(next+1,row[i-1]+1,prev+Number(ch!==b[i-1]));
+      prev = next;
+    }
+  }
+  return row[b.length];
+}
+
+function setPackages(tokens) {
+  const names = state.catalog.packages.map(p=>p.name);
+  const allowed = new Set(names);
+  state.selected = new Set(tokens.filter(t=>allowed.has(t)));
+  invalidPackages = [...new Set(tokens.filter(t=>!allowed.has(t)))];
+  const error = ui("package-error");
+  error.classList.toggle("hidden", !invalidPackages.length);
+  ui("manual-pkgs").setAttribute("aria-invalid",String(Boolean(invalidPackages.length)));
+  error.replaceChildren();
+  if (invalidPackages.length) {
+    error.append(note("Gói không có trong danh mục. Hãy sửa hoặc xóa trước khi build."));
+    for (const token of invalidPackages.slice(0,5)) {
+      const near = token.length < 80 && names.map(n=>[n,distance(n,token)])
+        .sort((a,b)=>a[1]-b[1])[0];
+      error.append(el("code",{text:token + (near && near[1]<=3 ? " → "+near[0]+"?" : "")+" "}));
+    }
+  }
+  syncManualTextarea();
+  renderPkgRows();
+  renderSummary();
+}
+
+function checkSelection(totalKb) {
+  const warnings = ui("compatibility");
+  warnings.replaceChildren();
+  for (const [group,apps] of Object.entries({
+    DNS:["smartdns","adguardhome","mosdns"], SMB:["samba4","ksmbd"],
+    Adblock:["adblock","adblock-fast","adguardhome"]
+  })) {
+    const selected = apps.filter(name=>state.selected.has("luci-app-"+name));
+    if (selected.length>1) warnings.append(note("Kiểm tra dịch vụ trùng chức năng hoặc cổng."), el("code",{text:group+" · "+selected.join(" + ")}));
+  }
+  const size = currentRoms().find(x=>!x.g.passwall)?.b.f?.find(f=>f[1]==="sysupgrade")?.[2];
+  const max = state.ibTag?.startsWith("ib-Duydoan-Master-") && limits[state.profile];
+  const meter = ui("meter-fill");
+  meter.parentElement.hidden = !(max && size);
+  const estimate = ui("estimate");
+  estimate.replaceChildren();
+  if (!state.profile) return;
+  if (!size) return estimate.append(note("Thiếu ROM Thuần cùng nhánh để ước tính."));
+  const kb = Math.ceil(size/1024)+totalKb;
+  estimate.append(note("ROM Thuần + gói, chưa tính phụ thuộc và thay đổi khi nén."),el("code",{text:"≈ "+fmtSize(kb)}));
+  if (!max) return estimate.append(note("Chưa rõ giới hạn phân vùng."));
+  const pct = Math.ceil(100*kb/max);
+  meter.style.width = Math.min(100,pct)+"%";
+  estimate.append(el("code",{text:" / IMAGE_SIZE "+fmtSize(max)+" · "+pct+"%"}));
+  if (pct>=90) warnings.append(note("Gần hoặc vượt giới hạn ảnh ROM. Hãy giảm số gói."));
+}
+
+function compareImages() {
+  const variants = state.devices.find(d=>d.pid===state.profile)?.branches.flatMap(b=>b.roms) || [];
+  const grid = ui("compare-grid");
+  grid.replaceChildren();
+  ui("compare").classList.toggle("hidden",variants.length<2);
+  if (variants.length<2) return;
+  for (const side of [0,1]) {
+    const select = el("select",{"aria-label":"ROM "+(side+1)});
+    variants.forEach(({g},i)=>select.add(new Option((g.short_label || g.branch)+" · "+(g.passwall?"PassWall 2":"No-PassWall"),i)));
+    select.selectedIndex = side;
+    const details = el("div",{});
+    select.onchange = () => {
+      const {g,b} = variants[select.selectedIndex];
+      details.replaceChildren(note([g.build_date,g.kernel && "Linux "+g.kernel,g.accel].filter(Boolean).join(" · ")));
+      for (const [name,type,size,sha] of b.f || []) {
+        details.append(el("a",{href:g.dl_base+name,text:type+" · "+fmtBytesMb(size),title:name}),
+          el("code",{text:"SHA-256 "+(sha || "—")}));
+        if (/^[a-f0-9]{64}$/i.test(sha) && g.hardware_verified_sha256 === sha && g.hardware_report?.startsWith("https://github.com/Doanduy09/"))
+          details.append(el("a",{href:g.hardware_report,text:"Hardware Verified ↗"}));
+      }
+      details.append(releaseStatus(g));
+    };
+    select.onchange();
+    grid.append(el("section",{},[select,details]));
+  }
+}
+
+function initTools() {
+  fetch("image-limits.json").then(r=>r.json()).then(data=>{
+    limits=data.masterKiB || {};
+    if (state.catalog) renderSummary();
+  }).catch(()=>{});
+  ui("refresh-index").onclick = ()=>loadDirectReleases();
+  for (const action of ["save","load","delete"]) {
+    ui(action+"-kit").onclick = ()=>{
+      const key="kit:"+state.profile+":"+state.ibTag;
+      const result=ui("kit-result");
+      if (!state.profile || !state.ibTag) return result.textContent="Chọn router để bắt đầu";
+      try {
+        if (action==="save") {
+          if (!state.selected.size || invalidPackages.length) return result.textContent="Hãy chọn gói hợp lệ.";
+          localStorage.setItem(key,JSON.stringify([...state.selected]));
+          result.textContent="Đã lưu trên trình duyệt này.";
+        } else if (action==="load") {
+          const items=JSON.parse(localStorage.getItem(key));
+          if (!Array.isArray(items)) return result.textContent="Chưa có bộ gói cho nhánh này.";
+          setPackages(items);
+          result.textContent="Đã khôi phục bộ gói.";
+        } else {
+          localStorage.removeItem(key);
+          result.textContent="Đã xóa bộ gói.";
+        }
+      } catch { result.textContent="Không truy cập được bộ nhớ trình duyệt."; }
+    };
+  }
+  ui("owner-issue").onclick = ()=>{
+    const {badIp,badHost,net}=readNetwork();
+    if (!ui("request").href || badIp || badHost || invalidPackages.length || buildController) return;
+    const url=new URL(ui("request").href);
+    if (Object.keys(net).length) {
+      if (!confirm(document.documentElement.lang==="en"?"Publish the current LAN IP or hostname in a public GitHub Issue?":"Công khai IP LAN hoặc hostname hiện tại trong Issue GitHub?")) return;
+      url.searchParams.set("body",url.searchParams.get("body")+"\nCustom-Net: "+JSON.stringify(net));
+    }
+    window.open(url.href,"_blank","noopener,noreferrer");
+  };
+}
+
+
+function releaseStatus(g) {
+  const button = el("button",{class:"preset-btn",text:"Kiểm tra nhãn phát hành"});
+  button.onclick = async () => {
+    button.disabled = true;
+    try {
+      const url = "https://api.github.com/repos/Doanduy09/Duydoan-IPQ-MDT/releases/tags/"+encodeURIComponent(g.tag);
+      const r = await fetch(url,{signal:AbortSignal.timeout(8000)});
+      const data = await r.json();
+      if (!r.ok || !g.tag || data.tag_name !== g.tag || data.draft) throw Error();
+      const label = data.prerelease ? "Experimental" : /^\[Stable\]/i.test(data.name) ? "Stable" : "Chưa xác nhận độ ổn định";
+      button.replaceWith(el("a",{href:g.release_url,text:label}));
+    } catch {
+      button.textContent="Chưa xác nhận được";
+      button.disabled=false;
+    }
+  };
+  return button;
+}

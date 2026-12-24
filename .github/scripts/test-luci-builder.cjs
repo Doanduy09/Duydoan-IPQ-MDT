@@ -104,7 +104,28 @@ async function check(browser, width) {
   assert.match(await page.locator("#default-roms a").getAttribute("href"), /rom\/2\//);
   assert.ok((await id("command").textContent()).includes(master));
   assert.match(await id("uci-preview").textContent(), /192\.168\.10\.1/);
+  await id("save-kit").click();
+  await id("manual-pkgs").fill("luci-app-sqm luci-app-sqmm");
+  assert.ok(await build.isDisabled());
+  assert.match(await id("package-error").innerText(), /→ luci-app-sqm/);
+  assert.equal(await id("command").textContent(),"");
+  await id("load-kit").click();
+  assert.equal(await id("manual-pkgs").inputValue(),"luci-app-sqm");
+  assert.equal(await page.locator("#compare-grid select").count(),2);
+  await page.evaluate(()=>{window.confirm=()=>true;window.open=url=>{window.draft=url;};});
+  await id("owner-issue").dispatchEvent("click");
+  const body = new URL(await page.evaluate(()=>window.draft)).searchParams.get("body");
+  assert.deepEqual(JSON.parse(body.split("Custom-Net: ")[1]), {lan_ip:"192.168.10.1",hostname:"Duy-Test"});
+  assert.deepEqual(await page.evaluate(async pid=>{
+    const match = await firmwareMatcher(pid,["luci-app-sqm"],()=>"123");
+    return ["-run124","-run123",""].map(run=>{
+      const name="doanduy-custom-"+pid+"-sqm"+run+"-sysupgrade.bin";
+      return match({name,size:100,browser_download_url:"https://github.com/Doanduy09/Duydoan-LuCI-Catalog/releases/download/custom-roms/"+name});
+    });
+  },stock),[false,true,false]);
   await build.click();
+  await id("hostname").fill("Changed");
+  assert.match(await id("sent-config").textContent(),/Duy-Test/);
   await page.locator("#live-result a").waitFor();
   assert.deepEqual(posts, [{ profile: stock, target: "mediatek/filogic", ib_tag: master,
     packages: ["luci-app-sqm"], lan_ip: "192.168.10.1", hostname: "Duy-Test" }]);
@@ -123,6 +144,16 @@ async function check(browser, width) {
   assert.ok(await id("ib-select").isHidden());
   assert.equal(posts.length, 1);
   assert.deepEqual(errors, []);
+  await page.route("https://raw.githubusercontent.com/**",route=>route.fulfill({json:{
+    schema:2,assets,evidence:{},updated_at:"2026-12-24T02:00:00Z"
+  }}));
+  await id("refresh-index").dispatchEvent("click");
+  await page.waitForFunction(()=>document.querySelector("#index-status").textContent.includes("Catalog"));
+  await page.goto(base+"status.html");
+  await page.waitForSelector(".health-card[data-ok=true]");
+  assert.equal(await page.locator(".health-card").count(),4);
+  assert.equal(posts.length,1);
+  assert.deepEqual(errors,[]);
   await page.close();
   console.log("PASS LuCI Builder", width);
 }

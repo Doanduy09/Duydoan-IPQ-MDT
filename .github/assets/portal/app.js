@@ -1268,4 +1268,4 @@
 })();
 /* [/VERIFIED-GOLDEN] */
 
-import("./i18n.js?v=20261224f");
+import("./i18n.js?v=20261224g");

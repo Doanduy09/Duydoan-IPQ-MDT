@@ -96,3 +96,11 @@ gói đã dùng để build.
 1. **Không tích *Keep settings*** khi chuyển giữa bản **Full-NSS** ↔ **Không NSS**, giữa **`mt_wifi`** ↔ **`mt76`**, hoặc giữa các thế hệ Kernel (`6.12` ↔ `6.18`).
 2. Kiểm tra mã toàn vẹn **`sha256sums`** kèm trong Release trước khi nạp firmware.
 3. Tên file chuẩn hóa sẵn theo cấu trúc: `Doanduy-<PhiênBản>-<PassWall|NoPassWall>-<target>-<model>-<sysupgrade|factory>.<bin|itb|ubi|img.gz>`.
+
+## LuCI Builder và lịch sử ROM
+
+- [Builder](https://doanduy09.github.io/Duydoan-IPQ-MDT/luci-builder/) lưu danh sách gói theo thiết bị và nhánh trên trình duyệt. Kiểm tra các cảnh báo về DNS, SMB và proxy trước khi gửi.
+- Dung lượng dự kiến cộng kích thước sysupgrade Thuần với ước tính các gói. Phụ thuộc và độ nén có thể làm kết quả thay đổi. Giới hạn tham khảo lấy từ IMAGE_SIZE khai báo trực tiếp trong tệp .mk của Master tại 0c96fc38548. Khi thiếu dữ liệu, hãy kiểm tra tài liệu đúng phiên bản máy.
+- ROM tùy chỉnh là bản thử nghiệm và được công khai. Issue của chủ kho cũng công khai IP và hostname nếu điền. Tránh đưa thông tin nhạy cảm vào bản build. Chỉ mục Catalog mới chỉ ghi cờ tùy chỉnh mạng. Dữ liệu cũ có thể thiếu nhánh hoặc mã lần chạy.
+- [Trạng thái](https://doanduy09.github.io/Duydoan-IPQ-MDT/luci-builder/status.html) kiểm tra kết nối ngay trên trình duyệt. Nếu relay lỗi, kiểm tra GitHub Actions trước khi dùng CLI hoặc token để tránh gửi trùng. Đường dự phòng vẫn cần GitHub Actions.
+- Nhãn Stable cần tiêu đề phát hành bắt đầu bằng [Stable] và không phải bản phát hành thử. Hardware Verified cần báo cáo thử thực tế gắn với SHA-256 của tệp. Luôn đối chiếu mã băm và đúng bố cục phân vùng trước khi nạp.

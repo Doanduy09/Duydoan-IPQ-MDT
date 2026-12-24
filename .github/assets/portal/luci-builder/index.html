@@ -4,10 +4,11 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Duydoan LuCI Customizer</title>
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self'; script-src 'self'; connect-src 'self' https://api.github.com https://debian.tail4005ab.ts.net:10000; base-uri 'self'; form-action 'none';">
-  <link rel="stylesheet" href="builder.css?v=20261224f">
-  <script src="builder.js?v=20261224f" defer></script>
-  <script type="module" src="../i18n.js?v=20261224f"></script>
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self'; script-src 'self'; connect-src 'self' https://raw.githubusercontent.com https://api.github.com https://debian.tail4005ab.ts.net:10000; base-uri 'self'; form-action 'none';">
+  <link rel="stylesheet" href="builder.css?v=20261224g">
+  <script src="tools.js?v=20261224g" defer></script>
+  <script src="builder.js?v=20261224g" defer></script>
+  <script type="module" src="../i18n.js?v=20261224g"></script>
 </head>
 <body>
   <header class="topbar">
@@ -19,6 +20,7 @@
           <p class="subtitle" id="page-subtitle">Chọn router → tích gói → bấm Build ROM</p>
         </div>
       </div>
+      <a href="status.html" class="back-link">Trạng thái hệ thống</a>
       <div id="live-stats" class="live-stats hidden" aria-live="polite"></div>
     </div>
   </header>
@@ -38,6 +40,10 @@
           <span>Nhánh firmware</span>
           <select id="ib-select" disabled></select>
         </label>
+        <details class="compact-details hidden" id="compare">
+          <summary>So sánh hai bản ROM</summary>
+          <div id="compare-grid"></div>
+        </details>
         <p id="device-flash-note" class="muted hidden"></p>
       </section>
 
@@ -51,9 +57,16 @@
           </button>
         </div>
 
+        <div class="kit-actions">
+          <button class="preset-btn" id="save-kit">Lưu bộ gói cho máy này</button>
+          <button class="preset-btn" id="load-kit">Khôi phục</button>
+          <button class="preset-btn" id="delete-kit">Xóa bộ đã lưu</button>
+          <small id="kit-result" role="status"></small>
+        </div>
         <div id="panel-form">
           <div class="form-group">
-            <textarea id="manual-pkgs" rows="2" placeholder="Gõ tên gói cách nhau bằng dấu cách (vd: luci-app-aria2 luci-app-ddns)" spellcheck="false"></textarea>
+            <textarea aria-label="Danh sách gói" aria-describedby="package-error" id="manual-pkgs" rows="2" placeholder="Gõ tên gói cách nhau bằng dấu cách (vd: luci-app-aria2 luci-app-ddns)" spellcheck="false"></textarea>
+            <p id="package-error" class="is-flash-warn hidden" role="alert"></p>
             <div class="quick-bar">
               <input id="search-input" type="search" placeholder="Lọc nhanh..." autocomplete="off" spellcheck="false">
               <div class="presets" id="preset-bar" role="group" aria-label="Chọn nhanh">
@@ -125,27 +138,38 @@
           </div>
         </div>
 
+        <p class="muted">ROM tùy chỉnh được phát hành công khai. Không nhúng thông tin nhạy cảm.</p>
         <h2 id="build-title">🔧 Build ROM</h2>
         <div class="size-meter">
           <div class="size-meter-top">
             <span id="sel-count">0 gói</span>
             <span id="sel-size">0 KB</span>
           </div>
-          <div class="meter-track"><div id="meter-fill" class="meter-fill"></div></div>
+          <small id="estimate" class="muted"></small>
+          <div class="meter-track" hidden><div id="meter-fill" class="meter-fill"></div></div>
           <small id="storage-note" class="muted hidden"></small>
         </div>
 
+        <div id="compatibility" class="is-flash-warn" role="status"></div>
         <output id="selection" class="selected-tags" aria-live="polite"></output>
 
         <div class="actions">
           <button type="button" id="direct-build" class="btn-primary btn-big hidden">🚀 Build ROM</button>
           <a id="request" class="btn-primary btn-big hidden" target="_blank" rel="noopener noreferrer">🚀 Build ROM</a>
           <a href="#defaults-details" id="network-fix" class="is-flash-warn hidden">Kiểm tra lại IP LAN và hostname</a>
+          <div id="sent-config" class="build-snapshot hidden"></div>
           <div id="live-result" class="live-result hidden" aria-live="polite"></div>
           <button type="button" id="wait-build" class="btn-secondary hidden">Chờ &amp; lấy link tải</button>
         </div>
 
         <div class="mini-tools">
+          <details class="cli-box" id="fallback">
+            <summary>Đường build dự phòng</summary>
+            <p>Nếu relay gián đoạn, kiểm tra lần chạy trước để tránh gửi trùng. Dùng CLI hoặc token có quyền Actions để gửi trực tiếp tới GitHub.</p>
+            <a class="dl-all-link" href="https://github.com/Doanduy09/Duydoan-LuCI-Catalog/actions/workflows/custom-imagebuilder.yml" target="_blank" rel="noopener noreferrer">GitHub Actions ↗</a>
+            <p>Chỉ chủ kho có thể gửi qua Issue. IP và hostname tùy chỉnh sẽ công khai trong Issue.</p>
+            <button class="btn-secondary" id="owner-issue" disabled>Mở bản nháp Issue</button>
+          </details>
           <details class="cli-box" id="token-box">
             <summary id="token-summary">🔑 Token build thẳng</summary>
             <div class="cli-inner">
@@ -162,6 +186,8 @@
           <details class="cli-box" id="custom-history-box">
             <summary id="custom-history-summary">📦 Lịch sử build</summary>
             <div class="history-inner">
+              <button type="button" id="refresh-index" class="preset-btn">Làm mới lịch sử</button>
+              <small id="index-status" role="status"></small>
               <div id="direct-downloads" class="build-cards">
                 <small class="muted">Đang tải...</small>
               </div>

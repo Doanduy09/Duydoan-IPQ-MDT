@@ -218,7 +218,7 @@ function renderUciPreview() {
 function syncManualTextarea() {
   const ta = document.getElementById("manual-pkgs");
   if (!ta || document.activeElement === ta) return;
-  ta.value = [...state.selected].join(" ");
+  ta.value = [...state.selected, ...invalidPackages].join(" ");
 }
 
 function makeChkPill(p) {
@@ -336,6 +336,8 @@ function renderBranches(branches) {
 }
 
 function renderDefaultRoms() {
+  compareImages();
+  ui("kit-result").textContent = "";
   const box = document.getElementById("default-roms");
   const allLink = document.getElementById("default-roms-all");
   if (!box) return;
@@ -382,6 +384,7 @@ function renderDefaultRoms() {
         el("span", { class: "pill " + (isPw ? "pill-ok" : ""), text: isPw ? "PassWall 2" : "Thuần" }),
       ]),
       el("span", { class: "default-rom-meta", text: meta }),
+      releaseStatus(g),
       el("div", { class: "default-rom-links" }, links),
     ]));
   }
@@ -408,8 +411,7 @@ function renderSummary() {
   const chosen = pkgs.filter((p) => state.selected.has(p.name));
   const totalKb = chosen.reduce((sum, p) => sum + (Number(p.size_kb_est) || 0), 0);
   document.getElementById("sel-size").textContent = `~${fmtSize(totalKb)} ước tính`;
-  const pct = Math.min(100, Math.round((totalKb / 32768) * 100));
-  document.getElementById("meter-fill").style.width = `${pct}%`;
+  checkSelection(totalKb);
 
   const storageEl = document.getElementById("storage-note");
   if (storageEl) {
@@ -434,8 +436,9 @@ function renderSummary() {
   const directBtn = document.getElementById("direct-build");
   const waitBtn = document.getElementById("wait-build");
   const copyBtn = document.getElementById("copy");
-  directBtn.disabled = Boolean(buildController) || badIp || badHost;
-  if (!chosen.length || !state.profile || badIp || badHost) {
+  directBtn.disabled = Boolean(buildController) || badIp || badHost || !!invalidPackages.length;
+  ui("owner-issue").disabled = directBtn.disabled || !state.ibTag || !chosen.length;
+  if (invalidPackages.length || !chosen.length || !state.profile || badIp || badHost) {
     reqEl.removeAttribute("href");
     cmdEl.textContent = "";
     reqEl.classList.add("hidden");
@@ -475,7 +478,7 @@ function isCustomAsset(asset) {
     asset.browser_download_url === base + encodeURIComponent(asset.name);
 }
 
-async function firmwareMatcher(profile, packages) {
+async function firmwareMatcher(profile, packages, getRun) {
   const labels = packages.map(name => name.replace(/^luci-app-/, "").replace(/^luci-/, ""));
   let expected = labels.join("-");
   if (expected.length > 40) {
@@ -489,7 +492,9 @@ async function firmwareMatcher(profile, packages) {
     if (!isCustomAsset(asset) || !/\.(bin|itb|ubi|img\.gz)$/i.test(asset.name)) return false;
     const stem = buildStem(asset.name);
     if (!stem.startsWith(prefix)) return false;
-    const label = stem.slice(prefix.length);
+    const run = stem.match(/-run(\d+)$/);
+    if (!run || run[1] !== getRun()) return false;
+    const label = stem.slice(prefix.length, -run[0].length);
     if (label === expected) return true;
     if (labels.join("-").length > 40) return false;
     const remaining = new Set(labels);
@@ -514,7 +519,8 @@ function stopBuildWatcher() {
   clearInterval(countdownTimer);
   countdownTimer = null;
   const { badIp, badHost } = readNetwork();
-  document.getElementById("direct-build").disabled = badIp || badHost;
+  document.getElementById("direct-build").disabled = badIp || badHost || !!invalidPackages.length;
+  ui("owner-issue").disabled = ui("direct-build").disabled || !state.ibTag || !state.selected.size;
   document.getElementById("wait-build").textContent = "Chờ & lấy link tải";
 }
 function fmtClock(sec) {
@@ -580,7 +586,7 @@ async function watchBuild(mode) {
   const { profile, target, ibTag } = state;
   const packages = [...state.selected];
   const { badIp, badHost, net } = readNetwork();
-  if (badIp || badHost || !profile || !target || !ibTag || !packages.length || !box ||
+  if (invalidPackages.length || badIp || badHost || !profile || !target || !ibTag || !packages.length || !box ||
       document.getElementById("ib-select").value !== ibTag ||
       document.getElementById("device-select").value !== profile) return;
   stopBuildWatcher();
@@ -590,6 +596,9 @@ async function watchBuild(mode) {
   const api = `https://api.github.com/repos/${CATALOG_REPO}`;
   const headers = mode === "github" ? { Authorization: `Bearer ${getSavedToken()}` } : {};
   const inputs = { profile, target, ib_tag: ibTag, packages, ...net };
+  ui("owner-issue").disabled = true;
+  ui("sent-config").classList.remove("hidden");
+  ui("sent-config").replaceChildren(note("Cấu hình lúc gửi"), el("code", {text: [profile, ibTag, packages.join(", "), net.lan_ip || "192.168.1.1", readNetwork().host].join(" · ")}));
   let runId = "";
   let runUrl = CUSTOM_WORKFLOW_URL;
   let since = start;
@@ -628,7 +637,7 @@ async function watchBuild(mode) {
   }
 
   try {
-    matches = await firmwareMatcher(profile, packages);
+    matches = await firmwareMatcher(profile, packages, () => runId);
     signal.throwIfAborted();
     if (mode !== "issue") {
       const data = mode === "relay"
@@ -647,8 +656,7 @@ async function watchBuild(mode) {
   } catch (error) {
     if (signal.aborted) return;
     finish(`Chưa xác nhận được yêu cầu (${error.message}). Kiểm tra trước khi gửi lại.`);
-    const issue = document.getElementById("request");
-    if (issue?.href) box.appendChild(el("a", { href: issue.href, target: "_blank", rel: "noopener noreferrer", text: "Mở Issue dự phòng ↗" }));
+    ui("fallback").open = true;
     return;
   }
 
@@ -686,7 +694,11 @@ async function watchBuild(mode) {
         }
       }
       // GitHub may return 204 without a run ID. Never guess a run from its age.
-      if (mode !== "relay" && (!runId || runComplete)) {
+      if (mode === "github" && !runId) {
+        finish("GitHub không trả mã lần chạy. Hãy kiểm tra Actions trước khi gửi lại.");
+        return;
+      }
+      if (runComplete && !files.length && runId) {
         const release = await request(`${api}/releases/tags/custom-roms`);
         if (signal.aborted) return;
         files = (release.assets || []).filter(a => matches(a) && Date.parse(a.updated_at) >= since - 1000);
@@ -700,6 +712,9 @@ async function watchBuild(mode) {
           ...(state.releaseAssets || []).filter(a => !assets.has(a.name))];
         renderDirectDownloads();
         renderDoneBox(box, files, runUrl);
+        for (const delay of [15000, 60000, 150000]) {
+          setTimeout(() => loadDirectReleases(files[0].name), delay);
+        }
         return;
       }
       if (runComplete) {
@@ -972,7 +987,8 @@ function renderDirectDownloads() {
   };
   const grouped = new Map();
   for (const a of assets) {
-    if (!matchesProfile(a.name)) continue;
+    const recorded = state.evidenceMap[buildStem(a.name)]?.profile;
+    if (recorded ? recorded !== state.profile : !matchesProfile(a.name)) continue;
     const stem = buildStem(a.name);
     if (!grouped.has(stem)) grouped.set(stem, { stem, updatedAt: "", fw: [], meta: [] });
     const g = grouped.get(stem);
@@ -1002,7 +1018,7 @@ function renderDirectDownloads() {
         ? b.stem.slice(`doanduy-custom-${pid}-`.length)
         : (low.startsWith(`doanduy-${pid}-`) ? b.stem.slice(`doanduy-${pid}-`.length) : "");
       if (rest && !rest.startsWith("custom-")) {
-        slugPkgs = parseSlugPackages(rest);
+        slugPkgs = parseSlugPackages(rest.replace(/-run\d+$/, ""));
       }
     }
     const pkgList = (ev && ev.requested) ? ev.requested : slugPkgs;
@@ -1011,6 +1027,11 @@ function renderDirectDownloads() {
     if (b.updatedAt) metaParts.push(fmtDateVi(b.updatedAt));
     if (ev && ev.timings && ev.timings.total_s) metaParts.push(`build ${ev.timings.total_s}s`);
     const fileRows = [];
+    const run = String(ev?.run_id || b.stem.match(/-run(\d+)$/)?.[1] || "");
+    const info = [note("Experimental · Custom"), note(ev?.ib_tag || "Chưa rõ nhánh")];
+    if (/^\d+$/.test(run)) info.push(el("a", {href: "https://github.com/"+CATALOG_REPO+"/actions/runs/"+run, text:"Run #"+run+" ↗"}));
+    if (ev?.custom_lan_ip) info.push(note("IP LAN tùy chỉnh"));
+    if (ev?.custom_hostname) info.push(note("Hostname tùy chỉnh"));
     b.fw.sort((x, y) => Number(y.name.includes("sysupgrade")) - Number(x.name.includes("sysupgrade")));
     for (const a of b.fw) {
       fileRows.push(el("a", {
@@ -1023,6 +1044,8 @@ function renderDirectDownloads() {
         el("span", { class: "dl-row-label", text: fileBadge(a.name) }),
         el("span", { class: "dl-row-size", text: fmtBytesMb(a.size) }),
       ]));
+      const hash = a.sha256 || (ev?.image === a.name && ev.image_sha256);
+      if (hash) fileRows.push(note("SHA-256 "+hash));
     }
     const metaRowNodes = b.meta.map((a) => el("a", {
       class: "dl-row is-meta",
@@ -1039,14 +1062,33 @@ function renderDirectDownloads() {
         el("strong", { text: `✅ ${title}` }),
         el("span", { class: "build-card-meta", text: metaParts.join(" · ") }),
       ]),
+      ...info,
       pkgList.length ? el("div", { class: "build-pkg-tags" }, pkgList.map((p) => el("span", { class: "build-pkg-tag", text: p.replace(/^luci-(app|theme)-/, "") }))) : null,
       el("div", { class: "build-card-files" }, [...fileRows, ...metaRowNodes]),
-      ev && ev.image_sha256 ? el("small", { class: "build-card-meta", text: `SHA-256: ${String(ev.image_sha256).slice(0, 16)}…` }) : null,
     ]));
   }
 }
 
-async function loadDirectReleases() {
+let indexRequest = 0;
+async function loadDirectReleases(expectedFile) {
+  const seq = ++indexRequest;
+  try {
+    const response = await fetch(indexUrl+"?t="+Date.now(), {cache:"no-store",signal:AbortSignal.timeout(6000)});
+    const data = await response.json();
+    if (response.ok && data.schema === 2 && Array.isArray(data.assets)) {
+      if (seq !== indexRequest || (expectedFile && !data.assets.some(a=>a.name===expectedFile))) return;
+      const names = new Set(data.assets.map(a=>a.name));
+      state.releaseAssets = [...data.assets, ...(state.releaseAssets || []).filter(a=>!names.has(a.name) && /-run\d+-/.test(a.name) && a.updated_at > data.updated_at)];
+      state.evidenceMap = data.evidence || {};
+      state.releaseError = "";
+      ui("index-status").textContent = "Catalog · "+fmtDateVi(data.updated_at);
+      renderDirectDownloads();
+      return;
+    }
+  } catch {}
+  if (expectedFile || seq !== indexRequest) return;
+  ui("index-status").textContent = "Đang dùng nguồn dự phòng, lịch sử có thể chưa cập nhật.";
+  if (state.releaseAssets?.length) return;
   const CACHE_KEY = `custom_roms_assets_v1:${CATALOG_REPO}`;
   const TTL_MS = 5 * 60 * 1000;
   state.releaseError = "";
@@ -1085,6 +1127,7 @@ async function loadDirectReleases() {
 }
 
 async function init() {
+  initTools();
   document.getElementById("network-fix").addEventListener("click", (event) => {
     event.preventDefault();
     document.getElementById("defaults-details").open = true;
@@ -1114,11 +1157,7 @@ async function init() {
     else renderKiddin9();
   });
   document.getElementById("manual-pkgs").addEventListener("input", (e) => {
-    const allowedSet = new Set(((state.catalog && state.catalog.packages) || []).map((p) => p.name));
-    const tokens = e.target.value.split(/[\s,]+/).map((t) => t.trim()).filter(Boolean);
-    state.selected = new Set(tokens.filter((t) => allowedSet.has(t)));
-    renderPkgRows();
-    renderSummary();
+    if (state.catalog) setPackages(e.target.value.split(/[\s,]+/).filter(Boolean));
   });
   document.getElementById("preset-bar").addEventListener("click", (e) => {
     const btn = e.target.closest(".preset-btn");
@@ -1126,10 +1165,7 @@ async function init() {
     const list = PRESETS[btn.dataset.preset];
     if (!list) return;
     const allowedSet = new Set(((state.catalog && state.catalog.packages) || []).map((p) => p.name));
-    state.selected = new Set(list.filter((n) => allowedSet.has(n)));
-    syncManualTextarea();
-    renderPkgRows();
-    renderSummary();
+    setPackages(list.filter(n=>allowedSet.has(n)));
   });
   document.getElementById("btn-more-kiddin9").addEventListener("click", () => {
     state.extLimit += EXT_PAGE_SIZE;

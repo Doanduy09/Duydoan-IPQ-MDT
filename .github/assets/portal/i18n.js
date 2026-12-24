@@ -1,4 +1,4 @@
-import { english } from "./english.js?v=20261224f";
+import { english } from "./english.js?v=20261224g";
 
 const storageKey = "duydoan.portal.language";
 const attributes = ["placeholder", "title", "aria-label"];
@@ -6,7 +6,7 @@ const original = new WeakMap();
 const skip = "script,style,pre,code,textarea,.portal-language";
 const css = document.createElement("link");
 css.rel = "stylesheet";
-css.href = new URL("./i18n.css?v=20261224f", import.meta.url);
+css.href = new URL("./i18n.css?v=20261224g", import.meta.url);
 document.head.append(css);
 
 const picker = document.createElement("div");
@@ -63,6 +63,22 @@ function visit(node) {
     for (const attr of attributes) if (node.hasAttribute(attr)) translate(node, attr);
     for (const child of node.childNodes) visit(child);
   }
+}
+
+// The legacy generator still says this board has no PassWall release.
+// Keep its installation instructions and correct only the obsolete availability claim.
+function correctVap(root) {
+  for (const lead of root.querySelectorAll(".critical-lead")) {
+    const old = "Viettel vAP-120WD (NAND 128MB, RAM 128MB, MT7621) chỉ phát hành bản Thuần (No-PassWall) để bảo toàn RAM tránh OOM;";
+    if (lead.textContent.startsWith(old)) {
+      lead.textContent = lead.textContent.replace(old, "Viettel vAP-120WD (NAND 128MB, RAM 128MB, MT7621) nên dùng bản Thuần (No-PassWall) để giảm nguy cơ hết RAM;");
+    }
+  }
+}
+const deviceList = document.getElementById("device-list");
+if (deviceList) {
+  correctVap(deviceList);
+  new MutationObserver(() => correctVap(deviceList)).observe(deviceList, { childList: true, subtree: true });
 }
 
 const observer = new MutationObserver(records => {
