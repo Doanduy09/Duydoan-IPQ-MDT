@@ -343,6 +343,8 @@ jobs:
               case "$cfg" in
                 mediatek_filogic_*wed.config) cfg_stack="wed" ;;
                 mediatek_filogic_*.config|mediatek_mt7622*.config|qualcommax_ipq50xx*.config) cfg_stack="filogic" ;;
+                airoha_en7523*.config) cfg_stack="airoha_ppe" ;;
+                ipq40xx_*.config) cfg_stack="legacy_sw" ;;
                 qualcomm_*_nss.config) cfg_stack="nss" ;;
                 qualcommbe_*.config) cfg_stack="ppe" ;;
                 rockchip_*.config) cfg_stack="rockchip" ;;

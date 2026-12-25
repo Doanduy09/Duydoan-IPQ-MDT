@@ -82,8 +82,8 @@ jobs:
           DEFAULT_BRANCH: ${{ github.event.repository.default_branch || 'master' }}
         run: |
           if [[ -n "$CANDIDATE_SHA" || -n "$CANDIDATE_REF" ]]; then
-            if [[ ! "$CANDIDATE_SHA" =~ ^[0-9a-f]{40}$ || "$CANDIDATE_REF" != refs/sync-trials/"$SOURCE_BRANCH"/* ]]; then
-              echo "::error::Invalid candidate_sha/candidate_ref: expected 40-char lowercase SHA and refs/sync-trials/$SOURCE_BRANCH/*" >&2
+            if [[ ! "$CANDIDATE_SHA" =~ ^[0-9a-f]{40}$ || ( "$CANDIDATE_REF" != "refs/sync-trials/$SOURCE_BRANCH" && "$CANDIDATE_REF" != refs/sync-trials/"$SOURCE_BRANCH"/* ) ]]; then
+              echo "::error::Invalid candidate_sha/candidate_ref: expected 40-char lowercase SHA and refs/sync-trials/$SOURCE_BRANCH[/*]" >&2
               exit 1
             fi
             repo_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git"
@@ -244,8 +244,8 @@ jobs:
 
     env:
       EXPECTED_BUILD_TARGET: ${{ matrix.target_dir }}
-      EXPECTED_BUILD_STACK: ${{ (matrix.id == 'mediatek-filogic' || matrix.id == 'mediatek-mt7622' || matrix.id == 'qualcommax-ipq50xx') && 'filogic' || (matrix.id == 'x86-64' && 'x86' || 'lean') }}
-      REQUIRED_DEVICE_PROFILE: ${{ matrix.id == 'mediatek-filogic' && 'asus_tuf-ax6000,viettel_32x6,viettel_nr3053,sdmc_mt3053,openfi_6c' || (matrix.id == 'mediatek-mt7622' && 'linksys_e8450-ubi,xiaomi_redmi-router-ax6s' || (matrix.id == 'qualcommax-ipq50xx' && 'linksys_mx5500,linksys_mr5500,glinet_gl-x2000,xiaomi_ax6000' || (matrix.id == 'ramips-mt7621' && 'xiaomi_mi-router-3g,xiaomi_mi-router-3-pro' || (matrix.id == 'ipq40xx-generic' && 'p2w_r619ac-128m' || '')))) }}
+      EXPECTED_BUILD_STACK: ${{ (matrix.id == 'mediatek-filogic' || matrix.id == 'mediatek-mt7622' || matrix.id == 'qualcommax-ipq50xx') && 'filogic' || (matrix.id == 'ipq40xx-generic' && 'legacy_sw' || (matrix.id == 'x86-64' && 'x86' || 'lean')) }}
+      REQUIRED_DEVICE_PROFILE: ${{ matrix.id == 'mediatek-filogic' && 'comfast_cf-wa933-ubi,supergateway_s20p,glinet_gl-be10000' || (matrix.id == 'mediatek-mt7622' && 'linksys_e8450-ubi,xiaomi_redmi-router-ax6s' || (matrix.id == 'qualcommax-ipq50xx' && 'glinet_gl-x2000,ubnt_unifi-6-pro,cmcc_rax3000q' || (matrix.id == 'ramips-mt7621' && 'xiaomi_mi-router-3g,xiaomi_mi-router-3-pro' || (matrix.id == 'ipq40xx-generic' && 'p2w_r619ac-128m' || '')))) }}
 
     steps:
       - name: Checkout Branch (master-passwall)
@@ -394,8 +394,6 @@ jobs:
             echo "# CONFIG_PACKAGE_luci-app-athena-led is not set" >> .config
             echo "# CONFIG_TARGET_ROOTFS_INITRAMFS is not set" >> .config
             echo "CONFIG_PACKAGE_bridger=y" >> .config
-            echo "CONFIG_PACKAGE_luci-app-turboacc=y" >> .config
-            echo "CONFIG_PACKAGE_luci-i18n-turboacc-vi=y" >> .config
           fi
           if [ "${{ matrix.id }}" = "ipq40xx-generic" ]; then
             sed -i '/CONFIG_PACKAGE_athena-led/d; /CONFIG_PACKAGE_luci-app-athena-led/d; /CONFIG_TARGET_ROOTFS_INITRAMFS/d' .config
@@ -403,13 +401,9 @@ jobs:
             echo "# CONFIG_PACKAGE_luci-app-athena-led is not set" >> .config
             echo "# CONFIG_TARGET_ROOTFS_INITRAMFS is not set" >> .config
             echo "CONFIG_PACKAGE_bridger=y" >> .config
-            echo "CONFIG_PACKAGE_luci-app-turboacc=y" >> .config
-            echo "CONFIG_PACKAGE_luci-i18n-turboacc-vi=y" >> .config
           fi
           if [ "${{ matrix.id }}" = "mediatek-filogic" ]; then
             echo "CONFIG_PACKAGE_bridger=y" >> .config
-            echo "CONFIG_PACKAGE_luci-app-turboacc=y" >> .config
-            echo "CONFIG_PACKAGE_luci-i18n-turboacc-vi=y" >> .config
             # Prevent initramfs-recovery.itb from exceeding 44MB GPT partition limit on BPi-R3/R4 when PassWall + Xray + SingBox are included
             sed -i '/CONFIG_TARGET_ROOTFS_INITRAMFS/d' .config
             echo "# CONFIG_TARGET_ROOTFS_INITRAMFS is not set" >> .config
@@ -420,8 +414,6 @@ jobs:
             echo "# CONFIG_PACKAGE_luci-app-athena-led is not set" >> .config
             echo "# CONFIG_TARGET_ROOTFS_INITRAMFS is not set" >> .config
             echo "CONFIG_PACKAGE_bridger=y" >> .config
-            echo "CONFIG_PACKAGE_luci-app-turboacc=y" >> .config
-            echo "CONFIG_PACKAGE_luci-i18n-turboacc-vi=y" >> .config
           fi
 
           echo ">> [PASSWALL 2 LEAN AUTO-INJECT] Kích hoạt PassWall 2 (Sing-Box + Nftables + Tiếng Việt) cho nhánh master-passwall..."
@@ -553,7 +545,7 @@ jobs:
               fi
               ;;
             mediatek-filogic)
-              for p in viettel_32x6 viettel_nr3053 sdmc_mt3053 wirelesstag_zx7981pd-stock openfi_6c; do
+              for p in comfast_cf-wa933-ubi supergateway_s20p glinet_gl-be10000; do
                 grep -Fxq "$p" /tmp/final_profiles.txt || { echo "::error::mediatek-filogic missing $p" >&2; exit 1; }
               done
               ;;
@@ -563,7 +555,7 @@ jobs:
               done
               ;;
             qualcommax-ipq50xx)
-              for p in linksys_mx5500 linksys_mr5500 glinet_gl-x2000 xiaomi_ax6000; do
+              for p in glinet_gl-x2000 ubnt_unifi-6-pro cmcc_rax3000q; do
                 grep -Fxq "$p" /tmp/final_profiles.txt || { echo "::error::qualcommax-ipq50xx PW2 missing $p" >&2; exit 1; }
               done
               ;;

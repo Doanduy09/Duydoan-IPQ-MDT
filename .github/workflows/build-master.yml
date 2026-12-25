@@ -20,6 +20,7 @@ on:
           - ramips-mt7621
           - ipq40xx-generic
           - x86-64
+          - airoha-en7523
       modem_revision:
         description: 'Commit modem để build thử (40 ký tự, yêu cầu release=false)'
         required: false
@@ -82,8 +83,8 @@ jobs:
           DEFAULT_BRANCH: ${{ github.event.repository.default_branch || 'master' }}
         run: |
           if [[ -n "$CANDIDATE_SHA" || -n "$CANDIDATE_REF" ]]; then
-            if [[ ! "$CANDIDATE_SHA" =~ ^[0-9a-f]{40}$ || "$CANDIDATE_REF" != refs/sync-trials/"$SOURCE_BRANCH"/* ]]; then
-              echo "::error::Invalid candidate_sha/candidate_ref: expected 40-char lowercase SHA and refs/sync-trials/$SOURCE_BRANCH/*" >&2
+            if [[ ! "$CANDIDATE_SHA" =~ ^[0-9a-f]{40}$ || ( "$CANDIDATE_REF" != "refs/sync-trials/$SOURCE_BRANCH" && "$CANDIDATE_REF" != refs/sync-trials/"$SOURCE_BRANCH"/* ) ]]; then
+              echo "::error::Invalid candidate_sha/candidate_ref: expected 40-char lowercase SHA and refs/sync-trials/$SOURCE_BRANCH[/*]" >&2
               exit 1
             fi
             repo_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git"
@@ -191,16 +192,26 @@ jobs:
                   "target_dir": "bin/targets/x86/64",
                   "tag_prefix": f"{prefix}-x86-64",
                   "release_title": "[K6.18 · x86-64] Soft-Router & VM (UEFI+BIOS)",
+              },
+              {
+                  "ref": branch_ref,
+                  "id": "airoha-en7523",
+                  "title": f"Airoha EN7523 AX3000 (ARMv7 K6.18 | MT7916 + MT7530 + NPU){badge}",
+                  "job_title": f"[master] Airoha EN7523 AX3000 (K6.18){badge}",
+                  "config": "airoha_en7523.config",
+                  "target_dir": "bin/targets/airoha/en7523",
+                  "tag_prefix": f"{prefix}-Airoha-EN7523",
+                  "release_title": "[K6.18 · EN7523] Airoha EN7523 AX3000 Router",
               }
           ]
 
           if target == "all":
-              selected = items
+              selected = [t for t in items if t["id"] != "airoha-en7523"]
           else:
               selected = [t for t in items if t["id"] == target]
 
           if not selected:
-              raise SystemExit(f"Target {target!r} is unavailable on {branch_ref}; choose all, mediatek-filogic, mediatek-mt7622, qualcommax-ipq50xx, ramips-mt7621, ipq40xx-generic, or x86-64")
+              raise SystemExit(f"Target {target!r} is unavailable on {branch_ref}; choose all, mediatek-filogic, mediatek-mt7622, qualcommax-ipq50xx, ramips-mt7621, ipq40xx-generic, x86-64, or airoha-en7523")
 
           for idx, it in enumerate(selected):
               it["save_shared_dl"] = (idx == 0)
@@ -237,15 +248,15 @@ jobs:
     name: "Build [${{ matrix.tag_prefix }}] ${{ matrix.job_title }}"
     needs: plan
     runs-on: ubuntu-latest
-    timeout-minutes: 300
+    timeout-minutes: 355
     strategy:
       fail-fast: false
       matrix: ${{ fromJson(needs.plan.outputs.matrix) }}
 
     env:
       EXPECTED_BUILD_TARGET: ${{ matrix.target_dir }}
-      EXPECTED_BUILD_STACK: ${{ (matrix.id == 'mediatek-filogic' || matrix.id == 'mediatek-mt7622' || matrix.id == 'qualcommax-ipq50xx') && 'filogic' || (matrix.id == 'x86-64' && 'x86' || 'lean') }}
-      REQUIRED_DEVICE_PROFILE: ${{ matrix.id == 'mediatek-filogic' && 'asus_tuf-ax6000,viettel_32x6,viettel_nr3053,sdmc_mt3053,openfi_6c' || (matrix.id == 'mediatek-mt7622' && 'linksys_e8450,linksys_e8450-ubi,xiaomi_redmi-router-ax6s' || (matrix.id == 'qualcommax-ipq50xx' && 'linksys_mx5500,linksys_mr5500,glinet_gl-x2000,xiaomi_ax6000' || (matrix.id == 'ramips-mt7621' && 'viettel_vap-120wd,xiaomi_mi-router-3g,xiaomi_mi-router-3-pro' || (matrix.id == 'ipq40xx-generic' && 'p2w_r619ac-128m,p2w_r619ac-64m' || '')))) }}
+      EXPECTED_BUILD_STACK: ${{ (matrix.id == 'mediatek-filogic' || matrix.id == 'mediatek-mt7622' || matrix.id == 'qualcommax-ipq50xx') && 'filogic' || (matrix.id == 'airoha-en7523' && 'airoha_ppe' || (matrix.id == 'ipq40xx-generic' && 'legacy_sw' || (matrix.id == 'x86-64' && 'x86' || 'lean'))) }}
+      REQUIRED_DEVICE_PROFILE: ${{ matrix.id == 'mediatek-filogic' && 'comfast_cf-wa933-ubi,supergateway_s20p,glinet_gl-be10000' || (matrix.id == 'mediatek-mt7622' && 'linksys_e8450,linksys_e8450-ubi,xiaomi_redmi-router-ax6s' || (matrix.id == 'qualcommax-ipq50xx' && 'glinet_gl-x2000,ubnt_unifi-6-pro,cmcc_rax3000q' || (matrix.id == 'ramips-mt7621' && 'viettel_vap-120wd,xiaomi_mi-router-3g,xiaomi_mi-router-3-pro' || (matrix.id == 'ipq40xx-generic' && 'p2w_r619ac-128m,p2w_r619ac-64m' || '')))) }}
 
     steps:
       - name: Checkout Branch (master)
@@ -270,7 +281,8 @@ jobs:
           DEBIAN_FRONTEND: noninteractive
         run: |
           sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup \
-            /usr/local/share/powershell /opt/google /opt/microsoft /usr/share/swift /usr/local/sqlpackage /opt/hostedtoolcache/CodeQL
+            /usr/local/share/powershell /opt/google /opt/microsoft /usr/share/swift /usr/local/sqlpackage /opt/hostedtoolcache/CodeQL \
+            /usr/lib/jvm /usr/local/julia* /usr/share/miniconda /opt/az || true
           sudo docker system prune -af --volumes || true
           if [ -s /etc/apt/sources.list.d/ubuntu.sources ] || [ -s /etc/apt/sources.list.d/ubuntu.list ] || grep -qE '^[[:space:]]*deb[[:space:]]' /etc/apt/sources.list 2>/dev/null; then
             sudo find /etc/apt/sources.list.d -maxdepth 1 -type f ! -name 'ubuntu.sources' ! -name 'ubuntu.list' -delete || true
@@ -384,29 +396,21 @@ jobs:
           EOF
           if [ "${{ matrix.id }}" = "mediatek-filogic" ]; then
             echo "CONFIG_PACKAGE_bridger=y" >> .config
-            echo "CONFIG_PACKAGE_luci-app-turboacc=y" >> .config
-            echo "CONFIG_PACKAGE_luci-i18n-turboacc-vi=y" >> .config
           elif [ "${{ matrix.id }}" = "mediatek-mt7622" ] || [ "${{ matrix.id }}" = "qualcommax-ipq50xx" ]; then
             sed -i '/CONFIG_PACKAGE_athena-led/d; /CONFIG_PACKAGE_luci-app-athena-led/d' .config
             echo "# CONFIG_PACKAGE_athena-led is not set" >> .config
             echo "# CONFIG_PACKAGE_luci-app-athena-led is not set" >> .config
             echo "CONFIG_PACKAGE_bridger=y" >> .config
-            echo "CONFIG_PACKAGE_luci-app-turboacc=y" >> .config
-            echo "CONFIG_PACKAGE_luci-i18n-turboacc-vi=y" >> .config
           elif [ "${{ matrix.id }}" = "ramips-mt7621" ]; then
             sed -i '/CONFIG_PACKAGE_athena-led/d; /CONFIG_PACKAGE_luci-app-athena-led/d' .config
             echo "# CONFIG_PACKAGE_athena-led is not set" >> .config
             echo "# CONFIG_PACKAGE_luci-app-athena-led is not set" >> .config
             echo "CONFIG_PACKAGE_bridger=y" >> .config
-            echo "CONFIG_PACKAGE_luci-app-turboacc=y" >> .config
-            echo "CONFIG_PACKAGE_luci-i18n-turboacc-vi=y" >> .config
-          elif [ "${{ matrix.id }}" = "ipq40xx-generic" ]; then
+          elif [ "${{ matrix.id }}" = "ipq40xx-generic" ] || [ "${{ matrix.id }}" = "airoha-en7523" ]; then
             sed -i '/CONFIG_PACKAGE_athena-led/d; /CONFIG_PACKAGE_luci-app-athena-led/d' .config
             echo "# CONFIG_PACKAGE_athena-led is not set" >> .config
             echo "# CONFIG_PACKAGE_luci-app-athena-led is not set" >> .config
             echo "CONFIG_PACKAGE_bridger=y" >> .config
-            echo "CONFIG_PACKAGE_luci-app-turboacc=y" >> .config
-            echo "CONFIG_PACKAGE_luci-i18n-turboacc-vi=y" >> .config
           elif [ "${{ matrix.id }}" = "x86-64" ]; then
             sed -i '/CONFIG_PACKAGE_athena-led/d; /CONFIG_PACKAGE_luci-app-athena-led/d' .config
             echo "# CONFIG_PACKAGE_athena-led is not set" >> .config
@@ -431,6 +435,69 @@ jobs:
           echo "CONFIG_PACKAGE_f2fsck=y" >> .config
           echo "CONFIG_PACKAGE_curl=y" >> .config
           echo "CONFIG_PACKAGE_wget-ssl=y" >> .config
+
+          echo ">> [IB] Enabling standalone ImageBuilder + curated =m LuCI packages (master clean)"
+          python3 - <<'PYEOF' || echo "::warning::[IB] Optional kiddin9/op-packages sparse-checkout skipped; continuing with immortalwrt/luci only."
+          import shutil, subprocess, tempfile
+          from pathlib import Path
+          repo = "kiddin9/op-packages"
+          commit = "40c91b983cd4a1fb02dedbbb604a2099e79c6eeb"
+          picks = [
+              "luci-app-wolplus", "luci-app-iperf3-server", "luci-theme-design",
+              "luci-app-xray", "luci-app-v2raya-nextgen", "luci-app-hijpass", "luci-app-open-box",
+              "nikki", "luci-app-nikki", "momo", "luci-app-momo",
+              "meow", "luci-app-meow", "clashoo", "luci-app-clashoo",
+              "luci-app-ssr-plus", "mihomo", "luci-app-fchomo",
+              "geo2txt", "luci-app-mosdns", "luci-app-socat", "lucky", "luci-app-lucky",
+              "luci-app-filetransfer", "luci-app-fileassistant",
+              "luci-app-alpha-config", "luci-theme-alpha", "luci-theme-kucat",
+          ]
+          dest_root = Path("package/kiddin9-luci")
+          safe_picks = []
+          for name in picks:
+              collision = False
+              for root in ("feeds", "package"):
+                  if any((e / "Makefile").is_file() for e in Path(root).rglob(name)):
+                      print(f"::warning::[IB] Skipping {name}: collision found under {root}")
+                      collision = True
+                      break
+              if not collision:
+                  safe_picks.append(name)
+          if safe_picks:
+              dest_root.mkdir(parents=True, exist_ok=True)
+              with tempfile.TemporaryDirectory() as td:
+                  src = Path(td) / "op-packages"
+                  subprocess.run(["git", "clone", "--filter=blob:none", "--no-checkout", f"https://github.com/{repo}.git", str(src)], check=True)
+                  subprocess.run(["git", "-C", str(src), "fetch", "--depth", "1", "origin", commit], check=True)
+                  subprocess.run(["git", "-C", str(src), "sparse-checkout", "init", "--cone"], check=True)
+                  subprocess.run(["git", "-C", str(src), "sparse-checkout", "set", *safe_picks], check=True)
+                  subprocess.run(["git", "-C", str(src), "checkout", commit], check=True)
+                  for name in safe_picks:
+                      src_dir = src / name
+                      if (src_dir / "Makefile").is_file():
+                          shutil.copytree(src_dir, dest_root / name, symlinks=True)
+                          print(f">> [IB] Cherry-picked {name} from {repo}@{commit[:8]}")
+                  mosdns_feed = Path("feeds/packages/net/mosdns")
+                  if "luci-app-mosdns" in safe_picks and (mosdns_feed / "Makefile").is_file() and "etc/init.d/mosdns" in (mosdns_feed / "Makefile").read_text(encoding="utf-8", errors="ignore"):
+                      subprocess.run(["git", "-C", str(src), "sparse-checkout", "add", "mosdns"], check=True)
+                      mosdns_src = src / "mosdns"
+                      if (mosdns_src / "Makefile").is_file():
+                          shutil.rmtree(mosdns_feed)
+                          shutil.copytree(mosdns_src, mosdns_feed, symlinks=True)
+                          print(f">> [IB] Replaced feeds/packages/net/mosdns with binary-only {repo}@{commit[:8]}/mosdns (prevents /etc/init.d/mosdns apk clash)")
+          PYEOF
+          rm -rf tmp/.packageinfo tmp/info
+          sed -i -E '/^CONFIG_IB(=|_STANDALONE=)|^# CONFIG_IB(_STANDALONE)? is not set/d' .config
+          {
+            echo "CONFIG_IB=y"
+            echo "CONFIG_IB_STANDALONE=y"
+          } >> .config
+          for pkg in luci-compat luci-app-statistics luci-app-nlbwmon luci-app-vnstat2 luci-app-iperf3-server luci-app-wolplus luci-app-timewol luci-app-sqm luci-app-upnp luci-app-ddns luci-app-wol luci-app-ttyd luci-app-zerotier luci-theme-design luci-app-adblock luci-app-banip luci-app-mwan3 luci-app-ksmbd luci-app-diskman luci-proto-wireguard luci-app-adguardhome luci-app-homeproxy luci-app-passwall luci-app-openclash luci-app-xray luci-app-v2raya-nextgen luci-app-hijpass luci-app-open-box luci-app-nikki luci-app-momo luci-app-meow luci-app-clashoo luci-app-ssr-plus luci-app-fchomo luci-app-smartdns luci-app-adblock-fast luci-app-tailscale-community luci-app-frpc luci-app-frps luci-app-cloudflared luci-app-eqos luci-app-watchcat luci-app-usteer luci-app-dawn luci-app-aria2 luci-app-transmission luci-app-samba4 luci-app-hd-idle luci-app-filebrowser luci-app-openlist luci-app-arpbind luci-app-autoreboot luci-app-ramfree luci-app-netdata luci-theme-material luci-app-mosdns luci-app-socat luci-app-lucky luci-app-filetransfer luci-app-fileassistant luci-theme-alpha luci-theme-kucat; do
+            if ! grep -qx "CONFIG_PACKAGE_${pkg}=y" .config; then
+              sed -i -E "/^(CONFIG_PACKAGE_${pkg}=|# CONFIG_PACKAGE_${pkg} is not set)/d" .config
+              echo "CONFIG_PACKAGE_${pkg}=m" >> .config
+            fi
+          done
 
           bash .github/scripts/prepare-build-host.sh
           bash .github/scripts/inject-common-kmods.sh .config --skip-flash-guard
@@ -505,7 +572,7 @@ jobs:
               done
               ;;
             mediatek-filogic)
-              for p in viettel_32x6 viettel_nr3053 sdmc_mt3053 wirelesstag_zx7981pd-stock openfi_6c; do
+              for p in comfast_cf-wa933-ubi supergateway_s20p glinet_gl-be10000; do
                 grep -Fxq "$p" /tmp/final_profiles.txt || { echo "::error::mediatek-filogic missing $p" >&2; exit 1; }
               done
               ;;
@@ -515,7 +582,7 @@ jobs:
               done
               ;;
             qualcommax-ipq50xx)
-              for p in linksys_mx5500 linksys_mr5500 glinet_gl-x2000 xiaomi_ax6000; do
+              for p in glinet_gl-x2000 ubnt_unifi-6-pro cmcc_rax3000q; do
                 grep -Fxq "$p" /tmp/final_profiles.txt || { echo "::error::qualcommax-ipq50xx missing $p" >&2; exit 1; }
               done
               ;;
@@ -647,10 +714,66 @@ jobs:
             rm -rf /mnt/build_wrt/build_dir /mnt/build_wrt/dl /mnt/build_wrt/tmp /mnt/build_wrt/staging_dir/target-*
           fi
           cd "${{ matrix.target_dir }}"
+          IB_STAGE="$RUNNER_TEMP/ib-stage"
+          rm -rf "$IB_STAGE"
+          shopt -s nullglob
+          ib_files=(*imagebuilder*.tar.zst *imagebuilder*.tar.xz *imagebuilder*.tar.gz)
+          if [ "${#ib_files[@]}" -eq 1 ]; then
+            ib_src="${ib_files[0]}"
+            ib_dst="$IB_STAGE/imagebuilder.tar.zst"
+            ib_bytes=$(stat -c '%s' "$ib_src")
+            if [ "$ib_bytes" -gt 0 ] && [ -f profiles.json ]; then
+              mkdir -p "$IB_STAGE"
+              case "$ib_src" in
+                *.tar.zst) mv -f "$ib_src" "$ib_dst" ;;
+                *.tar.xz)  xz -dc -T0 "$ib_src" | zstd -T0 -6 -o "$ib_dst" && rm -f "$ib_src" ;;
+                *.tar.gz)  gzip -dc "$ib_src" | zstd -T0 -6 -o "$ib_dst" && rm -f "$ib_src" ;;
+              esac
+              cp -f profiles.json "$IB_STAGE/baseline-profiles.json"
+              git -C "$GITHUB_WORKSPACE" rev-parse HEAD > "$IB_STAGE/source-commit.txt"
+              if [ -d "$GITHUB_WORKSPACE/files" ]; then
+                tar -C "$GITHUB_WORKSPACE/files" -cf "$IB_STAGE/rootfs-overlay.tar" .
+              fi
+              mf_files=(*.manifest)
+              if [ "${#mf_files[@]}" -gt 0 ]; then
+                tar -cf "$IB_STAGE/manifests.tar" "${mf_files[@]}"
+              fi
+              ib_final_bytes=$(stat -c '%s' "$ib_dst")
+              if [ "$ib_final_bytes" -gt 996147200 ]; then
+                ib_short=$(git -C "$GITHUB_WORKSPACE" rev-parse --short=10 HEAD)
+                sha256sum "$ib_dst" | awk '{print $1}' > "$IB_STAGE/imagebuilder.sha256"
+                split -d -a 2 -b 900M "$ib_dst" "$IB_STAGE/imagebuilder-${ib_short}.tar.zst.part"
+                chunk_sum=$(stat -c '%s' "$IB_STAGE"/imagebuilder-"${ib_short}".tar.zst.part* | awk '{s+=$1} END{print s+0}')
+                [ "$chunk_sum" -eq "$ib_final_bytes" ] || { echo "::error::[IB] Split chunk sum mismatch: $chunk_sum != $ib_final_bytes"; exit 1; }
+                rm -f "$ib_dst"
+                echo ">> [IB] Split ${ib_final_bytes} bytes into 900M chunks (imagebuilder-${ib_short}.tar.zst.part*)."
+              fi
+              (cd "$IB_STAGE" && sha256sum ./* > SHA256SUMS)
+              echo "ib_staged=true" >> "$GITHUB_OUTPUT"
+              echo ">> [IB] Staged ImageBuilder (from $ib_src, ${ib_bytes} -> ${ib_final_bytes} bytes) outside FIRMWARE_DIR."
+            else
+              echo "::warning::[IB] Skipping ImageBuilder stage (size=${ib_bytes} bytes or missing profiles.json)."
+            fi
+          else
+            echo "::warning::[IB] Expected 1 imagebuilder tarball, found ${#ib_files[@]}."
+          fi
+          rm -f *imagebuilder*.tar.zst *imagebuilder*.tar.xz *imagebuilder*.tar.gz
+          shopt -u nullglob
           rm -rf packages kernel-debug.tar.zst
           echo "FIRMWARE=$PWD" >> "$GITHUB_ENV"
           [ -n "${BUILD_DATE:-}" ] || echo "BUILD_DATE=$(date +'%Y.%m.%d-%H%M')" >> "$GITHUB_ENV"
           echo "status=success" >> "$GITHUB_OUTPUT"
+
+      - name: Upload Staged ImageBuilder Artifact (1d)
+        if: steps.organize.outputs.status == 'success' && steps.organize.outputs.ib_staged == 'true'
+        continue-on-error: true
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: ib-stage-${{ matrix.tag_prefix }}-r${{ github.run_id }}-a${{ github.run_attempt }}
+          path: ${{ runner.temp }}/ib-stage
+          retention-days: 1
+          compression-level: 0
+          if-no-files-found: warn
 
       - name: Validate and prepare firmware assets
         id: prepare
@@ -1134,7 +1257,7 @@ jobs:
       contents: write
     concurrency:
       group: duydoan-toolchain-cache-rollover
-      cancel-in-progress: false
+      queue: max
     needs: [plan, build, release-fallback]
     if: ${{ always() && !cancelled() && needs.plan.result == 'success' }}
     runs-on: ubuntu-latest
@@ -1156,6 +1279,89 @@ jobs:
 
       - name: Publish Staged Toolchains & Prune Superseded Caches
         run: python3 "$GITHUB_WORKSPACE/.github/scripts/ci-cache-helper.py" rollover --repo "$GH_REPO" --run-id "${{ github.run_id }}"
+
+      - name: Publish Staged ImageBuilders to ib-* Releases
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        timeout-minutes: 15
+        env:
+          GH_TOKEN: ${{ secrets.RELEASE_TOKEN || secrets.GITHUB_TOKEN }}
+          RUN_ID: ${{ github.run_id }}
+          RUN_ATTEMPT: ${{ github.run_attempt }}
+        run: |
+          python3 - <<'PYEOF'
+          import json, os, re, subprocess, tempfile
+          from pathlib import Path
+
+          repo = os.environ["GH_REPO"]
+          run_id = os.environ["RUN_ID"]
+          run_att = os.environ["RUN_ATTEMPT"]
+          pat = re.compile(rf"^ib-stage-(Duydoan-Master-(?:MediaTek-Filogic-All|MediaTek-MT7622|Qualcommax-IPQ50xx|Ramips-MT7621|IPQ40xx|x86-64|Airoha-EN7523))-r{re.escape(run_id)}-a{re.escape(run_att)}$")
+          res = subprocess.run(["gh", "api", f"repos/{repo}/actions/runs/{run_id}/artifacts?per_page=100"], check=True, capture_output=True, text=True)
+          artifacts = json.loads(res.stdout).get("artifacts") or []
+          matched = [(m.group(1), a["name"]) for a in artifacts if not a.get("expired") and (m := pat.fullmatch(a["name"]))]
+          if not matched:
+              print(">> [IB] No staged ImageBuilder artifacts found for this run.")
+              raise SystemExit(0)
+          for prefix, aname in matched:
+              tag = f"ib-{prefix}"
+              with tempfile.TemporaryDirectory() as td:
+                  d = Path(td)
+                  subprocess.run(["gh", "run", "download", run_id, "--repo", repo, "--name", aname, "--dir", str(d)], check=True)
+                  subprocess.run(["sha256sum", "--check", "SHA256SUMS"], cwd=d, check=True)
+                  import random, time
+                  all_paths = sorted(p for p in d.iterdir() if p.is_file())
+                  sha_path = d / "SHA256SUMS"
+                  data_paths = [p for p in all_paths if p.name != "SHA256SUMS"]
+                  new_names = {p.name for p in all_paths}
+
+                  def upload_with_retry(paths):
+                      want = {p.name for p in paths}
+                      for attempt in range(1, 4):
+                          if attempt > 1:
+                              chk_a = subprocess.run(["gh", "api", f"repos/{repo}/releases/tags/{tag}"], capture_output=True, text=True)
+                              if chk_a.returncode == 0:
+                                  for a in (json.loads(chk_a.stdout).get("assets") or []):
+                                      if a.get("name") in want and a.get("state") == "starter":
+                                          subprocess.run(["gh", "api", "-X", "DELETE", f"repos/{repo}/releases/assets/{a['id']}"], check=False)
+                          r = subprocess.run(["gh", "release", "upload", tag, *[str(p) for p in paths], "--repo", repo, "--clobber"], capture_output=True, text=True)
+                          if r.returncode == 0:
+                              return
+                          print(f">> [IB] Upload attempt {attempt}/3 failed for {tag}: {(r.stderr or r.stdout).strip()}")
+                          time.sleep(5 * attempt + random.uniform(0.5, 2.0))
+                      raise SystemExit(f"Failed uploading assets to {tag} after 3 attempts")
+
+                  chk = subprocess.run(["gh", "release", "view", tag, "--repo", repo], capture_output=True, text=True)
+                  if chk.returncode != 0:
+                      subprocess.run([
+                          "gh", "release", "create", tag, *[str(p) for p in data_paths],
+                          "--repo", repo, "--prerelease",
+                          "--title", f"ImageBuilder · {prefix}",
+                          "--notes", f"Standalone ImageBuilder exported automatically from run {run_id} (attempt {run_att}). Protected from Auto-Clean.",
+                      ], check=True)
+                  else:
+                      upload_with_retry(data_paths)
+                  upload_with_retry([sha_path])
+                  remote = {}
+                  for v_try in range(1, 4):
+                      info = json.loads(subprocess.check_output(["gh", "release", "view", tag, "--repo", repo, "--json", "assets"], text=True))
+                      remote = {a["name"]: (int(a["size"]), a.get("state", "uploaded")) for a in info.get("assets", [])}
+                      if all(remote.get(p.name) == (p.stat().st_size, "uploaded") for p in all_paths):
+                          break
+                      if v_try == 3:
+                          raise SystemExit(f"Asset verification failed on {tag}: {[(p.name, remote.get(p.name), p.stat().st_size) for p in all_paths]}")
+                      time.sleep(2 * v_try + random.uniform(0.5, 2.0))
+                  for old_name in sorted(remote):
+                      if old_name not in new_names and old_name.startswith("imagebuilder") and (".tar.zst" in old_name or old_name == "imagebuilder.sha256"):
+                          subprocess.run(["gh", "release", "delete-asset", tag, old_name, "--repo", repo, "--yes"], check=False)
+                          print(f">> [IB] Removed stale asset {old_name} from {tag}.")
+                  if chk.returncode == 0:
+                      subprocess.run(["gh", "release", "edit", tag, "--repo", repo, "--prerelease", "--notes", f"Standalone ImageBuilder updated from run {run_id} (attempt {run_att}). Protected from Auto-Clean."], check=True)
+                  print(f">> [IB_STATUS] IB_PUBLISHED {tag} ({len(all_paths)} assets verified)")
+                  if os.environ.get("GITHUB_STEP_SUMMARY"):
+                      with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as sf:
+                          sf.write(f"- **IB_PUBLISHED**: `{tag}` ({len(all_paths)} asset(s) verified, `state=uploaded`)\n")
+          PYEOF
 
       - name: Sync Firmware Finder Portal (Standalone Build Only)
         if: >-
