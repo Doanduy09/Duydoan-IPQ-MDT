@@ -121,6 +121,7 @@ if [ "$MODE" = "check" ]; then
             ;;
         nss)
             grep -Fxq 'CONFIG_ATH11K_NSS_SUPPORT=y' "$CFG" || { echo "::error::CONFIG_ATH11K_NSS_SUPPORT=y missing in nss stack" >&2; exit 1; }
+            grep -Eq '^CONFIG_PACKAGE_nss-firmware-ipq(50xx|60xx|807x)=y$' "$CFG" || { echo "::error::nss-firmware-ipq(50xx|60xx|807x)=y missing in nss stack" >&2; exit 1; }
             if ! grep -Fxq 'CONFIG_ATH11K_NSS_MESH_SUPPORT=y' "$CFG" && grep -Fxq 'CONFIG_PACKAGE_kmod-qca-nss-drv-wifi-meshmgr=y' "$CFG"; then
                 echo "::error::kmod-qca-nss-drv-wifi-meshmgr=y enabled while ATH11K_NSS_MESH_SUPPORT is disabled" >&2
                 exit 1
