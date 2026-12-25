@@ -40,6 +40,9 @@ ipq60xx_setup_interfaces()
 	netgear,wax214)
 		ucidef_set_interfaces_lan_wan "lan"
 		;;
+	smwave,srs821)
+		ucidef_set_interfaces_lan_wan "lan" "wan"
+		;;
 	jdcloud,re-ss-01|\
 	jdcloud,re-cs-07|\
 	anysafe,e1|\

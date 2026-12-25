@@ -33,7 +33,8 @@ case "$FIRMWARE" in
 	philips,ly1800|\
 	sy,y6010|\
 	zn,m2|\
-	qihoo,360v6)
+	qihoo,360v6|\
+	smwave,srs821)
 		caldata_extract "0:art" 0x1000 0x10000
 		;;
 	tplink,eap610-outdoor|\
