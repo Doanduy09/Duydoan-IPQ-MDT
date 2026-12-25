@@ -636,6 +636,15 @@ for f in \
   fi
 done
 
+for f in \
+  feeds/nss_packages/qca-nss-crypto/Makefile \
+  package/feeds/nss_packages/qca-nss-crypto/Makefile; do
+  if [ -f "$f" ] && ! grep -q 'Wno-error=missing-prototypes' "$f"; then
+    sed -i 's/-DCONFIG_NSS_DEBUG_LEVEL=4/-DCONFIG_NSS_DEBUG_LEVEL=4 -Wno-error=missing-prototypes/g' "$f"
+    grep -q 'Wno-error=missing-prototypes' "$f" || { echo "::error::Failed to add -Wno-error=missing-prototypes to $f" >&2; exit 1; }
+  fi
+done
+
 echo "=========================================================="
 echo ">> [4/4] Pre-flight Shell Syntax Gate (Fail-Fast Recursive)..."
 echo "=========================================================="
