@@ -8,8 +8,8 @@ Signed-off-by: Matheus Sampaio Queiroga <noreply@localhost>
  .../bindings/net/pcs/airoha,en7523-pcs.yaml   | 143 ++++
  drivers/net/pcs/airoha/Kconfig                |  15 +-
  drivers/net/pcs/airoha/Makefile               |   9 +-
- drivers/net/pcs/airoha/pcs-en7523.c           | 652 ++++++++++++++++++
- 4 files changed, 813 insertions(+), 6 deletions(-)
+ drivers/net/pcs/airoha/pcs-en7523.c           | 644 ++++++++++++++++++
+ 4 files changed, 805 insertions(+), 6 deletions(-)
  create mode 100644 Documentation/devicetree/bindings/net/pcs/airoha,en7523-pcs.yaml
  create mode 100644 drivers/net/pcs/airoha/pcs-en7523.c
 
@@ -212,7 +212,7 @@ Signed-off-by: Matheus Sampaio Queiroga <noreply@localhost>
 \ No newline at end of file
 --- /dev/null
 +++ b/drivers/net/pcs/airoha/pcs-en7523.c
-@@ -0,0 +1,652 @@
+@@ -0,0 +1,644 @@
 +// SPDX-License-Identifier: GPL-2.0
 +/*
 + * Airoha EN7523 SGMII/HSGMII PCS driver
@@ -711,6 +711,7 @@ Signed-off-by: Matheus Sampaio Queiroga <noreply@localhost>
 +{
 +	struct device *dev = &pdev->dev;
 +	const struct en7523_pcs_data *data;
++	struct fwnode_pcs_provider *provider;
 +	struct en7523_pcs *priv;
 +	unsigned int i;
 +	int ret;
@@ -786,20 +787,12 @@ Signed-off-by: Matheus Sampaio Queiroga <noreply@localhost>
 +
 +	platform_set_drvdata(pdev, priv);
 +
-+	return fwnode_pcs_add_provider(dev_fwnode(dev), en7523_pcs_get, priv);
-+}
++	provider = devm_fwnode_pcs_add_provider(dev, dev_fwnode(dev),
++						en7523_pcs_get, priv);
++	if (IS_ERR(provider))
++		return dev_err_probe(dev, PTR_ERR(provider), "Failed to add PCS provider\n");
 +
-+static void en7523_pcs_remove(struct platform_device *pdev)
-+{
-+	struct en7523_pcs *priv = platform_get_drvdata(pdev);
-+	unsigned int i;
-+
-+	fwnode_pcs_del_provider(dev_fwnode(&pdev->dev));
-+
-+	rtnl_lock();
-+	for (i = 0; i < priv->data->num_ports; i++)
-+		phylink_release_pcs(&priv->ports[i].pcs);
-+	rtnl_unlock();
++	return 0;
 +}
 +
 +static const struct en7523_pcs_res en7523_pon_res[] = {
@@ -855,7 +848,6 @@ Signed-off-by: Matheus Sampaio Queiroga <noreply@localhost>
 +
 +static struct platform_driver en7523_pcs_driver = {
 +	.probe = en7523_pcs_probe,
-+	.remove = en7523_pcs_remove,
 +	.driver = {
 +		.name = "airoha-en7523-pcs",
 +		.of_match_table = en7523_pcs_of_match,

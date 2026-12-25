@@ -222,7 +222,7 @@ Signed-off-by: Matheus Sampaio Queiroga <noreply@localhost>
  		if (ret)
  			return ret;
  	}
-@@ -772,25 +787,44 @@ static void en7523_pcs_remove(struct pla
+@@ -764,25 +779,44 @@ static const struct en7523_pcs_res en752
  
  static const struct en7523_pcs_res en7523_pon_res[] = {
  	{
@@ -273,7 +273,7 @@ Signed-off-by: Matheus Sampaio Queiroga <noreply@localhost>
  		.ssr3_clear = EN7523_SCU_SSR3_USB0_HSGMII_DIS,
  	},
  };
-@@ -831,5 +865,7 @@ static struct platform_driver en7523_pcs
+@@ -822,5 +856,7 @@ static struct platform_driver en7523_pcs
  };
  module_platform_driver(en7523_pcs_driver);
  
