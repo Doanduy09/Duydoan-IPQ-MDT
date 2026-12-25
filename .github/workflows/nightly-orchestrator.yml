@@ -91,7 +91,8 @@ jobs:
               rid = int(r.get("databaseId") or 0)
               if rid == self_id or rid <= 0:
                   continue
-              if r.get("event") != "schedule":
+              ev_other = str(r.get("event") or "")
+              if ev_other not in ("schedule", "workflow_dispatch"):
                   continue
               if "DRY-RUN" in str(r.get("displayTitle") or ""):
                   continue
@@ -102,13 +103,13 @@ jobs:
               st = str(r.get("status") or "")
               conc = str(r.get("conclusion") or "")
               if st != "completed":
-                  # Deterministic tie-breaker: earlier/lower run_id wins; newer duplicate fast-exits
+                  # Active non-dry-run schedule or manual nightly holds the orchestrator lock.
                   if self_id <= 0 or rid < self_id:
-                      print(f"[DEDUP] Fast-exiting delayed schedule run {self_id}: earlier schedule run {rid} already active ({st}, {age_h:.1f}h ago).")
+                      print(f"[DEDUP] Fast-exiting delayed schedule run {self_id}: earlier {ev_other} run {rid} already active ({st}, {age_h:.1f}h ago).")
                       open(out_p, "a").write("should_run=false\n")
                       raise SystemExit(0)
                   continue
-              if conc == "success" and did_phase2_succeed(rid):
+              if ev_other == "schedule" and conc == "success" and did_phase2_succeed(rid):
                   print(f"[DEDUP] Fast-exiting delayed schedule run {self_id}: schedule run {rid} already completed Phase 2 {age_h:.1f}h ago.")
                   open(out_p, "a").write("should_run=false\n")
                   raise SystemExit(0)

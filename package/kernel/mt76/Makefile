@@ -325,6 +325,7 @@ define KernelPackage/mt7996e
   DEPENDS+=@PCI_SUPPORT +kmod-mt76-connac +kmod-hwmon-core +@DRIVER_11AX_SUPPORT \
   	   +@KERNEL_RELAY +@DRIVER_11BE_SUPPORT
   FILES:= $(PKG_BUILD_DIR)/mt7996/mt7996e.ko
+  MODPARAMS.mt7996e:=wed_enable=Y
   AUTOLOAD:=$(call AutoProbe,mt7996e)
 endef
 
