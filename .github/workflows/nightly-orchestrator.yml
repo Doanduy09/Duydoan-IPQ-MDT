@@ -496,17 +496,20 @@ jobs:
               return rpath == ".github/workflows/nightly-orchestrator.yml" or rpath.endswith("/nightly-orchestrator.yml")
 
           def count_effective_child_jobs(tracked):
-              runs_data = gh_api_json(f"repos/{REPO}/actions/runs?status=in_progress&per_page=100")
-              if runs_data is None:
-                  return len(tracked), 99, 1
-              extra_rids = {
-                  int(r["id"]) for r in runs_data.get("workflow_runs", [])
-                  if not is_self_orchestrator_run(r)
-                  and int(r["id"]) not in tracked
-                  and r.get("status") == "in_progress"
-              }
+              # Query queued first so a run starting between snapshots is counted once.
+              costs = dict(tracked)
+              matrix_cost = {wf: cost for wf, _, cost, _, _ in FULL_QUEUE}
+              for status in ("queued", "in_progress"):
+                  runs = gh_paginated_list(f"repos/{REPO}/actions/runs?status={status}&per_page=100", "workflow_runs")
+                  if runs is None:
+                      return len(tracked), 99, 1
+                  for run in runs:
+                      if is_self_orchestrator_run(run):
+                          continue
+                      workflow = str(run.get("path") or "").split("@", 1)[0].rsplit("/", 1)[-1]
+                      costs.setdefault(int(run["id"]), matrix_cost.get(workflow, 1))
               tracked_active, effective_jobs, api_errs = 0, 0, 0
-              for rid, exp_cost in list(tracked.items()) + [(r, 1) for r in sorted(extra_rids)]:
+              for rid, exp_cost in costs.items():
                   info = gh_api_json(f"repos/{REPO}/actions/runs/{rid}")
                   if info is None:
                       if rid in tracked:
@@ -523,8 +526,12 @@ jobs:
                       effective_jobs += max(exp_cost, 1)
                       api_errs += 1
                       continue
-                  unfinished = sum(1 for j in jobs if j.get("status") != "completed")
-                  effective_jobs += max(unfinished, exp_cost if (len(jobs) <= 1 and rid in tracked) else 1)
+                  # Jobs blocked by concurrency or approval do not request a runner.
+                  unfinished = sum(j.get("status") not in ("completed", "pending", "waiting") for j in jobs)
+                  if rid not in tracked and not unfinished and any(j.get("status") in ("pending", "waiting") for j in jobs):
+                      continue
+                  # A manual build may still be planning its matrix just like a nightly build.
+                  effective_jobs += max(unfinished, exp_cost if len(jobs) <= 1 else 1)
               return tracked_active, effective_jobs, api_errs
 
           def is_non_firmware_path(p, own_wf):

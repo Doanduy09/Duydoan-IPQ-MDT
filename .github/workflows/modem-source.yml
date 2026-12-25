@@ -34,6 +34,10 @@ permissions:
   contents: read
 jobs:
   source:
+    # Serialize full experimental builds across targets. Keep config checks independent.
+    concurrency:
+      group: ${{ inputs.mode == 'build' && 'mdt-modem-source-full-build' || format('mdt-modem-source-config-{0}', github.run_id) }}
+      queue: max
     if: github.ref == 'refs/heads/master'
     runs-on: ubuntu-24.04
     timeout-minutes: 350
