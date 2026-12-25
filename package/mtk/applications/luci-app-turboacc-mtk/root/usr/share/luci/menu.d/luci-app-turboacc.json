@@ -1,13 +1,17 @@
 {
 	"admin/network/turboacc": {
-		"title": "TurboACC",
+		"title": "MediaTek HNAT",
 		"action": {
 			"type": "view",
 			"path": "turboacc"
 		},
 		"depends": {
-			"acl": [ "luci-app-turboacc" ],
-			"uci": { "turboacc": true }
+			"acl": [
+				"luci-app-turboacc"
+			],
+			"uci": {
+				"turboacc": true
+			}
 		}
 	}
 }

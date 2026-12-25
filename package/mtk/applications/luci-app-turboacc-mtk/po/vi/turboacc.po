@@ -45,3 +45,15 @@ msgstr "Đồng bộ đếm gói tin về conntrack (tắt để đạt hiệu n
 
 msgid "TCP congestion control algorithm."
 msgstr "Thuật toán kiểm soát nghẽn TCP (khuyên dùng: BBR)."
+
+msgid "MediaTek HNAT"
+msgstr "MediaTek HNAT"
+
+msgid "MediaTek HNAT (PPE / WED)"
+msgstr "MediaTek HNAT — Tăng tốc phần cứng (PPE / WED)"
+
+msgid "MediaTek hardware NAT offloading engine (PPE / WED / QDMA)."
+msgstr "Bộ tăng tốc phần cứng NAT chính hãng MediaTek (PPE / WED / QDMA)."
+
+msgid "HNAT Hardware Ports"
+msgstr "Cổng phần cứng HNAT"

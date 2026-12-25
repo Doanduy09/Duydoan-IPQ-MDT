@@ -202,16 +202,16 @@ log.info(`chosen: ppd = ${ppd_name || '(keep)'}, wan = ${wan_name || '(keep)'}, 
  */
 const RX_PPD_NAME = "rxppd";
 
-/* Resolve active Ext devices in the NAT zone. */
+/* Resolve active Ext devices in NAT and LAN zones (covers non-WHNAT mt76 Wi-Fi 7 on br-lan). */
 let active_devs = fw4.get_active_zone_devices(nat_zone, network.interface);
+let lan_devs = fw4.get_active_zone_devices(zones[lan_zone_name], network.interface);
 let ext_devs = [];
-for (let dev in active_devs)
+for (let dev in uniq([ ...active_devs, ...lan_devs ]))
 	push(ext_devs, ...sysnet.resolve_ext_devices(dev, roots));
 ext_devs = uniq(ext_devs);
 
 /* Select a source bridge when both Ext and LAN endpoints are available. */
 let rx_ppd_bridge = null;
-let lan_devs = fw4.get_active_zone_devices(zones[lan_zone_name], network.interface);
 if (length(ext_devs) && lan_name) {
 	for (let dev in lan_devs) {
 		if (sysnet.is_up(dev) && sysnet.is_bridge(dev)) {

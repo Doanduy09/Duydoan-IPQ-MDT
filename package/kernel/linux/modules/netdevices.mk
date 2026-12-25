@@ -2377,6 +2377,13 @@ endef
 
 $(eval $(call KernelPackage,iosm))
 
+define KernelPackage/mediatek_hnat/config
+  config PACKAGE_MEDIATEK_HNAT_NETSYS_V3
+    bool "Enable MediaTek NETSYS V3 (128B FOE / 64 TXQ for MT7987 & MT7988)"
+    depends on PACKAGE_kmod-mediatek_hnat
+    default n
+endef
+
 define KernelPackage/mediatek_hnat
   SUBMENU:=$(NETWORK_DEVICES_MENU)
   TITLE:=Mediatek HNAT module
@@ -2384,7 +2391,8 @@ define KernelPackage/mediatek_hnat
   KCONFIG:= \
 	CONFIG_BRIDGE_NETFILTER=y \
 	CONFIG_NETFILTER_FAMILY_BRIDGE=y \
-	CONFIG_NET_MEDIATEK_HNAT
+	CONFIG_NET_MEDIATEK_HNAT \
+	$(if $(CONFIG_PACKAGE_MEDIATEK_HNAT_NETSYS_V3),CONFIG_MEDIATEK_NETSYS_V2=n CONFIG_MEDIATEK_NETSYS_V3=y,CONFIG_MEDIATEK_NETSYS_V2=y CONFIG_MEDIATEK_NETSYS_V3=n)
   FILES:= \
         $(LINUX_DIR)/drivers/net/ethernet/mediatek/mtk_hnat/mtkhnat.ko
 endef

@@ -388,6 +388,11 @@ wavlink,wl-wn586x3b)
 	ucidef_set_led_netdev "lan-2" "lan-2" "blue:lan-2" "lan2" "link tx rx"
 	ucidef_set_led_netdev "wan" "wan" "blue:wan" "eth1" "link tx rx"
 	;;
+ZX7987B)
+	ucidef_set_led_netdev "lan-1" "lan-1" "lede:blue:lan1" "lan1" "link tx rx"
+	ucidef_set_led_netdev "lan-2" "lan-2" "lede:blue:lan2" "lan2" "link tx rx"
+	ucidef_set_led_netdev "wan" "wan" "lede:blue:wan" "eth1" "link tx rx"
+	;;
 wirelesstag,zx7981pd|\
 wirelesstag,zx7981pd-stock|\
 wirelesstag,zx7981pd-ubootmod)

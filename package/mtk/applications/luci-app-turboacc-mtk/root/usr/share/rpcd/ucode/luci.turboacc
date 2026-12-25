@@ -50,17 +50,18 @@ const methods = {
 		call: function(req) {
 			let fptype = null;
 
-			if (module_active('xt_FLOWOFFLOAD') || module_active('nft_flow_offload')) {
-				fptype = 'Flow offloading';
+			if (stat('/sys/kernel/debug/hnat')?.type === 'directory' &&
+			    read_trimmed('/sys/kernel/debug/hnat/hook_toggle') === 'enabled') {
+				fptype = 'MediaTek HNAT';
 			} else if (stat('/sys/module/fast_classifier')?.type === 'directory') {
 				fptype = 'Fast classifier';
 			} else if (stat('/sys/module/shortcut_fe_cm')?.type === 'directory') {
 				fptype = 'Shortcut-FE CM';
-			} else if (stat('/sys/kernel/debug/hnat')?.type === 'directory') {
-				let hnat_toggle = read_trimmed('/sys/kernel/debug/hnat/hook_toggle');
-				if (hnat_toggle === 'enabled') {
-					fptype = 'MediaTek HNAT';
-				}
+			} else if (module_active('xt_FLOWOFFLOAD') || module_active('nft_flow_offload')) {
+				let fo = ubus.call('uci', 'get', { config: 'firewall', type: 'defaults' });
+				let fo_keys = fo?.values ? keys(fo.values) : [];
+				let fo_on = length(fo_keys) ? (fo.values[fo_keys[0]]?.flow_offloading === '1') : false;
+				if (fo_on) fptype = 'Flow offloading';
 			}
 
 			return { type: fptype };
@@ -119,6 +120,10 @@ const methods = {
 				}
 			}
 			fd.close();
+			for (let k in ['wan', 'lan', 'lan2', 'ppd']) {
+				let v = read_trimmed(`/sys/kernel/debug/hnat/${k}`);
+				if (v) ppe_stat[k] = v;
+			}
 			return ppe_stat;
 		}
 	}

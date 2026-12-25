@@ -123,11 +123,11 @@ export function resolve_ext_devices(dev, roots, depth) {
     if (depth > 12 || !is_up(dev)) return [];
     if (index(roots, dev) >= 0 || is_switch_port_on_gmac(dev, roots)) return [];
 
-    let lowers = get_lower_devs(dev);
+    let lowers = is_bridge(dev) ? br_members(dev) : get_lower_devs(dev);
     if (length(lowers))
         return uniq(merge(...map(lowers, d => resolve_ext_devices(d, roots, depth + 1))));
 
-    return match(dev, /^(usb|wwan|eth)/) ? [ dev ] : [];
+    return match(dev, /^(usb|wwan|eth|phy|wlan|apcli)/) ? [ dev ] : [];
 };
 
 /*

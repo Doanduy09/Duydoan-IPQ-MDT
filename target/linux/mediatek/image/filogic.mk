@@ -4222,3 +4222,24 @@ define Device/wirelesstag_zx7981pd-stock
   IMAGE/sysupgrade.bin := sysupgrade-tar | append-metadata | check-size 49152k
 endef
 TARGET_DEVICES += wirelesstag_zx7981pd-stock
+
+define Device/ZX7987B
+  DEVICE_VENDOR := ZX
+  DEVICE_MODEL := ZX7987B
+  DEVICE_DTS := mt7987b-ZX7987B
+  DEVICE_DTS_DIR := ../dts
+  DEVICE_PACKAGES := mt7987-2p5g-phy-firmware kmod-mt7996e kmod-mt7990-firmware \
+	kmod-usb3
+  KERNEL = kernel-bin | lzma | \
+	fit lzma $$(KDIR)/image-$$(firstword $$(DEVICE_DTS)).dtb
+  KERNEL_INITRAMFS = kernel-bin | lzma | \
+	fit lzma $$(KDIR)/image-$$(firstword $$(DEVICE_DTS)).dtb with-initrd
+  KERNEL_IN_UBI := 1
+  KERNEL_LOADADDR := 0x40000000
+  UBINIZE_OPTS := -E 5
+  BLOCKSIZE := 128k
+  PAGESIZE := 2048
+  IMAGE_SIZE := 114560k
+  IMAGE/sysupgrade.bin := sysupgrade-tar | append-metadata
+endef
+TARGET_DEVICES += ZX7987B

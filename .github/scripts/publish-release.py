@@ -56,7 +56,7 @@ FALLBACK_KEYS = (
 SOURCE_SHA_RE = re.compile(r"[0-9a-f]{40}")
 SHA256_HEX_RE = re.compile(r"[0-9a-f]{64}")
 TARGET_TAIL_RE = re.compile(r"((?:qualcommax-ipq50xx|qualcommax-ipq60xx|qualcommax-ipq807x|qualcommbe-ipq95xx|qualcommbe-ipq53xx|ipq40xx-generic|mediatek-filogic|mediatek-mt7622|x86-64|rockchip-armv8|ramips-mt7621).*)$")
-VALID_BUILD_STACKS = {"filogic", "lean", "lean_16m", "x86", "rockchip", "wed", "nss", "ppe"}
+VALID_BUILD_STACKS = {"filogic", "lean", "lean_16m", "x86", "rockchip", "wed", "mtk_hnat", "nss", "ppe"}
 _TOKEN_PROBED = False
 
 
@@ -501,7 +501,10 @@ def verify_rom_release_gate(
         required_pkgs.extend(["kmod-qca-nss-dp", "kmod-qca-nss-drv", "kmod-qca-nss-ecm", "kmod-qca-nss-crypto", "kmod-nss-ifb", "sqm-scripts-nss"])
         forbidden_pkgs.add("kmod-qca-nss-drv-wifi-meshmgr")
     elif stack == "wed":
-        required_pkgs.extend(["kmod-conninfra", "kmod-mt_wifi", "kmod-warp", "kmod-mediatek_hnat", "mtwifi-cfg-ucode", "luci-app-mtwifi-cfg"])
+        required_pkgs.extend(["kmod-conninfra", "kmod-mt_wifi", "kmod-warp", "kmod-mediatek_hnat", "hnat-detect", "mtk-smp", "mtwifi-cfg-ucode", "luci-app-mtwifi-cfg"])
+    elif stack == "mtk_hnat":
+        required_pkgs.extend(["kmod-mediatek_hnat", "hnat-detect", "mtkhnat_util", "mtk-smp", "luci-app-turboacc-mtk", "kmod-mt7996e"])
+        forbidden_pkgs.update({"bridger", "luci-app-turboacc"})
     elif stack in {"filogic", "lean", "lean_16m"}:
         required_pkgs.extend(["bridger", "luci-app-turboacc"])
     elif stack == "ppe":

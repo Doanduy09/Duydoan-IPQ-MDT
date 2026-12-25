@@ -78,8 +78,8 @@ return view.extend({
 
 		let m, s, o;
 
-		m = new form.Map('turboacc', _('TurboACC settings'),
-			_('Open source flow offloading engine (fast path or hardware NAT).'));
+		m = new form.Map('turboacc', _('MediaTek HNAT (PPE / WED)'),
+			_('MediaTek hardware NAT offloading engine (PPE / WED / QDMA).'));
 
 		s = m.section(form.TypedSection);
 		s.anonymous = true;
@@ -102,6 +102,13 @@ return view.extend({
 
 			/* PPE Stats */
 			if (has_ppe) {
+				let ports = ['wan', 'lan', 'lan2', 'ppd'].filter(k => ppe_stats[k]).map(k => `${k.toUpperCase()}=${ppe_stats[k]}`);
+				if (ports.length) {
+					table_rows.push(E('tr', {}, [
+						E('td', { 'class': 'tdLeft' }, _('HNAT Hardware Ports')),
+						E('td', { 'id': 'hnat_ports' }, E('code', {}, ports.join(' · ')))
+					]));
+				}
 				let ppe_num = parseInt(ppe_stats['PPE num']);
 				for (let i = 0; i < ppe_num; i++) {
 					let ppe_key = 'PPE' + i;
@@ -213,8 +220,8 @@ return view.extend({
 			_('The smaller the threshold, the easier it is for the connection to be accelerated.'));
 		o.optional = true;
 		o.datatype = 'range(1,30)';
-		o.placeholder = 30;
-		o.default = 30;
+		o.placeholder = 5;
+		o.default = 5;
 		o.depends('fastpath', 'mediatek_hnat');
 
 		o = s.option(form.Flag, 'fastpath_mh_update_nfct', _('Enable HNAT counter update'),
@@ -232,7 +239,7 @@ return view.extend({
 				o.value(algos[i]);
 			}
 		}
-		o.default = 'cubic';
+		o.default = 'bbr';
 		o.rmempty = false;
 
 		return m.render();
