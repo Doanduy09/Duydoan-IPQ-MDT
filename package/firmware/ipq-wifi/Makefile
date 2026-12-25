@@ -136,7 +136,10 @@ ALLWIFIBOARDS:= \
 	cmiot_ax18 \
 	zn_m2 \
 	philips_ly1800 \
-	sy_y6010
+	sy_y6010 \
+	hisense_5g-cpe \
+	swaiot_s10sky \
+	smwave_srs821
 
 ALLWIFIPACKAGES:=$(foreach BOARD,$(ALLWIFIBOARDS),ipq-wifi-$(BOARD))
 
@@ -350,4 +353,7 @@ $(eval $(call generate-ipq-wifi-package,tcl_linkhub-hh500v,TCL LINKHUB HH500V))
 $(eval $(call generate-ipq-wifi-package,tplink_eap620-hd-v2,TP-Link EAP620 HD v2))
 $(eval $(call generate-ipq-wifi-package,tplink_eap620-hd-v3,TP-Link EAP620 HD v3))
 $(eval $(call generate-ipq-wifi-package,zyxel_nwa110ax,Zyxel NWA110AX))
+$(eval $(call generate-ipq-wifi-package,hisense_5g-cpe,Hisense 5G-CPE))
+$(eval $(call generate-ipq-wifi-package,swaiot_s10sky,Swaiot S10-SKY))
+$(eval $(call generate-ipq-wifi-package,smwave_srs821,SMWave SRS821))
 $(foreach PACKAGE,$(ALLWIFIPACKAGES),$(eval $(call BuildPackage,$(PACKAGE))))

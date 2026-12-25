@@ -542,3 +542,16 @@ define Device/wallys_dr6018s
 	DEVICE_PACKAGES := ath11k-firmware-qcn9074 ipq-wifi-wallys_dr6018s kmod-ath11k-pci
 endef
 TARGET_DEVICES += wallys_dr6018s
+
+define Device/smwave_srs821
+	$(call Device/FitImage)
+	$(call Device/UbiFit)
+	DEVICE_VENDOR := SMWave
+	DEVICE_MODEL := SRS821
+	SOC := ipq6000
+	BLOCKSIZE := 128k
+	PAGESIZE := 2048
+	DEVICE_DTS_CONFIG := config@cp01-c1
+	DEVICE_PACKAGES := ipq-wifi-smwave_srs821
+endef
+TARGET_DEVICES += smwave_srs821

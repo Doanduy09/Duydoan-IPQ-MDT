@@ -81,6 +81,7 @@ platform_do_upgrade() {
 	netgear,rbr350|\
 	netgear,rbs350|\
 	netgear,wax214|\
+	smwave,srs821|\
 	lg,gapd-7500|\
 	kt,ar06-012h|\
 	qihoo,360v6)

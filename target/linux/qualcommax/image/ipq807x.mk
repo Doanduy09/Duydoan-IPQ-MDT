@@ -747,3 +747,31 @@ define Device/zyxel_nwa110ax
 	IMAGE/factory.bin := append-ubi | zyxel-nwa110ax-fit | check-size $$$$(IMAGE_SIZE)
 endef
 TARGET_DEVICES += zyxel_nwa110ax
+
+define Device/hisense_5g-cpe
+	$(call Device/FitImage)
+	$(call Device/UbiFit)
+	DEVICE_VENDOR := HISENSE
+	DEVICE_MODEL := 5G-CPE
+	BLOCKSIZE := 128k
+	PAGESIZE := 2048
+	DEVICE_DTS_CONFIG := config@hk09
+	SOC := ipq8072
+	IMAGES += factory.bin
+	IMAGE/factory.bin := append-ubi | qsdk-ipq-factory-nand
+	DEVICE_PACKAGES := ipq-wifi-hisense_5g-cpe
+endef
+TARGET_DEVICES += hisense_5g-cpe
+
+define Device/swaiot_s10sky
+	$(call Device/FitImage)
+	$(call Device/UbiFit)
+	DEVICE_VENDOR := Swaiot
+	DEVICE_MODEL := S10-SKY
+	BLOCKSIZE := 128k
+	PAGESIZE := 2048
+	DEVICE_DTS_CONFIG := config@ac02
+	SOC := ipq8071
+	DEVICE_PACKAGES := ipq-wifi-swaiot_s10sky
+endef
+TARGET_DEVICES += swaiot_s10sky
