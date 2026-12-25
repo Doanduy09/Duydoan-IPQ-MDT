@@ -80,11 +80,12 @@ Signed-off-by: Matheus Sampaio Queiroga <noreply@localhost>
  		.phy_write_c45 = mt7531_ind_c45_phy_write,
 --- a/drivers/net/dsa/mt7530.h
 +++ b/drivers/net/dsa/mt7530.h
-@@ -21,6 +21,7 @@ enum mt753x_id {
+@@ -21,7 +21,8 @@ enum mt753x_id {
  	ID_MT7988 = 3,
  	ID_EN7581 = 4,
  	ID_AN7583 = 5,
-+	ID_EN7523 = 6,
+ 	ID_EN7528 = 6,
++	ID_EN7523 = 7,
  };
  
  #define	NUM_TRGMII_CTRL			5

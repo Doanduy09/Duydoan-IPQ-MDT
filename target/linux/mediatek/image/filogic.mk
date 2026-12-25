@@ -5108,7 +5108,7 @@ define Device/ZX7987B
   DEVICE_MODEL := ZX7987B
   DEVICE_DTS := mt7987b-ZX7987B
   DEVICE_DTS_DIR := ../dts
-  DEVICE_PACKAGES := mt7987-2p5g-phy-firmware kmod-mt7990-firmware \
+  DEVICE_PACKAGES := mt7987-2p5g-phy-firmware kmod-mt7996e kmod-mt7990-firmware \
 	kmod-usb3
   KERNEL = kernel-bin | lzma | \
 	fit lzma $$(KDIR)/image-$$(firstword $$(DEVICE_DTS)).dtb

@@ -41,6 +41,7 @@ on:
           - all
           - mediatek-filogic-mt7981
           - mediatek-filogic-mt7986
+          - mediatek-filogic-mt7987
       passwall:
         description: 'Biến thể PassWall (false = Không PassWall, true = Có PassWall, both = Cả hai)'
         required: true
@@ -183,6 +184,15 @@ jobs:
                   "short_release": "[25.12 · MT7986] Filogic AX4200/AX6000 · K6.12 mt_wifi HNAT/WED",
                   "tag_base": "Duydoan-6.12-Filogic-MT7986-HNAT-WED",
               },
+              {
+                  "id": "mediatek-filogic-mt7987",
+                  "config": "mediatek_filogic_mt7987_hnat.config",
+                  "target_dir": "bin/targets/mediatek/filogic",
+                  "stack": "mtk_hnat",
+                  "base_title": "MediaTek Filogic MT7987/MT7988 Wi-Fi 7 (ZX7987B + HNAT v5 NETSYS V3 Kernel 6.12)",
+                  "short_release": "[25.12 · MT7987/7988] Filogic Wi-Fi 7 · K6.12 MediaTek HNAT v5",
+                  "tag_base": "Duydoan-6.12-Filogic-MT7987-HNAT",
+              },
           ]
 
           selected_defs = defs if plat == "all" else [d for d in defs if d["id"] == plat]
@@ -197,6 +207,7 @@ jobs:
                       "ref": "filogic-wed-25.12",
                       "config": d["config"],
                       "target_dir": d["target_dir"],
+                      "stack": d.get("stack", "wed"),
                       "passwall": pw,
                       "title": f"{d['base_title']} {badge}",
                       "job_title": f"[filogic-wed-25.12] {d['base_title']} {badge}",
@@ -250,8 +261,8 @@ jobs:
 
     env:
       EXPECTED_BUILD_TARGET: ${{ matrix.target_dir }}
-      EXPECTED_BUILD_STACK: wed
-      REQUIRED_DEVICE_PROFILE: ${{ matrix.id == 'mediatek-filogic-mt7986' && 'asus_tuf-ax6000' || (matrix.id == 'mediatek-filogic-mt7981' && 'viettel_32x6,viettel_nr3053,sdmc_mt3053,openfi_6c' || '') }}
+      EXPECTED_BUILD_STACK: ${{ matrix.stack || 'wed' }}
+      REQUIRED_DEVICE_PROFILE: ${{ matrix.id == 'mediatek-filogic-mt7987' && 'ZX7987B,glinet_gl-mt3600be,routerich_be7200' || (matrix.id == 'mediatek-filogic-mt7986' && 'asus_tuf-ax6000' || (matrix.id == 'mediatek-filogic-mt7981' && 'viettel_32x6,viettel_nr3053,sdmc_mt3053,openfi_6c' || '')) }}
 
     steps:
       - name: Checkout Branch (filogic-wed-25.12)
@@ -515,6 +526,13 @@ jobs:
             fi
           fi
 
+          # Switch target kernel config between NETSYS V2 (MT7981/MT7986) and NETSYS V3 (MT7987/MT7988)
+          if [ "${{ matrix.stack || 'wed' }}" = "mtk_hnat" ]; then
+            sed -i 's/^CONFIG_MEDIATEK_NETSYS_V2=y$/# CONFIG_MEDIATEK_NETSYS_V2 is not set/; s/^# CONFIG_MEDIATEK_NETSYS_V3 is not set$/CONFIG_MEDIATEK_NETSYS_V3=y/' target/linux/mediatek/filogic/config-6.12
+            grep -Fxq 'CONFIG_MEDIATEK_NETSYS_V3=y' target/linux/mediatek/filogic/config-6.12 || { echo "::error::Failed to enable CONFIG_MEDIATEK_NETSYS_V3=y in config-6.12" >&2; exit 1; }
+            ! grep -Fxq 'CONFIG_MEDIATEK_NETSYS_V2=y' target/linux/mediatek/filogic/config-6.12 || { echo "::error::CONFIG_MEDIATEK_NETSYS_V2=y still enabled for mtk_hnat" >&2; exit 1; }
+            echo ">> [HNAT v5] Switched target/linux/mediatek/filogic/config-6.12 to CONFIG_MEDIATEK_NETSYS_V3=y"
+          fi
           bash .github/scripts/prepare-build-host.sh
           bash .github/scripts/inject-common-kmods.sh .config --skip-flash-guard
           extract_profiles() {
@@ -583,6 +601,12 @@ jobs:
               for p in asus_tuf-ax6000 jdcloud_re-cp-03; do
                 grep -Fxq "$p" /tmp/final_profiles.txt || { echo "::error::mt7986 WED missing $p" >&2; exit 1; }
               done
+              ;;
+            mediatek-filogic-mt7987)
+              for p in ZX7987B glinet_gl-mt3600be routerich_be7200; do
+                grep -Fxq "$p" /tmp/final_profiles.txt || { echo "::error::mt7987 HNAT v5 missing $p" >&2; exit 1; }
+              done
+              grep -Fxq 'CONFIG_MEDIATEK_NETSYS_V3=y' target/linux/mediatek/filogic/config-6.12 || { echo "::error::CONFIG_MEDIATEK_NETSYS_V3=y missing in target config-6.12" >&2; exit 1; }
               ;;
           esac
           if grep -q '^CONFIG_USE_LLVM_BUILD=y$' .config; then

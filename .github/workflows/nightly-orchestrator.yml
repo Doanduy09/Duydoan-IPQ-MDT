@@ -313,13 +313,15 @@ jobs:
               (
                   "build-filogic-wed-25.12.yml",
                   "filogic-wed-25.12",
-                  4,
+                  6,
                   {"target": "all", "passwall": "both", "release": "true"},
                   [
                       "Duydoan-6.12-Filogic-MT7981-HNAT-WED-",
                       "Duydoan-6.12-Filogic-MT7981-HNAT-WED-Passwall-",
                       "Duydoan-6.12-Filogic-MT7986-HNAT-WED-",
                       "Duydoan-6.12-Filogic-MT7986-HNAT-WED-Passwall-",
+                      "Duydoan-6.12-Filogic-MT7987-HNAT-",
+                      "Duydoan-6.12-Filogic-MT7987-HNAT-Passwall-",
                   ],
               ),
               (
@@ -381,6 +383,8 @@ jobs:
               "Duydoan-6.12-Filogic-MT7981-HNAT-WED-Passwall-",
               "Duydoan-6.12-Filogic-MT7986-HNAT-WED-",
               "Duydoan-6.12-Filogic-MT7986-HNAT-WED-Passwall-",
+              "Duydoan-6.12-Filogic-MT7987-HNAT-",
+              "Duydoan-6.12-Filogic-MT7987-HNAT-Passwall-",
               "Duydoan-WiFi7-QualcommBE-IPQ95xx-",
               "Duydoan-WiFi7-QualcommBE-IPQ95xx-Passwall-",
               "Duydoan-WiFi7-QualcommBE-IPQ53xx-",

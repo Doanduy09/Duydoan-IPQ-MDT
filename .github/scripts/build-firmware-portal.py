@@ -120,6 +120,28 @@ GROUP_SPECS: dict[str, dict] = {
         "passwall": True,
         "title_base": "[25.12 · MT7986] Filogic AX4200/AX6000 · K6.12 mt_wifi HNAT/WED · PassWall2",
     },
+    "Duydoan-6.12-Filogic-MT7987-HNAT": {
+        "order": 8.2,
+        "family": "filogic-wed",
+        "family_label": "MediaTek Filogic 25.12 (K6.12 HNAT v5 / WED)",
+        "short_label": "25.12 · MT7987/7988 HNAT v5",
+        "branch": "filogic-wed-25.12",
+        "kernel": "6.12",
+        "accel": "MediaTek HNAT v5 (NETSYS V3)",
+        "passwall": False,
+        "title_base": "[25.12 · MT7987/7988] Filogic Wi-Fi 7 · K6.12 MediaTek HNAT v5 · Thuần",
+    },
+    "Duydoan-6.12-Filogic-MT7987-HNAT-Passwall": {
+        "order": 8.4,
+        "family": "filogic-wed",
+        "family_label": "MediaTek Filogic 25.12 (K6.12 HNAT v5 / WED)",
+        "short_label": "25.12 · MT7987/7988 HNAT v5",
+        "branch": "filogic-wed-25.12",
+        "kernel": "6.12",
+        "accel": "MediaTek HNAT v5 (NETSYS V3)",
+        "passwall": True,
+        "title_base": "[25.12 · MT7987/7988] Filogic Wi-Fi 7 · K6.12 MediaTek HNAT v5 · PassWall2",
+    },
     "Duydoan-6.12-FullNSS-IPQ60xx": {
         "order": 9,
         "family": "qualcomm-nss",
@@ -954,6 +976,8 @@ def resolve_device_soc(
     if matches:
         return SOC_CANON[matches[-1].lower()]
     for gk in group_keys:
+        if "MT7987-HNAT" in gk:
+            return "MT7987"
         if "MT7986-HNAT-WED" in gk:
             return "MT7986A"
         if "MT7981-HNAT-WED" in gk:
