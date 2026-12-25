@@ -38,6 +38,7 @@
     { id: "filogic-k618", label: "Filogic / MT7622 K6.18 (mt76)" },
     { id: "rockchip", label: "Rockchip (71 máy)" },
     { id: "legacy-x86", label: "MT7621 / IPQ40 / x86" },
+    { id: "airoha", label: "Airoha EN7523 (K6.18)" },
   ];
 
   const QUICK_DEVICES = [
@@ -712,6 +713,7 @@
         "Duydoan-Master-Ramips-MT7621": { prio: 2, target: "ramips/mt7621", ibTag: "ib-Duydoan-Master-Ramips-MT7621" },
         "Duydoan-Master-IPQ40xx": { prio: 2, target: "ipq40xx/generic", ibTag: "ib-Duydoan-Master-IPQ40xx" },
         "Duydoan-Master-x86-64": { prio: 2, target: "x86/64", ibTag: "ib-Duydoan-Master-x86-64" },
+        "Duydoan-Master-Airoha-EN7523": { prio: 2, target: "airoha/en7523", ibTag: "ib-Duydoan-Master-Airoha-EN7523" },
         "Duydoan-Master-Rockchip-ARMv8-All": { prio: 2, target: "rockchip/armv8", ibTag: "ib-Duydoan-Master-Rockchip-ARMv8-All" },
         "Duydoan-WiFi7-QualcommBE-IPQ95xx": { prio: 3, target: "qualcommbe/ipq95xx", ibTag: "ib-Duydoan-WiFi7-QualcommBE-IPQ95xx" },
         "Duydoan-WiFi7-QualcommBE-IPQ53xx": { prio: 3, target: "qualcommbe/ipq53xx", ibTag: "ib-Duydoan-WiFi7-QualcommBE-IPQ53xx" },

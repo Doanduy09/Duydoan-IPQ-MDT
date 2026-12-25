@@ -318,10 +318,22 @@ GROUP_SPECS: dict[str, dict] = {
         "passwall": True,
         "title_base": "[K6.18 · x86-64] Soft-Router & VM (UEFI+BIOS) · PassWall2",
     },
+    "Duydoan-Master-Airoha-EN7523": {
+        "order": 27,
+        "family": "airoha",
+        "family_label": "Airoha EN7523 (K6.18)",
+        "short_label": "K6.18 · EN7523",
+        "branch": "master",
+        "kernel": "6.18",
+        "accel": "Airoha PPE/NPU + MT7916 WED + Bridger",
+        "passwall": False,
+        "title_base": "[K6.18 · EN7523] Airoha EN7523 / EN7529 AX3000 Router · Thuần",
+    },
 }
 
 # Friendly search aliases for popular devices (matched case-insensitively)
 DEVICE_ALIASES: dict[str, list[str]] = {
+    "airoha_en7523-ax3000-router": ["EN7523", "Airoha EN7523", "EN7529", "AX3000 EN7523"],
     "wirelesstag_zx7981pd": ["ZX7981PD", "7981PD", "CPE 5G ZX7981PD", "WT-ZX7981PD"],
     "wirelesstag_zx7981pd-ubootmod": ["ZX7981PD U-BootMod", "7981PD OpenWrt Layout"],
     "wirelesstag_zx7981pd-stock": ["ZX7981PD Stock", "7981PD Stock U-Boot"],

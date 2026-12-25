@@ -1304,7 +1304,7 @@ jobs:
           repo = os.environ["GH_REPO"]
           run_id = os.environ["RUN_ID"]
           run_att = os.environ["RUN_ATTEMPT"]
-          pat = re.compile(rf"^ib-stage-(Duydoan-Master-(?:MediaTek-Filogic-All|MediaTek-MT7622|Qualcommax-IPQ50xx|Ramips-MT7621|IPQ40xx|x86-64))-r{re.escape(run_id)}-a{re.escape(run_att)}$")
+          pat = re.compile(rf"^ib-stage-(Duydoan-Master-(?:MediaTek-Filogic-All|MediaTek-MT7622|Qualcommax-IPQ50xx|Ramips-MT7621|IPQ40xx|x86-64|Airoha-EN7523))-r{re.escape(run_id)}-a{re.escape(run_att)}$")
           res = subprocess.run(["gh", "api", f"repos/{repo}/actions/runs/{run_id}/artifacts?per_page=100"], check=True, capture_output=True, text=True)
           artifacts = json.loads(res.stdout).get("artifacts") or []
           matched = [(m.group(1), a["name"]) for a in artifacts if not a.get("expired") and (m := pat.fullmatch(a["name"]))]
