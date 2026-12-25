@@ -6,6 +6,7 @@ const CUSTOM_WORKFLOW_URL = `https://github.com/${CATALOG_REPO}/actions/workflow
 const ALLOWED_IB_TAGS = {
   "ib-Duydoan-6.12-Filogic-MT7981-HNAT-WED": "mediatek/filogic",
   "ib-Duydoan-6.12-Filogic-MT7986-HNAT-WED": "mediatek/filogic",
+  "ib-Duydoan-6.12-FullNSS-IPQ50xx": "qualcommax/ipq50xx",
   "ib-Duydoan-6.12-FullNSS-IPQ60xx": "qualcommax/ipq60xx",
   "ib-Duydoan-6.12-FullNSS-IPQ807x": "qualcommax/ipq807x",
   "ib-Duydoan-Master-MediaTek-Filogic-All": "mediatek/filogic",
@@ -21,6 +22,7 @@ const ALLOWED_IB_TAGS = {
 const IB_BATCH1_MAP = {
   "Duydoan-6.12-Filogic-MT7981-HNAT-WED": { prio: 1, target: "mediatek/filogic", ibTag: "ib-Duydoan-6.12-Filogic-MT7981-HNAT-WED" },
   "Duydoan-6.12-Filogic-MT7986-HNAT-WED": { prio: 1, target: "mediatek/filogic", ibTag: "ib-Duydoan-6.12-Filogic-MT7986-HNAT-WED" },
+  "Duydoan-6.12-FullNSS-IPQ50xx": { prio: 1, target: "qualcommax/ipq50xx", ibTag: "ib-Duydoan-6.12-FullNSS-IPQ50xx" },
   "Duydoan-6.12-FullNSS-IPQ60xx": { prio: 1, target: "qualcommax/ipq60xx", ibTag: "ib-Duydoan-6.12-FullNSS-IPQ60xx" },
   "Duydoan-6.12-FullNSS-IPQ807x": { prio: 1, target: "qualcommax/ipq807x", ibTag: "ib-Duydoan-6.12-FullNSS-IPQ807x" },
   "Duydoan-Master-MediaTek-Filogic-All": { prio: 2, target: "mediatek/filogic", ibTag: "ib-Duydoan-Master-MediaTek-Filogic-All" },

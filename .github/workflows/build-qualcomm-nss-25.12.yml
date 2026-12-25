@@ -1,7 +1,7 @@
 # [VERIFIED-GOLDEN: workflow-qualcomm-nss-25.12-passwall2-lean-vi | 2026-11-27 | DO NOT MODIFY UNLESS TARGETED]
-name: "[1-Build] 02 - Qualcomm NSS 25.12 (IPQ60xx + IPQ807x | K6.12 Full-NSS)"
+name: "[1-Build] 02 - Qualcomm NSS 25.12 (IPQ50xx + IPQ60xx + IPQ807x | K6.12 Full-NSS)"
 
-run-name: "[1-Build] Qualcomm NSS 25.12 · ${{ inputs.target || 'IPQ60xx+IPQ807x' }} (PassWall=${{ inputs.passwall || 'auto' }})"
+run-name: "[1-Build] Qualcomm NSS 25.12 · ${{ inputs.target || 'IPQ50xx+IPQ60xx+IPQ807x' }} (PassWall=${{ inputs.passwall || 'auto' }})"
 
 on:
   push:
@@ -39,6 +39,7 @@ on:
         type: choice
         options:
           - all
+          - qualcomm-ipq50xx
           - qualcomm-ipq60xx
           - qualcomm-ipq807x
       passwall:
@@ -154,6 +155,7 @@ jobs:
           PLAT: ${{ inputs.target || 'all' }}
           PW_OPT: ${{ inputs.passwall || 'both' }}
           EVENT_NAME: ${{ github.event_name }}
+          CAND_SHA: ${{ inputs.candidate_sha }}
         run: |
           python3 - << 'PYEOF' > matrix.json
           import json, os
@@ -167,6 +169,15 @@ jobs:
               pw_modes = [False, True] if pw_opt == "both" else [pw_opt == "true"]
 
           defs = [
+              {
+                  "id": "qualcomm-ipq50xx",
+                  "config": "qualcomm_ipq50xx_nss.config",
+                  "target_dir": "bin/targets/qualcommax/ipq50xx",
+                  "base_title": "Qualcomm IPQ50xx (Full-NSS 12.5 Kernel 6.12)",
+                  "short_release": "[25.12 · IPQ50xx] Qualcomm Full-NSS 12.5 · K6.12",
+                  "tag_base": "Duydoan-6.12-FullNSS-IPQ50xx",
+                  "copy_itb_to_bin": False,
+              },
               {
                   "id": "qualcomm-ipq60xx",
                   "config": "qualcomm_ipq60xx_nss.config",
@@ -187,7 +198,8 @@ jobs:
               },
           ]
 
-          selected_defs = defs if plat == "all" else [d for d in defs if d["id"] == plat]
+          has_cand = bool(os.environ.get("CAND_SHA", "").strip())
+          selected_defs = [d for d in defs if d["id"] != "qualcomm-ipq50xx" or has_cand] if plat == "all" else [d for d in defs if d["id"] == plat]
           include = []
           for d in selected_defs:
               for pw in pw_modes:
@@ -254,7 +266,7 @@ jobs:
     env:
       EXPECTED_BUILD_TARGET: ${{ matrix.target_dir }}
       EXPECTED_BUILD_STACK: nss
-      REQUIRED_DEVICE_PROFILE: ${{ matrix.id == 'qualcomm-ipq60xx' && 'jdcloud_re-cs-02' || (matrix.id == 'qualcomm-ipq807x' && 'xiaomi_ax3600' || '') }}
+      REQUIRED_DEVICE_PROFILE: ${{ matrix.id == 'qualcomm-ipq50xx' && 'xiaomi_ax6000' || (matrix.id == 'qualcomm-ipq60xx' && 'jdcloud_re-cs-02' || (matrix.id == 'qualcomm-ipq807x' && 'xiaomi_ax3600' || '')) }}
 
     steps:
       - name: Checkout Branch (qualcomm-nss-25.12)
@@ -558,6 +570,10 @@ jobs:
           echo "REQUIRED_DEVICE_PROFILE=$REQ_CSV" >> "$GITHUB_ENV"
           echo ">> [PROFILE GATE] Enforcing $(wc -l < /tmp/final_profiles.txt) profile(s): $REQ_CSV"
           case "${{ matrix.id }}" in
+            qualcomm-ipq50xx)
+              grep -Fxq 'xiaomi_ax6000' /tmp/final_profiles.txt || { echo "::error::ipq50xx NSS missing xiaomi_ax6000" >&2; exit 1; }
+              grep -Fxq 'glinet_gl-b3000' /tmp/final_profiles.txt || { echo "::error::ipq50xx NSS missing glinet_gl-b3000" >&2; exit 1; }
+              ;;
             qualcomm-ipq60xx)
               grep -Fxq 'jdcloud_re-cs-02' /tmp/final_profiles.txt || { echo "::error::ipq60xx NSS missing jdcloud_re-cs-02" >&2; exit 1; }
               if [ "${{ matrix.passwall }}" = "true" ]; then
