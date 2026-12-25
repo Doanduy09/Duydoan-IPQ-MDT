@@ -55,7 +55,7 @@ FALLBACK_KEYS = (
 )
 SOURCE_SHA_RE = re.compile(r"[0-9a-f]{40}")
 SHA256_HEX_RE = re.compile(r"[0-9a-f]{64}")
-TARGET_TAIL_RE = re.compile(r"((?:qualcommax-ipq50xx|qualcommax-ipq60xx|qualcommax-ipq807x|qualcommbe-ipq95xx|qualcommbe-ipq53xx|ipq40xx-generic|mediatek-filogic|mediatek-mt7622|x86-64|rockchip-armv8|ramips-mt7621).*)$")
+TARGET_TAIL_RE = re.compile(r"((?:qualcommax-ipq50xx|qualcommax-ipq60xx|qualcommax-ipq807x|qualcommbe-ipq95xx|qualcommbe-ipq53xx|ipq40xx-generic|mediatek-filogic|mediatek-mt7622|x86-64|rockchip-armv8|ramips-mt7621|airoha-en7523).*)$")
 VALID_BUILD_STACKS = {"filogic", "lean", "lean_16m", "x86", "rockchip", "wed", "mtk_hnat", "nss", "ppe"}
 _TOKEN_PROBED = False
 

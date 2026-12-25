@@ -990,6 +990,8 @@ def resolve_device_soc(
             return "IPQ8074"
         if "IPQ60xx" in gk:
             return "IPQ6018"
+        if "EN7523" in gk:
+            return "EN7523"
     for tgt in targets:
         tl = tgt.lower()
         if "ramips/mt7621" in tl:
@@ -1008,6 +1010,8 @@ def resolve_device_soc(
             return "IPQ5332"
         if "ipq40xx" in tl:
             return "IPQ4019"
+        if "airoha/en7523" in tl:
+            return "EN7523"
         if "rockchip" in tl:
             return "RK3568"
         if "mediatek/filogic" in tl:
