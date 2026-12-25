@@ -89,7 +89,7 @@ fi
 if [ "$MODE" = "check" ]; then
     [ -f "$CFG" ] || { echo "Missing config file for --check: $CFG" >&2; exit 1; }
     if [ -z "$STACK" ]; then
-        echo "::error::--check requires explicit --stack <filogic|lean|lean_16m|x86|rockchip|wed|mtk_hnat|nss|ppe>" >&2
+        echo "::error::--check requires explicit --stack <filogic|airoha_ppe|legacy_sw|lean|lean_16m|x86|rockchip|wed|mtk_hnat|nss|ppe>" >&2
         exit 1
     fi
     rc=0
@@ -102,19 +102,24 @@ if [ "$MODE" = "check" ]; then
         exit 1
     fi
 
+    if grep -Eq '^CONFIG_PACKAGE_luci-(app|i18n)-turboacc(-vi)?=[ym]$' "$CFG"; then
+        echo "::error::Generic luci-app-turboacc is forbidden; use hardware NSS/PPE/mtk_hnat drivers only" >&2
+        exit 1
+    fi
+
     req="kmod-usb-net kmod-usb-net-qmi-wwan kmod-usb-net-cdc-mbim kmod-usb-net-cdc-ncm kmod-usb-net-huawei-cdc-ncm kmod-usb-serial-option kmod-nft-offload kmod-nf-flow usb-modeswitch uqmi umbim atinout"
-    if [ "$LEAN_16M" != "1" ] && [ "$STACK" != "lean" ] && [ "$STACK" != "lean_16m" ]; then
+    if [ "$LEAN_16M" != "1" ] && [ "$STACK" != "lean" ] && [ "$STACK" != "lean_16m" ] && [ "$STACK" != "airoha_ppe" ] && [ "$STACK" != "legacy_sw" ]; then
         req="$req usbutils"
     fi
     if [ "$STACK" != "ppe" ]; then
         req="$req bcp38 luci-app-bcp38"
     fi
     case "$STACK" in
-        lean|lean_16m)
-            req="$req bridger luci-app-turboacc"
+        lean|lean_16m|airoha_ppe|legacy_sw)
+            req="$req bridger"
             ;;
         filogic)
-            req="$req kmod-wwan kmod-mhi-bus kmod-mhi-pci-generic kmod-mhi-net kmod-mhi-wwan-ctrl kmod-mhi-wwan-mbim kmod-mtk-t7xx kmod-iosm kmod-usb-net-sierrawireless kmod-usb-serial-sierrawireless kmod-usb-serial-xr bridger luci-app-turboacc"
+            req="$req kmod-wwan kmod-mhi-bus kmod-mhi-pci-generic kmod-mhi-net kmod-mhi-wwan-ctrl kmod-mhi-wwan-mbim kmod-mtk-t7xx kmod-iosm kmod-usb-net-sierrawireless kmod-usb-serial-sierrawireless kmod-usb-serial-xr bridger"
             ;;
         wed)
             req="$req kmod-wwan kmod-mhi-bus kmod-mhi-pci-generic kmod-mhi-net kmod-mhi-wwan-ctrl kmod-mhi-wwan-mbim kmod-mtk-t7xx kmod-iosm kmod-usb-net-sierrawireless kmod-usb-serial-sierrawireless kmod-usb-serial-xr kmod-conninfra kmod-mt_wifi kmod-warp kmod-mediatek_hnat hnat-detect mtk-smp luci-app-turboacc-mtk mtwifi-cfg-ucode luci-app-mtwifi-cfg"
@@ -161,7 +166,7 @@ if [ "$MODE" = "check" ]; then
 fi
 [ -f "$CFG" ] || { echo "Missing config file: $CFG" >&2; exit 1; }
 if [ "$MODE" != "flash-guard-only" ]; then
-sed -i -E '/^(# )?CONFIG_PACKAGE_(qmodem([-_].*)?|luci-(app|i18n)-qmodem([-_].*)?|quectel[-_]cm([-_].*)?|modem[-_]scand|ubus[-_]at[-_]daemon|tom[-_]modem)(=| is not set)/Id' "$CFG"
+sed -i -E '/^(# )?CONFIG_PACKAGE_(qmodem([-_].*)?|luci-(app|i18n)-qmodem([-_].*)?|quectel[-_]cm([-_].*)?|modem[-_]scand|ubus[-_]at[-_]daemon|tom[-_]modem|luci-app-turboacc|luci-i18n-turboacc-vi)(=| is not set)/Id' "$CFG"
 
 if grep -q '^CONFIG_TARGET_ramips_mt7621=y$' "$CFG"; then
   cat << 'EOF' >> "$CFG"
@@ -224,8 +229,8 @@ CONFIG_PACKAGE_kmod-wireguard=y
 CONFIG_PACKAGE_kmod-tun=y
 CONFIG_PACKAGE_iwinfo=y
 CONFIG_PACKAGE_bridger=y
-CONFIG_PACKAGE_luci-app-turboacc=y
-CONFIG_PACKAGE_luci-i18n-turboacc-vi=y
+# CONFIG_PACKAGE_luci-app-turboacc is not set
+# CONFIG_PACKAGE_luci-i18n-turboacc-vi is not set
 CONFIG_PACKAGE_atinout=y
 CONFIG_PACKAGE_bcp38=y
 CONFIG_PACKAGE_luci-app-bcp38=y
@@ -363,8 +368,8 @@ CONFIG_PACKAGE_kmod-wireguard=y
 CONFIG_PACKAGE_kmod-tun=y
 CONFIG_PACKAGE_iwinfo=y
 CONFIG_PACKAGE_bridger=y
-CONFIG_PACKAGE_luci-app-turboacc=y
-CONFIG_PACKAGE_luci-i18n-turboacc-vi=y
+# CONFIG_PACKAGE_luci-app-turboacc is not set
+# CONFIG_PACKAGE_luci-i18n-turboacc-vi is not set
 CONFIG_PACKAGE_atinout=y
 CONFIG_PACKAGE_bcp38=y
 CONFIG_PACKAGE_luci-app-bcp38=y
@@ -810,8 +815,8 @@ EOF
   else
     cat << 'EOF' >> "$CFG"
 CONFIG_PACKAGE_bridger=y
-CONFIG_PACKAGE_luci-app-turboacc=y
-CONFIG_PACKAGE_luci-i18n-turboacc-vi=y
+# CONFIG_PACKAGE_luci-app-turboacc is not set
+# CONFIG_PACKAGE_luci-i18n-turboacc-vi is not set
 EOF
   fi
 fi
@@ -933,8 +938,8 @@ EOF
     cat << 'EOF' >> "$CFG"
 CONFIG_PACKAGE_iwinfo=y
 CONFIG_PACKAGE_bridger=y
-CONFIG_PACKAGE_luci-app-turboacc=y
-CONFIG_PACKAGE_luci-i18n-turboacc-vi=y
+# CONFIG_PACKAGE_luci-app-turboacc is not set
+# CONFIG_PACKAGE_luci-i18n-turboacc-vi is not set
 CONFIG_PACKAGE_kmod-phy-mediatek-2p5g=y
 CONFIG_PACKAGE_kmod-phy-mtk-tphy=y
 EOF
@@ -956,8 +961,8 @@ CONFIG_PACKAGE_kmod-usb-xhci-mtk=y
 CONFIG_PACKAGE_kmod-phy-realtek=y
 CONFIG_PACKAGE_iwinfo=y
 CONFIG_PACKAGE_bridger=y
-CONFIG_PACKAGE_luci-app-turboacc=y
-CONFIG_PACKAGE_luci-i18n-turboacc-vi=y
+# CONFIG_PACKAGE_luci-app-turboacc is not set
+# CONFIG_PACKAGE_luci-i18n-turboacc-vi is not set
 EOF
 fi
 

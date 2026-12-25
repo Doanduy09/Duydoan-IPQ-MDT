@@ -142,6 +142,28 @@ GROUP_SPECS: dict[str, dict] = {
         "passwall": True,
         "title_base": "[25.12 · MT7987/7988] Filogic Wi-Fi 7 · K6.12 MediaTek HNAT v5 · PassWall2",
     },
+    "Duydoan-6.12-FullNSS-IPQ50xx": {
+        "order": 8.6,
+        "family": "qualcomm-nss",
+        "family_label": "Qualcomm IPQ Full-NSS 25.12 (K6.12)",
+        "short_label": "25.12 · IPQ50xx Full-NSS",
+        "branch": "qualcomm-nss-25.12",
+        "kernel": "6.12",
+        "accel": "Full-NSS 12.5",
+        "passwall": False,
+        "title_base": "[25.12 · IPQ50xx] Qualcomm Full-NSS 12.5 · K6.12 · Thuần",
+    },
+    "Duydoan-6.12-FullNSS-IPQ50xx-Passwall": {
+        "order": 8.8,
+        "family": "qualcomm-nss",
+        "family_label": "Qualcomm IPQ Full-NSS 25.12 (K6.12)",
+        "short_label": "25.12 · IPQ50xx Full-NSS",
+        "branch": "qualcomm-nss-25.12",
+        "kernel": "6.12",
+        "accel": "Full-NSS 12.5",
+        "passwall": True,
+        "title_base": "[25.12 · IPQ50xx] Qualcomm Full-NSS 12.5 · K6.12 · PassWall2",
+    },
     "Duydoan-6.12-FullNSS-IPQ60xx": {
         "order": 9,
         "family": "qualcomm-nss",
@@ -193,7 +215,7 @@ GROUP_SPECS: dict[str, dict] = {
         "short_label": "K6.18 · IPQ50xx",
         "branch": "master",
         "kernel": "6.18",
-        "accel": "NFTables Flow Offload + Bridger + BBR",
+        "accel": "NFTables Flow Offload + Bridger + BBR (Legacy)",
         "passwall": False,
         "title_base": "[K6.18 · IPQ50xx] Linksys MX/MR + GL-B3000/X2000 + Xiaomi AX6000/AX5400 · Thuần",
     },
@@ -204,7 +226,7 @@ GROUP_SPECS: dict[str, dict] = {
         "short_label": "K6.18 · IPQ50xx",
         "branch": "master-passwall",
         "kernel": "6.18",
-        "accel": "NFTables Flow Offload + Bridger + BBR",
+        "accel": "NFTables Flow Offload + Bridger + BBR (Legacy)",
         "passwall": True,
         "title_base": "[K6.18 · IPQ50xx] Linksys MX/MR + GL-B3000/X2000 + Xiaomi AX6000/AX5400 · PassWall2",
     },
@@ -281,7 +303,7 @@ GROUP_SPECS: dict[str, dict] = {
         "short_label": "K6.18 · MT7621",
         "branch": "master",
         "kernel": "6.18",
-        "accel": "NFTables Flow Offload + Bridger + BBR",
+        "accel": "MediaTek Frame-Engine PPE + Bridger + BBR",
         "passwall": False,
         "title_base": "[K6.18 · MT7621] ZBT-WG3526 (16M/32M) + Linksys EA/E + Xiaomi 3G/3 Pro/AC2100 + Zyxel NR7101 + vAP-120WD · Thuần",
     },
@@ -292,7 +314,7 @@ GROUP_SPECS: dict[str, dict] = {
         "short_label": "K6.18 · MT7621",
         "branch": "master-passwall",
         "kernel": "6.18",
-        "accel": "NFTables Flow Offload + Bridger + BBR",
+        "accel": "MediaTek Frame-Engine PPE + Bridger + BBR",
         "passwall": True,
         "title_base": "[K6.18 · MT7621] Xiaomi 3G/3 Pro/CR660x + EdgeRouter X + ER605 v2 · PassWall2",
     },
@@ -303,7 +325,7 @@ GROUP_SPECS: dict[str, dict] = {
         "short_label": "K6.18 · IPQ40xx",
         "branch": "master",
         "kernel": "6.18",
-        "accel": "NFTables Flow Offload + Bridger + BBR",
+        "accel": "NFTables Flow Offload + Bridger + BBR (Default No-NSS)",
         "passwall": False,
         "title_base": "[K6.18 · IPQ40xx] Linksys WHW/MR/EA + ZTE MF28x + GL.iNet + R619AC (G-Dock) · Thuần",
     },
@@ -314,7 +336,7 @@ GROUP_SPECS: dict[str, dict] = {
         "short_label": "K6.18 · IPQ40xx",
         "branch": "master-passwall",
         "kernel": "6.18",
-        "accel": "NFTables Flow Offload + Bridger + BBR",
+        "accel": "NFTables Flow Offload + Bridger + BBR (Default No-NSS)",
         "passwall": True,
         "title_base": "[K6.18 · IPQ40xx] Linksys WHW/MR/EA8300 + GL-A1300/B2200 + R619AC 128M · PassWall2",
     },
@@ -347,7 +369,7 @@ GROUP_SPECS: dict[str, dict] = {
         "short_label": "K6.18 · EN7523",
         "branch": "master",
         "kernel": "6.18",
-        "accel": "Airoha PPE/NPU + MT7916 WED + Bridger",
+        "accel": "Airoha Hardware PPE/NPU + MT7916 WED + Bridger",
         "passwall": False,
         "title_base": "[K6.18 · EN7523] Airoha EN7523 / EN7529 AX3000 Router · Thuần",
     },
@@ -1943,6 +1965,31 @@ def build_portal_dataset(repo: str, grouped: dict[str, list[dict]]) -> tuple[dic
         key=lambda k: (natural_sort_key(devices_map[k]["name"]), natural_sort_key(devices_map[k]["id"])),
     ):
         d = devices_map[dev_key]
+        # Suppress duplicate K6.18 mainline builds per (device, passwall) only when real SDK HNAT/NSS files exist
+        sdk_filogic_pw = {
+            bool(groups_out[b["g"]]["passwall"])
+            for b in d["builds"]
+            if groups_out[b["g"]]["family"] == "filogic-wed" and b.get("f")
+        }
+        sdk_nss_pw = {
+            bool(groups_out[b["g"]]["passwall"])
+            for b in d["builds"]
+            if groups_out[b["g"]]["family"] == "qualcomm-nss" and b.get("f")
+        }
+        if sdk_filogic_pw or sdk_nss_pw:
+            kept = []
+            for b in d["builds"]:
+                grp = groups_out[b["g"]]
+                bfam = grp["family"]
+                bpw = bool(grp["passwall"])
+                if bfam == "filogic-k618" and bpw in sdk_filogic_pw:
+                    continue
+                if bfam == "qualcomm-k618" and bpw in sdk_nss_pw:
+                    continue
+                kept.append(b)
+            if kept:
+                d["builds"] = kept
+                d["families"] = {groups_out[b["g"]]["family"] for b in kept}
         fams = sorted(d["families"])
         d["builds"].sort(key=lambda b: b["g"])
         soc_str = resolve_device_soc(

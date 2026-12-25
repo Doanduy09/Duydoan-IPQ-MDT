@@ -337,9 +337,11 @@ jobs:
               (
                   "build-qualcomm-nss-25.12.yml",
                   "qualcomm-nss-25.12",
-                  4,
+                  6,
                   {"target": "all", "passwall": "both", "release": "true"},
                   [
+                      "Duydoan-6.12-FullNSS-IPQ50xx-",
+                      "Duydoan-6.12-FullNSS-IPQ50xx-Passwall-",
                       "Duydoan-6.12-FullNSS-IPQ60xx-",
                       "Duydoan-6.12-FullNSS-IPQ60xx-Passwall-",
                       "Duydoan-6.12-FullNSS-IPQ807x-",
@@ -375,6 +377,8 @@ jobs:
               "Duydoan-Master-Passwall-x86-64-",
               "Duydoan-Master-Rockchip-ARMv8-All-",
               "Duydoan-Master-Passwall-Rockchip-ARMv8-All-",
+              "Duydoan-6.12-FullNSS-IPQ50xx-",
+              "Duydoan-6.12-FullNSS-IPQ50xx-Passwall-",
               "Duydoan-6.12-FullNSS-IPQ60xx-",
               "Duydoan-6.12-FullNSS-IPQ60xx-Passwall-",
               "Duydoan-6.12-FullNSS-IPQ807x-",

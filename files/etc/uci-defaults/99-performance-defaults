@@ -2,7 +2,7 @@
 # [VERIFIED-GOLDEN: part2-soc-offload-defaults | 2026-12-03 | DO NOT MODIFY UNLESS TARGETED]
 # 1. Tang toc phan cung theo kien truc (tach biet Qualcomm NSS, MediaTek mt_wifi+HNAT, va mt76 PPE/WED)
 if grep -qiE "mediatek|mt798|airoha,en7523|airoha,an758" /proc/cpuinfo /sys/firmware/devicetree/base/compatible 2>/dev/null; then
-    if [ -d /sys/module/mt_wifi ] || ls /etc/modules.d/*mt_wifi* >/dev/null 2>&1 || ls /etc/modules.d/*hnat* >/dev/null 2>&1; then
+    if [ -d /sys/module/mt_wifi ] || [ -d /sys/module/mtkhnat ] || [ -e "/lib/modules/$(uname -r)/mtkhnat.ko" ] || [ -x /sbin/mtkhnat ] || ls /etc/modules.d/*mt_wifi* >/dev/null 2>&1 || ls /etc/modules.d/*hnat* >/dev/null 2>&1; then
         # MediaTek proprietary mt_wifi + mtk_hnat/WARP: tat fw4 flow_offloading & bridger/packet_steering de HNAT/SMP doc quyen
         uci -q set network.globals.packet_steering='0'
         uci -q set firewall.@defaults[0].flow_offloading='0'

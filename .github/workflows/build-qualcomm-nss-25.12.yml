@@ -198,8 +198,7 @@ jobs:
               },
           ]
 
-          has_cand = bool(os.environ.get("CAND_SHA", "").strip())
-          selected_defs = [d for d in defs if d["id"] != "qualcomm-ipq50xx" or has_cand] if plat == "all" else [d for d in defs if d["id"] == plat]
+          selected_defs = list(defs) if plat == "all" else [d for d in defs if d["id"] == plat]
           include = []
           for d in selected_defs:
               for pw in pw_modes:
