@@ -55,8 +55,8 @@ FALLBACK_KEYS = (
 )
 SOURCE_SHA_RE = re.compile(r"[0-9a-f]{40}")
 SHA256_HEX_RE = re.compile(r"[0-9a-f]{64}")
-TARGET_TAIL_RE = re.compile(r"((?:qualcommax-ipq50xx|qualcommax-ipq60xx|qualcommax-ipq807x|qualcommbe-ipq95xx|qualcommbe-ipq53xx|ipq40xx-generic|mediatek-filogic|mediatek-mt7622|x86-64|rockchip-armv8|ramips-mt7621).*)$")
-VALID_BUILD_STACKS = {"filogic", "lean", "lean_16m", "x86", "rockchip", "wed", "nss", "ppe"}
+TARGET_TAIL_RE = re.compile(r"((?:qualcommax-ipq50xx|qualcommax-ipq60xx|qualcommax-ipq807x|qualcommbe-ipq95xx|qualcommbe-ipq53xx|ipq40xx-generic|mediatek-filogic|mediatek-mt7622|x86-64|rockchip-armv8|ramips-mt7621|airoha-en7523).*)$")
+VALID_BUILD_STACKS = {"filogic", "airoha_ppe", "legacy_sw", "lean", "lean_16m", "x86", "rockchip", "wed", "mtk_hnat", "nss", "ppe"}
 _TOKEN_PROBED = False
 
 
@@ -482,7 +482,7 @@ def verify_rom_release_gate(
     ]
     if stack != "ppe":
         required_pkgs.extend(["bcp38", "luci-app-bcp38"])
-    if stack not in {"lean", "lean_16m"}:
+    if stack not in {"lean", "lean_16m", "airoha_ppe", "legacy_sw"}:
         required_pkgs.extend([
             "usbutils",
             "kmod-wwan",
@@ -496,17 +496,22 @@ def verify_rom_release_gate(
             "kmod-usb-serial-sierrawireless",
             "kmod-usb-serial-xr",
         ])
-    forbidden_pkgs: set[str] = set()
+    forbidden_pkgs: set[str] = {"luci-app-turboacc"}
     if stack == "nss":
         required_pkgs.extend(["kmod-qca-nss-dp", "kmod-qca-nss-drv", "kmod-qca-nss-ecm", "kmod-qca-nss-crypto", "kmod-nss-ifb", "sqm-scripts-nss"])
-        forbidden_pkgs.add("kmod-qca-nss-drv-wifi-meshmgr")
+        forbidden_pkgs.update({"kmod-qca-nss-drv-wifi-meshmgr", "bridger"})
     elif stack == "wed":
-        required_pkgs.extend(["kmod-conninfra", "kmod-mt_wifi", "kmod-warp", "kmod-mediatek_hnat", "mtwifi-cfg-ucode", "luci-app-mtwifi-cfg"])
-    elif stack in {"filogic", "lean", "lean_16m"}:
-        required_pkgs.extend(["bridger", "luci-app-turboacc"])
+        required_pkgs.extend(["kmod-conninfra", "kmod-mt_wifi", "kmod-warp", "kmod-mediatek_hnat", "hnat-detect", "mtk-smp", "luci-app-turboacc-mtk", "mtwifi-cfg-ucode", "luci-app-mtwifi-cfg"])
+        forbidden_pkgs.add("bridger")
+    elif stack == "mtk_hnat":
+        required_pkgs.extend(["kmod-mediatek_hnat", "hnat-detect", "mtkhnat_util", "mtk-smp", "luci-app-turboacc-mtk", "kmod-mt7996e"])
+        forbidden_pkgs.add("bridger")
+    elif stack in {"filogic", "lean", "lean_16m", "airoha_ppe", "legacy_sw"}:
+        required_pkgs.extend(["bridger"])
     elif stack == "ppe":
         # Shared PPE target manifest requirement; per-profile wpad-mbedtls & kmod-ath12k are enforced against each SquashFS DB below.
         required_pkgs.extend(["kmod-qcom-ppe"])
+        forbidden_pkgs.add("bridger")
 
     legacy_package = re.compile(r"(?:qmodem(?:[-_][a-z0-9_.+-]*)?|luci-(?:app|i18n)-qmodem(?:[-_][a-z0-9_.+-]*)?|quectel[-_]cm(?:[-_][a-z0-9_.+-]*)?|modem[-_]scand|ubus[-_]at[-_]daemon|tom[-_]modem)", re.IGNORECASE)
     for name, packages in manifests.items():
