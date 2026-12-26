@@ -123,7 +123,7 @@ jobs:
                   if push_mode == "direct":
                       target_ref = f"refs/heads/{br}"
                   else:
-                      target_ref = f"refs/sync-trials/{br}/modem-v{ver}-r{run_id}"
+                      target_ref = f"refs/modem-trials/{br}/modem-v{ver}-r{run_id}"
                   push_rc = subprocess.run(["git", "push", "origin", f"HEAD:{target_ref}"]).returncode
                   if push_rc == 0:
                       print(f"[{'BUMPED' if push_mode == 'direct' else 'CANDIDATE'}] {br} -> {target_ref} (v{ver} / {sha[:7]})")

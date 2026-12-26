@@ -8,6 +8,7 @@ const ALLOWED_IB_TAGS = {
   "ib-Duydoan-6.12-Filogic-MT7986-HNAT-WED": "mediatek/filogic",
   "ib-Duydoan-6.12-Filogic-MT7987-HNAT": "mediatek/filogic",
   "ib-Duydoan-6.12-FullNSS-IPQ50xx": "qualcommax/ipq50xx",
+  "ib-Duydoan-Master-Airoha-EN7523": "airoha/en7523",
   "ib-Duydoan-6.12-FullNSS-IPQ60xx": "qualcommax/ipq60xx",
   "ib-Duydoan-6.12-FullNSS-IPQ807x": "qualcommax/ipq807x",
   "ib-Duydoan-Master-MediaTek-Filogic-All": "mediatek/filogic",
@@ -26,6 +27,7 @@ const IB_BATCH1_MAP = {
   "Duydoan-6.12-Filogic-MT7986-HNAT-WED": { prio: 1, target: "mediatek/filogic", ibTag: "ib-Duydoan-6.12-Filogic-MT7986-HNAT-WED" },
   "Duydoan-6.12-Filogic-MT7987-HNAT": { prio: 1, target: "mediatek/filogic", ibTag: "ib-Duydoan-6.12-Filogic-MT7987-HNAT" },
   "Duydoan-6.12-FullNSS-IPQ50xx": { prio: 1, target: "qualcommax/ipq50xx", ibTag: "ib-Duydoan-6.12-FullNSS-IPQ50xx" },
+  "Duydoan-Master-Airoha-EN7523": { prio: 2, target: "airoha/en7523", ibTag: "ib-Duydoan-Master-Airoha-EN7523" },
   "Duydoan-6.12-FullNSS-IPQ60xx": { prio: 1, target: "qualcommax/ipq60xx", ibTag: "ib-Duydoan-6.12-FullNSS-IPQ60xx" },
   "Duydoan-6.12-FullNSS-IPQ807x": { prio: 1, target: "qualcommax/ipq807x", ibTag: "ib-Duydoan-6.12-FullNSS-IPQ807x" },
   "Duydoan-Master-MediaTek-Filogic-All": { prio: 2, target: "mediatek/filogic", ibTag: "ib-Duydoan-Master-MediaTek-Filogic-All" },
@@ -426,14 +428,40 @@ function renderSummary() {
   if (storageEl) {
     const proxyCount = chosen.filter((p) => PROXY_MANAGERS.has(p.name)).length;
     const overSmall = state.hasCriticalFlash && totalKb > 1200;
-    const warn = overSmall || proxyCount > 1;
-    storageEl.classList.toggle("hidden", !warn);
-    storageEl.classList.toggle("is-flash-warn", warn);
-    if (proxyCount > 1) storageEl.textContent = `⚠️ Đang chọn ${proxyCount} proxy — nên chọn 1.`;
-    else if (overSmall) storageEl.textContent = `⚠️ Kiểm tra dung lượng trống trước khi thêm gói (~${fmtSize(totalKb)}).`;
-    else storageEl.textContent = "";
+    const lang = document.documentElement.lang === "en" ? "en" : "vi";
+    let audits = [];
+    if (window.DDAdvisor && typeof window.DDAdvisor.auditSelection === "function") {
+      audits = window.DDAdvisor.auditSelection({ proxyCount, totalKb, hasCriticalFlash: state.hasCriticalFlash, ibTag: state.ibTag, lang });
+    } else {
+      if (proxyCount > 1) audits.push({ level: "warn", text: `Đang chọn ${proxyCount} proxy — nên chọn 1.` });
+      else if (overSmall) audits.push({ level: "warn", text: `Kiểm tra dung lượng trống trước khi thêm gói (~${fmtSize(totalKb)}).` });
+    }
+    if (audits.length) {
+      storageEl.classList.remove("hidden");
+      storageEl.classList.toggle("is-flash-warn", audits.some((a) => a.level === "warn"));
+      storageEl.textContent = (audits[0].level === "warn" ? "⚠️ " : "ℹ️ ") + audits[0].text;
+    } else {
+      storageEl.classList.add("hidden");
+      storageEl.classList.remove("is-flash-warn");
+      storageEl.textContent = "";
+    }
   }
 
+  const presetBar = document.getElementById("preset-bar");
+  if (presetBar && window.DDAdvisor && typeof window.DDAdvisor.buildSmartPresets === "function") {
+    const lang = document.documentElement.lang === "en" ? "en" : "vi";
+    const tgt = ALLOWED_IB_TAGS[state.ibTag] || "";
+    const spKey = `${lang}:${tgt}`;
+    if (presetBar.dataset.smartKey !== spKey) {
+      presetBar.dataset.smartKey = spKey;
+      presetBar.querySelectorAll(".is-smart").forEach((n) => n.remove());
+      for (const sp of window.DDAdvisor.buildSmartPresets(tgt, lang)) {
+        const btn = el("button", { type: "button", class: "preset-btn is-smart", text: sp.label });
+        btn.dataset.smartPkgs = sp.packages.join(",");
+        presetBar.appendChild(btn);
+      }
+    }
+  }
   document.getElementById("sel-count").textContent = `${chosen.length} gói`;
   const tagsEl = document.getElementById("selection");
   tagsEl.replaceChildren();
@@ -1172,7 +1200,7 @@ async function init() {
   document.getElementById("preset-bar").addEventListener("click", (e) => {
     const btn = e.target.closest(".preset-btn");
     if (!btn) return;
-    const list = PRESETS[btn.dataset.preset];
+    const list = btn.dataset.smartPkgs !== undefined ? (btn.dataset.smartPkgs ? btn.dataset.smartPkgs.split(",") : []) : PRESETS[btn.dataset.preset];
     if (!list) return;
     const allowedSet = new Set(((state.catalog && state.catalog.packages) || []).map((p) => p.name));
     setPackages(list.filter(n=>allowedSet.has(n)));

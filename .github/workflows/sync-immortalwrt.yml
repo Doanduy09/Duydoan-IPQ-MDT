@@ -121,9 +121,9 @@ jobs:
           }
 
           write_meta() {
-            local status="$1" csha="$2" usha="$3" reason="$4"
+            local status="$1" csha="$2" usha="$3" reason="$4" tref="${5:-}"
             mkdir -p "${RUNNER_TEMP}/trial_meta"
-            python3 - "$BRANCH" "$status" "$csha" "$PRE_MERGE_SHA" "$usha" "$reason" "$TRIAL_ID" "$TRIAL_CONFIG" "$TRIAL_PROFILE" > "${RUNNER_TEMP}/trial_meta/${BRANCH}.json" << 'PYM'
+            python3 - "$BRANCH" "$status" "$csha" "$PRE_MERGE_SHA" "$usha" "$reason" "$TRIAL_ID" "$TRIAL_CONFIG" "$TRIAL_PROFILE" "$tref" > "${RUNNER_TEMP}/trial_meta/${BRANCH}.json" << 'PYM'
           import json, sys
           print(json.dumps({
               "branch": sys.argv[1],
@@ -135,6 +135,7 @@ jobs:
               "trial_id": sys.argv[7],
               "trial_config": sys.argv[8],
               "trial_profile": sys.argv[9],
+              "trial_ref": sys.argv[10],
           }))
           PYM
           }
@@ -371,8 +372,9 @@ jobs:
           fi
 
           # Push candidate to hidden staging ref (does NOT advance refs/heads/$BRANCH and does NOT trigger on:push)
-          git push --force origin "$CANDIDATE_SHA:refs/sync-trials/$BRANCH"
-          write_meta "pending_compile" "$CANDIDATE_SHA" "$UPSTREAM_SHA" "awaiting_trial_compile"
+          TRIAL_REF="refs/sync-trials/$BRANCH/run-$GITHUB_RUN_ID"
+          git push --force-with-lease="$TRIAL_REF:" origin "$CANDIDATE_SHA:$TRIAL_REF"
+          write_meta "pending_compile" "$CANDIDATE_SHA" "$UPSTREAM_SHA" "awaiting_trial_compile" "$TRIAL_REF"
 
       - name: Upload Candidate Trial Meta & Logs
         if: always()
@@ -440,7 +442,7 @@ jobs:
       - name: Checkout Candidate Staging Ref (${{ matrix.branch }})
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2 (Node 24)
         with:
-          ref: refs/sync-trials/${{ matrix.branch }}
+          ref: ${{ matrix.candidate_sha }}
           fetch-depth: 1
 
       - name: Verify Exact Candidate SHA
@@ -754,18 +756,23 @@ jobs:
               c_conc = compile_conc_by_branch.get(br, "missing")
               try:
                   if not wf_cancelled and c_conc == "success":
+                      tref = str(m.get("trial_ref") or f"refs/sync-trials/{br}/run-{run_id}")
                       if defer_promote:
                           deferred_candidates[br] = {
                               "base_sha": psha,
                               "candidate_sha": csha,
-                              "trial_ref": f"refs/sync-trials/{br}",
+                              "trial_ref": tref,
                               "upstream_sha": usha,
                           }
                           cleaned_branches.add(br)
                           summary_lines.append(f"- `{br}`: **STAGED FOR PHASE 2** (`{csha[:8]}` awaits full-branch build before CAS promote)")
                           send_tg(f"🧪 <b>[Pure Option D — Chờ Build Full]</b> Nhánh <code>{br}</code> đã qua kiểm tra sơ bộ (<code>{csha[:8]}</code>) -> chuyển vào Phase 2, <b>chưa đổi nhánh chính</b>!")
                       else:
-                          subprocess.run(["git", "fetch", "origin", f"+refs/sync-trials/{br}:refs/sync-trials/{br}"], check=True)
+                          ls_out = subprocess.check_output(["git", "ls-remote", "--refs", "origin", tref], text=True).strip()
+                          live_sha = ls_out.split()[0] if ls_out else ""
+                          if live_sha != csha:
+                              raise subprocess.CalledProcessError(1, "verify_trial_sha", stderr=f"expected {csha}, got {live_sha}")
+                          subprocess.run(["git", "fetch", "origin", csha], check=True)
                           subprocess.run(["git", "push", "origin", f"{csha}:refs/heads/{br}"], check=True)
                           summary_lines.append(f"- `{br}`: **PROMOTED** (`{csha[:8]}` compiled `{m.get('trial_profile')}` OK)")
                           send_tg(f"✅ <b>[Trial Compile ĐẠT]</b> Nhánh <code>{br}</code> đã biên dịch thật <code>{m.get('trial_profile')}</code> thành công (upstream <code>{usha[:8]}</code>) -> <b>Đã đẩy nhánh chính</b>!")
@@ -782,7 +789,9 @@ jobs:
               finally:
                   if br not in deferred_candidates:
                       cleaned_branches.add(br)
-                      subprocess.run(["git", "push", "origin", f":refs/sync-trials/{br}"], check=False)
+                      _tref = str(m.get("trial_ref") or f"refs/sync-trials/{br}/run-{run_id}")
+                      if csha:
+                          subprocess.run(["git", "push", f"--force-with-lease={_tref}:{csha}", "origin", f":{_tref}"], check=False)
 
           with open("sync-candidates.json", "w", encoding="utf-8") as cf:
               json.dump(deferred_candidates, cf, indent=2, sort_keys=True)
@@ -790,8 +799,12 @@ jobs:
 
           # Always sweep any dangling refs/sync-trials/* even if prepare_candidates was cancelled before collect_trial_matrix
           for br in ("master", "master-passwall", "rockchip"):
-              if br not in cleaned_branches and br not in deferred_candidates:
-                  subprocess.run(["git", "push", "origin", f":refs/sync-trials/{br}"], check=False)
+              if br not in cleaned_branches and br not in deferred_candidates and run_id:
+                  _sref = f"refs/sync-trials/{br}/run-{run_id}"
+                  _ls = subprocess.run(["git", "ls-remote", "--refs", "origin", _sref], capture_output=True, text=True)
+                  _ssha = _ls.stdout.split()[0] if _ls.returncode == 0 and _ls.stdout.strip() else ""
+                  if _ssha:
+                      subprocess.run(["git", "push", f"--force-with-lease={_sref}:{_ssha}", "origin", f":{_sref}"], check=False)
 
           with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as sf:
               sf.write("\n".join(summary_lines) + "\n")

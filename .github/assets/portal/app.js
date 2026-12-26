@@ -479,23 +479,50 @@
     const tokens = qNorm ? qNorm.split(/\s+/).filter(Boolean) : [];
     const qCompact = compactText(qNorm);
 
-    const scored = [];
-    for (const dev of state.data.devices) {
-      if (state.vendor !== "all" && String(dev.vendor || "").toLowerCase() !== state.vendor.toLowerCase()) continue;
-      if (state.family !== "all" || state.passwall !== "all") {
-        const hasCombo = dev.builds.some((b) => {
-          const g = groups[b.g];
-          if (!g) return false;
-          if (state.family !== "all" && g.family !== state.family) return false;
-          if (state.passwall !== "all" && Boolean(g.passwall) !== (state.passwall === "passwall")) return false;
-          return true;
-        });
-        if (!hasCombo) continue;
-      }
-      const sc = scoreDevice(dev, tokens, qCompact);
-      if (sc > 0) scored.push({ dev, sc });
+    const intent = (window.DDAdvisor && typeof window.DDAdvisor.parseIntent === "function")
+      ? window.DDAdvisor.parseIntent(state.query)
+      : null;
+    const hasIntent = Boolean(intent && intent.tags.length > 0);
+    if (intent && typeof window.DDAdvisor.renderIntentChips === "function") {
+      const lang = document.documentElement.lang === "en" ? "en" : "vi";
+      window.DDAdvisor.renderIntentChips(document.getElementById("intent-chips"), intent, lang, () => {
+        const si = document.getElementById("search-input");
+        state.query = "";
+        if (si) si.value = "";
+        applyFilters();
+      });
     }
 
+    function runFilter(useIntent) {
+      const effFamily = state.family !== "all" ? state.family : (useIntent && intent && intent.family ? intent.family : "all");
+      const effPasswall = state.passwall !== "all" ? state.passwall : (useIntent && intent && intent.passwall ? intent.passwall : "all");
+      const effKernel = useIntent && intent && intent.kernel ? intent.kernel : "all";
+      const effTokens = useIntent && intent ? intent.tokens : tokens;
+      const effCompact = useIntent && intent ? compactText(effTokens.join(" ")) : qCompact;
+      const out = [];
+      for (const dev of state.data.devices) {
+        if (state.vendor !== "all" && String(dev.vendor || "").toLowerCase() !== state.vendor.toLowerCase()) continue;
+        if (effFamily !== "all" || effPasswall !== "all" || effKernel !== "all") {
+          const hasCombo = dev.builds.some((b) => {
+            const g = groups[b.g];
+            if (!g) return false;
+            if (effFamily !== "all" && g.family !== effFamily) return false;
+            if (effPasswall !== "all" && Boolean(g.passwall) !== (effPasswall === "passwall")) return false;
+            if (effKernel !== "all" && String(g.kernel || "") !== effKernel) return false;
+            return true;
+          });
+          if (!hasCombo) continue;
+        }
+        const sc = scoreDevice(dev, effTokens, effCompact);
+        if (sc > 0) out.push({ dev, sc });
+      }
+      return out;
+    }
+
+    let scored = runFilter(hasIntent);
+    if (hasIntent && scored.length === 0) {
+      scored = runFilter(false);
+    }
     if (tokens.length) {
       scored.sort((a, b) => b.sc - a.sc || NAT_COLLATOR.compare(a.dev.name, b.dev.name) || NAT_COLLATOR.compare(a.dev.id, b.dev.id));
     } else {
@@ -519,6 +546,10 @@
       el("span", { class: group.passwall ? "badge badge-pw" : "badge badge-clean", text: group.passwall ? "🛡️ PassWall 2" : "⚡ Bản Thuần" }),
       el("span", { class: "badge", text: "Kernel " + group.kernel }),
     ];
+    if (window.DDAdvisor && typeof window.DDAdvisor.getTruthBadge === "function") {
+      const tb = window.DDAdvisor.getTruthBadge(group, document.documentElement.lang === "en" ? "en" : "vi");
+      badges.push(el("span", { class: "badge truth-badge " + tb.cls, text: tb.label }));
+    }
 
     const metaParts = [
       el("span", { text: "Tăng tốc: " + group.accel }),
@@ -714,6 +745,8 @@
         "Duydoan-Master-Ramips-MT7621": { prio: 2, target: "ramips/mt7621", ibTag: "ib-Duydoan-Master-Ramips-MT7621" },
         "Duydoan-Master-IPQ40xx": { prio: 2, target: "ipq40xx/generic", ibTag: "ib-Duydoan-Master-IPQ40xx" },
         "Duydoan-Master-x86-64": { prio: 2, target: "x86/64", ibTag: "ib-Duydoan-Master-x86-64" },
+        "Duydoan-6.12-Filogic-MT7987-HNAT": { prio: 1, target: "mediatek/filogic", ibTag: "ib-Duydoan-6.12-Filogic-MT7987-HNAT" },
+        "Duydoan-6.12-FullNSS-IPQ50xx": { prio: 1, target: "qualcommax/ipq50xx", ibTag: "ib-Duydoan-6.12-FullNSS-IPQ50xx" },
         "Duydoan-Master-Airoha-EN7523": { prio: 2, target: "airoha/en7523", ibTag: "ib-Duydoan-Master-Airoha-EN7523" },
         "Duydoan-Master-Rockchip-ARMv8-All": { prio: 2, target: "rockchip/armv8", ibTag: "ib-Duydoan-Master-Rockchip-ARMv8-All" },
         "Duydoan-WiFi7-QualcommBE-IPQ95xx": { prio: 3, target: "qualcommbe/ipq95xx", ibTag: "ib-Duydoan-WiFi7-QualcommBE-IPQ95xx" },

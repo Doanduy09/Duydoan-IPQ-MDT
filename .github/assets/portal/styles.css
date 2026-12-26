@@ -1231,3 +1231,14 @@ td a:hover { text-decoration: underline; }
 .live-stat-pill { display: inline-flex; align-items: center; gap: 5px; padding: 3px 10px; border-radius: 999px; background: var(--surface-2); border: 1px solid var(--border); font-weight: 600; color: var(--text); }
 .live-stat-pill b { color: var(--primary); font-variant-numeric: tabular-nums; }
 /* [/VERIFIED-GOLDEN] */
+
+.intent-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 8px; font-size: 0.78rem; }
+.intent-label { font-weight: 700; color: var(--text-muted); }
+.intent-chip { display: inline-flex; align-items: center; padding: 2px 9px; border-radius: 999px; background: rgba(37, 99, 235, 0.12); color: var(--primary); font-weight: 600; border: 1px solid rgba(37, 99, 235, 0.25); }
+.intent-clear { border: 1px solid var(--border); background: transparent; color: var(--text-muted); border-radius: 999px; padding: 2px 8px; font-size: 0.75rem; cursor: pointer; }
+.intent-clear:hover { color: var(--text); border-color: var(--primary); }
+.truth-badge { font-weight: 700; }
+.truth-nss { background: rgba(16, 185, 129, 0.14); color: #059669; }
+.truth-hnat { background: rgba(14, 165, 233, 0.14); color: #0284c7; }
+.truth-ppe { background: rgba(139, 92, 246, 0.14); color: #7c3aed; }
+.truth-sw { background: rgba(100, 116, 139, 0.14); color: var(--text-muted); }

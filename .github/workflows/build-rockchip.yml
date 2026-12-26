@@ -103,8 +103,8 @@ jobs:
           DEFAULT_BRANCH: ${{ github.event.repository.default_branch || 'master' }}
         run: |
           if [[ -n "$CANDIDATE_SHA" || -n "$CANDIDATE_REF" ]]; then
-            if [[ ! "$CANDIDATE_SHA" =~ ^[0-9a-f]{40}$ || ( "$CANDIDATE_REF" != "refs/sync-trials/$SOURCE_BRANCH" && "$CANDIDATE_REF" != refs/sync-trials/"$SOURCE_BRANCH"/* ) ]]; then
-              echo "::error::Invalid candidate_sha/candidate_ref: expected 40-char lowercase SHA and refs/sync-trials/$SOURCE_BRANCH[/*]" >&2
+            if [[ ! "$CANDIDATE_SHA" =~ ^[0-9a-f]{40}$ || ! "$CANDIDATE_REF" =~ ^refs/(sync-trials|device-trials|autofix|modem-trials)/"${SOURCE_BRANCH}"/[A-Za-z0-9._-]+$ ]]; then
+              echo "::error::Invalid candidate_sha/candidate_ref: expected 40-char lowercase SHA and refs/(sync-trials|device-trials|autofix|modem-trials)/$SOURCE_BRANCH/<id>" >&2
               exit 1
             fi
             repo_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git"

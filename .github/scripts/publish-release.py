@@ -1278,7 +1278,7 @@ def load_fallback_env(fallback_dir: str) -> None:
             raise RuntimeError("[FALLBACK] Missing RELEASE_BRANCH or valid RELEASE_SOURCE_SHA in fallback metadata")
         cand_ref = (os.environ.get("EXPECTED_CANDIDATE_REF") or "").strip()
         if cand_ref:
-            if not cand_ref.startswith(f"refs/sync-trials/{meta_branch}/") and cand_ref != f"refs/sync-trials/{meta_branch}":
+            if not re.fullmatch(rf"refs/(?:sync-trials|device-trials|autofix|modem-trials)/{re.escape(meta_branch)}/[A-Za-z0-9._-]+", cand_ref):
                 raise RuntimeError(f"[FALLBACK] Invalid EXPECTED_CANDIDATE_REF {cand_ref!r} for branch {meta_branch!r}")
             ref_api = f"repos/{meta_repo}/git/ref/{cand_ref.removeprefix('refs/')}"
             ref_res = run_gh(["api", ref_api], timeout=60)

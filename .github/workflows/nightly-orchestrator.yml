@@ -594,7 +594,8 @@ jobs:
                   cand = CANDIDATES.get(branch) if isinstance(CANDIDATES, dict) else None
                   cand_sha = str(cand.get("candidate_sha", "")).lower() if isinstance(cand, dict) else ""
                   cand_ref = str(cand.get("trial_ref", "")) if isinstance(cand, dict) else ""
-                  if SHA40_RE.fullmatch(cand_sha) and (cand_ref == f"refs/sync-trials/{branch}" or cand_ref.startswith(f"refs/sync-trials/{branch}/")):
+                  cand_re = re.compile(rf"^refs/(?:sync-trials|device-trials|autofix|modem-trials)/{re.escape(branch)}/[A-Za-z0-9._-]+$")
+                  if SHA40_RE.fullmatch(cand_sha) and cand_re.fullmatch(cand_ref):
                       live_ref = gh_api_json(f"repos/{REPO}/git/ref/{cand_ref.removeprefix('refs/')}") or {}
                       live_sha = str((live_ref.get("object") or {}).get("sha") or "").strip().lower()
                       if live_sha == cand_sha:
