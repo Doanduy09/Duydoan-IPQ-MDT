@@ -15,7 +15,7 @@ if [ ! -f /etc/uci-defaults/99-performance-defaults ]; then
         uci -q set firewall.@defaults[0].flow_offloading_hw='0'
     else
         uci -q set firewall.@defaults[0].flow_offloading='1'
-        if grep -qiE "mt798[1678]|filogic" /sys/firmware/devicetree/base/compatible 2>/dev/null || [ -d /sys/module/qcom_ppe ] || ls /etc/modules.d/*qcom-ppe* >/dev/null 2>&1; then
+        if tr '\0' '\n' < /sys/firmware/devicetree/base/compatible 2>/dev/null | grep -qiE "mediatek,mt(7621|7622|798[1678])|mt7621-soc|airoha,(en7523|an758[139])|filogic" || [ -d /sys/module/qcom_ppe ] || ls /etc/modules.d/*qcom-ppe* >/dev/null 2>&1; then
             uci -q set firewall.@defaults[0].flow_offloading_hw='1'
         else
             uci -q set firewall.@defaults[0].flow_offloading_hw='0'
