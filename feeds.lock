@@ -1,8 +1,8 @@
 # Auto-locked feed commits (name sha40 url branch_or_HEAD)
-packages	1b1c520da8b5249c6c902e42bf6685c21c5e4d55	https://github.com/immortalwrt/packages.git	HEAD
-luci	5ee584a3bab1e8766c1adc9e0aae260ee766584d	https://github.com/immortalwrt/luci.git	HEAD
-routing	ea8633da9c461a9bdc62a0323439d31180762e03	https://github.com/openwrt/routing.git	HEAD
+packages	2ae29a3b91592a597af54299b48e99dd47d888fd	https://github.com/immortalwrt/packages.git	HEAD
+luci	d350e7c51abb1a82488bc9c90ba65e4c5604e8b9	https://github.com/immortalwrt/luci.git	HEAD
+routing	235caee63b9e170eb9241166d48fb9f7b6f7a1ae	https://github.com/openwrt/routing.git	HEAD
 telephony	06feffc2c154993f555b43756ef7db6dd7e58225	https://github.com/openwrt/telephony.git	HEAD
-video	42b54ba9dcc75d62b56cb433c3706d05563d43b2	https://github.com/openwrt/video.git	HEAD
-passwall_packages	aa4d4d7cc8b3e3dc954abbe736c07dc51080a35d	https://github.com/Openwrt-Passwall/openwrt-passwall-packages.git	main
-passwall2	6c119265481f9b4ab8c1857b8c077422275860e5	https://github.com/Openwrt-Passwall/openwrt-passwall2.git	main
+video	dcc17f1e849233246aac8f3233e0a2e04213f993	https://github.com/openwrt/video.git	HEAD
+passwall_packages	2aa6a1db882bc0d3d00d2a74d39c343b4dbcebbe	https://github.com/Openwrt-Passwall/openwrt-passwall-packages.git	main
+passwall2	4764c7deee432aa5d649de5d28c9d4a6c55b0007	https://github.com/Openwrt-Passwall/openwrt-passwall2.git	main
