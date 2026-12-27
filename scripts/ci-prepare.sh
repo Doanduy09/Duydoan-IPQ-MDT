@@ -7,8 +7,8 @@ echo "=========================================================="
 echo ">> [1/4] Embedding DoanDuy Modem Suite & atinout..."
 echo "=========================================================="
 # 1. Embed DoanDuy Modem, Auto-Mesh & SmartHome Suite directly into package/
-DEFAULT_MODEM_SHA="194d68c69b1ab1d0e56af0fe2407be4b698f7b91"
-DEFAULT_MODEM_VERSION="2.9.0-r227"
+DEFAULT_MODEM_SHA="550477daf6dc30bbc9214b0e673cd52cfbae036a"
+DEFAULT_MODEM_VERSION="2.9.0-r231"
 modem_sha="${DOANDUY_MODEM_REVISION:-$DEFAULT_MODEM_SHA}"
 if [[ ! "$modem_sha" =~ ^[0-9a-f]{40}$ ]]; then
     echo "::error::DoanDuy modem revision must be a full lowercase Git SHA" >&2
@@ -31,8 +31,16 @@ if [[ ! "$modem_version" =~ ^[0-9]+(\.[0-9]+)+$ || ! "$modem_release" =~ ^[0-9]+
 fi
 actual_modem_version="${modem_version}-r${modem_release}"
 if [[ "$modem_sha" == "$DEFAULT_MODEM_SHA" && "$actual_modem_version" != "$DEFAULT_MODEM_VERSION" ]]; then
-    echo "::error::Default modem SHA $modem_sha expected version $DEFAULT_MODEM_VERSION, got $actual_modem_version" >&2
-    exit 1
+    default_ver_base="${DEFAULT_MODEM_VERSION%-r*}"
+    default_rel="${DEFAULT_MODEM_VERSION##*-r}"
+    if [[ "$modem_version" == "$default_ver_base" && "$default_rel" =~ ^[0-9]+$ && "$default_rel" -gt "$modem_release" ]]; then
+        sed -i "s/^PKG_RELEASE[[:space:]]*:=.*/PKG_RELEASE:=${default_rel}/" "$modem_makefile"
+        actual_modem_version="${modem_version}-r${default_rel}"
+        echo ">> Aligned embedded Makefile PKG_RELEASE: r${modem_release} -> r${default_rel} (matching OTA ${DEFAULT_MODEM_VERSION})"
+    else
+        echo "::error::Default modem SHA $modem_sha expected version $DEFAULT_MODEM_VERSION, got $actual_modem_version" >&2
+        exit 1
+    fi
 fi
 if [[ -n "${GITHUB_ENV:-}" ]]; then
     {
