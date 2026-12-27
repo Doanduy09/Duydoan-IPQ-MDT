@@ -12,7 +12,7 @@ on:
         default: ""
         type: string
       mode:
-        description: "candidate = đẩy vào refs/sync-trials/... chờ build xanh (Pure Option D); direct = đẩy thẳng 6 nhánh"
+        description: "candidate = đẩy vào refs/modem-trials/... chờ build xanh (Pure Option D); direct = đẩy thẳng 6 nhánh"
         required: false
         default: "candidate"
         type: choice
