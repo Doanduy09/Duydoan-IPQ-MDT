@@ -216,7 +216,7 @@ jobs:
         if: always()
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2 (Node 24)
         with:
-          ref: ${{ steps.source.outputs.sha }}
+          ref: ${{ github.event.repository.default_branch || 'master' }}
           persist-credentials: false
           sparse-checkout: .github/scripts
 
@@ -878,6 +878,7 @@ jobs:
           RELEASE_TITLE: "${{ env.FINAL_RELEASE_TITLE }} (${{ env.BUILD_DATE }})"
           RELEASE_NOTES_FILE: release_notes.md
           FIRMWARE_DIR: ${{ env.FIRMWARE }}
+          CANDIDATE_REF: ${{ inputs.candidate_ref }}
         run: python3 "$GITHUB_WORKSPACE/.github/scripts/publish-release.py" --stage-fallback
 
       - name: Upload Staged Release Artifact
@@ -1122,7 +1123,7 @@ jobs:
         if: steps.check.outputs.has_fallback == 'true'
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2 (Node 24)
         with:
-          ref: ${{ needs.plan.outputs.source_sha }}
+          ref: ${{ github.event.repository.default_branch || 'master' }}
           persist-credentials: false
           sparse-checkout: .github/scripts
 
@@ -1202,7 +1203,7 @@ jobs:
       - name: Checkout Cache Helper Script
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2 (Node 24)
         with:
-          ref: ${{ needs.plan.outputs.source_sha }}
+          ref: ${{ github.event.repository.default_branch || 'master' }}
           persist-credentials: false
           sparse-checkout: .github/scripts
 

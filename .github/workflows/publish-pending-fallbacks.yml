@@ -251,13 +251,22 @@ jobs:
               if plan_shas != {rec["source_sha"].lower()}:
                   raise RuntimeError(f"Plan TRUSTED_SOURCE_SHA {sorted(plan_shas)} disagrees with receipt {rec['source_sha']}")
 
+          rec_branch = str(rec.get("branch") or "").strip()
+          rec_cand_ref = str(rec.get("candidate_ref") or "").strip()
+          if rec_cand_ref:
+              if not rec_branch or not re.fullmatch(
+                  rf"refs/(?:sync-trials|device-trials|autofix|modem-trials)/{re.escape(rec_branch)}/[A-Za-z0-9._-]+",
+                  rec_cand_ref,
+              ):
+                  raise RuntimeError(f"Invalid candidate_ref in receipt for job {jid}: {rec_cand_ref!r}")
           with open(out_path, "w", encoding="utf-8", newline="\n") as rf:
               json.dump(rec, rf, separators=(",", ":"), sort_keys=True)
               rf.write("\n")
-          print(f"{rec['source_sha'].lower()}\t{rec['tag']}")
+          print(f"{rec['source_sha'].lower()}\t{rec['tag']}\t{rec_cand_ref or '-'}")
           PYREC
             ) || rec_out=""
-            IFS=$'\t' read -r trusted_sha expected_tag <<< "$rec_out"
+            IFS=$'\t' read -r trusted_sha expected_tag trusted_cand_ref <<< "$rec_out"
+            [ "${trusted_cand_ref:-}" = "-" ] && trusted_cand_ref=""
             if [ -z "${trusted_sha:-}" ] || [ -z "${expected_tag:-}" ] || [ ! -s "$receipt_file" ]; then
               echo "::error::Could not authenticate unique TRUSTED_FALLBACK_RECEIPT from Build [$art_prefix] job $producer_jid of run $wfrid" >&2
               rm -f "$receipt_file"
@@ -309,7 +318,7 @@ jobs:
             rm -f "$zip"
 
             echo "=== [$(date +%H:%M:%S)] Publishing $aname via publish-release.py ==="
-            if DOANDUY_SKIP_POST_WORKFLOW_CLEAN=1 EXPECTED_PRODUCER_RECEIPT_FILE="$receipt_file" EXPECTED_RELEASE_TAG="$expected_tag" EXPECTED_RELEASE_SOURCE_SHA="$trusted_sha" EXPECTED_FALLBACK_RUN_ID="$wfrid" EXPECTED_FALLBACK_ATTEMPT="$art_attempt" EXPECTED_FALLBACK_PREFIX="$art_prefix" EXPECTED_FALLBACK_RUN_BRANCH="$run_branch" EXPECTED_FALLBACK_RUN_SHA="$run_sha" python3 "$GITHUB_WORKSPACE/.github/scripts/publish-release.py" --publish-fallback "$dir"; then
+            if DOANDUY_SKIP_POST_WORKFLOW_CLEAN=1 EXPECTED_PRODUCER_RECEIPT_FILE="$receipt_file" EXPECTED_RELEASE_TAG="$expected_tag" EXPECTED_RELEASE_SOURCE_SHA="$trusted_sha" EXPECTED_CANDIDATE_REF="${trusted_cand_ref:-}" EXPECTED_FALLBACK_RUN_ID="$wfrid" EXPECTED_FALLBACK_ATTEMPT="$art_attempt" EXPECTED_FALLBACK_PREFIX="$art_prefix" EXPECTED_FALLBACK_RUN_BRANCH="$run_branch" EXPECTED_FALLBACK_RUN_SHA="$run_sha" python3 "$GITHUB_WORKSPACE/.github/scripts/publish-release.py" --publish-fallback "$dir"; then
               echo "=== [$(date +%H:%M:%S)] Published $aname ($aid) -> deleting consumed artifact ==="
               GH_TOKEN="$ART_TOKEN" gh api -X DELETE "repos/$GITHUB_REPOSITORY/actions/artifacts/$aid" || true
             else

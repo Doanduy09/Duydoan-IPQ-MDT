@@ -372,7 +372,7 @@ jobs:
           fi
 
           # Push candidate to hidden staging ref (does NOT advance refs/heads/$BRANCH and does NOT trigger on:push)
-          TRIAL_REF="refs/sync-trials/$BRANCH/run-$GITHUB_RUN_ID"
+          TRIAL_REF="refs/sync-trials/$BRANCH/run-$GITHUB_RUN_ID-a${GITHUB_RUN_ATTEMPT:-1}"
           git push --force-with-lease="$TRIAL_REF:" origin "$CANDIDATE_SHA:$TRIAL_REF"
           write_meta "pending_compile" "$CANDIDATE_SHA" "$UPSTREAM_SHA" "awaiting_trial_compile" "$TRIAL_REF"
 
@@ -621,6 +621,86 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: python3 .github/scripts/ci-cache-helper.py restore-toolchain
 
+      - name: Preflight IB Curated Package Downloads (master)
+        if: matrix.branch == 'master'
+        run: |
+          set -euo pipefail
+          cp .config .config.trial_base
+          mosdns_bak=""
+          cleanup_ib_gate() {
+            rm -rf package/kiddin9-luci
+            if [ -n "${mosdns_bak:-}" ] && [ -d "$mosdns_bak" ]; then
+              rm -rf feeds/packages/net/mosdns
+              mv "$mosdns_bak" feeds/packages/net/mosdns
+            fi
+            if [ -f .config.trial_base ]; then
+              mv .config.trial_base .config
+              rm -rf tmp/.packageinfo tmp/info
+              make defconfig >/dev/null
+            fi
+          }
+          trap cleanup_ib_gate EXIT
+
+          python3 - <<'PYEOF'
+          import shutil, subprocess, tempfile
+          from pathlib import Path
+          repo = "kiddin9/op-packages"
+          commit = "40c91b983cd4a1fb02dedbbb604a2099e79c6eeb"
+          picks = [
+              "luci-app-wolplus", "luci-app-iperf3-server", "luci-theme-design",
+              "luci-app-xray", "luci-app-v2raya-nextgen", "luci-app-hijpass", "luci-app-open-box",
+              "nikki", "luci-app-nikki", "momo", "luci-app-momo",
+              "meow", "luci-app-meow", "clashoo", "luci-app-clashoo",
+              "luci-app-ssr-plus", "mihomo", "luci-app-fchomo",
+              "geo2txt", "luci-app-mosdns", "luci-app-socat", "lucky", "luci-app-lucky",
+              "luci-app-filetransfer", "luci-app-fileassistant",
+              "luci-app-alpha-config", "luci-theme-alpha", "luci-theme-kucat",
+          ]
+          dest_root = Path("package/kiddin9-luci")
+          safe_picks = []
+          for name in picks:
+              collision = False
+              for root in ("feeds", "package"):
+                  if any((e / "Makefile").is_file() for e in Path(root).rglob(name)):
+                      collision = True
+                      break
+              if not collision:
+                  safe_picks.append(name)
+          if safe_picks:
+              dest_root.mkdir(parents=True, exist_ok=True)
+              with tempfile.TemporaryDirectory() as td:
+                  src = Path(td) / "op-packages"
+                  subprocess.run(["git", "clone", "--filter=blob:none", "--no-checkout", f"https://github.com/{repo}.git", str(src)], check=True)
+                  subprocess.run(["git", "-C", str(src), "fetch", "--depth", "1", "origin", commit], check=True)
+                  subprocess.run(["git", "-C", str(src), "sparse-checkout", "init", "--cone"], check=True)
+                  subprocess.run(["git", "-C", str(src), "sparse-checkout", "set", *safe_picks], check=True)
+                  subprocess.run(["git", "-C", str(src), "checkout", commit], check=True)
+                  for name in safe_picks:
+                      src_dir = src / name
+                      if (src_dir / "Makefile").is_file():
+                          shutil.copytree(src_dir, dest_root / name, symlinks=True)
+          PYEOF
+          rm -rf tmp/.packageinfo tmp/info
+          for pkg in luci-compat luci-app-statistics luci-app-nlbwmon luci-app-vnstat2 luci-app-iperf3-server luci-app-wolplus luci-app-timewol luci-app-sqm luci-app-upnp luci-app-ddns luci-app-wol luci-app-ttyd luci-app-zerotier luci-theme-design luci-app-adblock luci-app-banip luci-app-mwan3 luci-app-ksmbd luci-app-diskman luci-proto-wireguard luci-app-adguardhome luci-app-homeproxy luci-app-passwall luci-app-openclash luci-app-xray luci-app-v2raya-nextgen luci-app-hijpass luci-app-open-box luci-app-nikki luci-app-momo luci-app-meow luci-app-clashoo luci-app-ssr-plus luci-app-fchomo luci-app-smartdns luci-app-adblock-fast luci-app-tailscale-community luci-app-frpc luci-app-frps luci-app-cloudflared luci-app-eqos luci-app-watchcat luci-app-usteer luci-app-dawn luci-app-aria2 luci-app-transmission luci-app-samba4 luci-app-hd-idle luci-app-filebrowser luci-app-openlist luci-app-arpbind luci-app-autoreboot luci-app-ramfree luci-app-netdata luci-theme-material luci-app-mosdns luci-app-socat luci-app-lucky luci-app-filetransfer luci-app-fileassistant luci-theme-alpha luci-theme-kucat; do
+            if ! grep -qx "CONFIG_PACKAGE_${pkg}=y" .config; then
+              sed -i -E "/^(CONFIG_PACKAGE_${pkg}=|# CONFIG_PACKAGE_${pkg} is not set)/d" .config
+              echo "CONFIG_PACKAGE_${pkg}=m" >> .config
+            fi
+          done
+          sed -i -E '/^(CONFIG_PACKAGE_luci-app-passwall_INCLUDE_Shadowsocks_Rust_|# CONFIG_PACKAGE_luci-app-passwall_INCLUDE_Shadowsocks_Rust_|CONFIG_PACKAGE_shadowsocks-rust-|# CONFIG_PACKAGE_shadowsocks-rust-)/d' .config
+          cat << 'PW1EOF' >> .config
+          # CONFIG_PACKAGE_luci-app-passwall_INCLUDE_Shadowsocks_Rust_Client is not set
+          # CONFIG_PACKAGE_luci-app-passwall_INCLUDE_Shadowsocks_Rust_Server is not set
+          # CONFIG_PACKAGE_shadowsocks-rust-sslocal is not set
+          # CONFIG_PACKAGE_shadowsocks-rust-ssserver is not set
+          PW1EOF
+          make defconfig
+          if [ ! -x staging_dir/host/bin/zstd ]; then
+            CCACHE_DISABLE=1 make tools/zstd/compile -j"$(nproc)" -l"$(($(nproc) + 2))"
+          fi
+          make package/download -j8 V=s
+          echo ">> [IB DOWNLOAD GATE PASSED] All curated ImageBuilder =m package sources verified."
+
       - name: Compile Representative Firmware (${{ matrix.trial_profile }})
         env:
           CCACHE_DIR: /mnt/build_wrt/.ccache
@@ -688,6 +768,7 @@ jobs:
           TG_CHAT_ID: ${{ secrets.TG_CHAT_ID }}
           REPO: ${{ github.repository }}
           RUN_ID: ${{ github.run_id }}
+          RUN_ATTEMPT: ${{ github.run_attempt }}
           PREP_RESULT: ${{ needs.prepare_candidates.result }}
           META_JSON: ${{ needs.collect_trial_matrix.outputs.meta_json }}
           WORKFLOW_CANCELLED: ${{ steps.cancel_chk.outputs.cancelled == 'true' }}
@@ -698,6 +779,7 @@ jobs:
 
           repo = os.environ["REPO"]
           run_id = os.environ["RUN_ID"]
+          run_attempt = os.environ.get("RUN_ATTEMPT", "1") or "1"
           tg_tok = os.environ.get("TG_BOT_TOKEN", "")
           tg_chat = os.environ.get("TG_CHAT_ID", "")
           prep_res = os.environ.get("PREP_RESULT", "")
@@ -756,7 +838,7 @@ jobs:
               c_conc = compile_conc_by_branch.get(br, "missing")
               try:
                   if not wf_cancelled and c_conc == "success":
-                      tref = str(m.get("trial_ref") or f"refs/sync-trials/{br}/run-{run_id}")
+                      tref = str(m.get("trial_ref") or f"refs/sync-trials/{br}/run-{run_id}-a{run_attempt}")
                       if defer_promote:
                           deferred_candidates[br] = {
                               "base_sha": psha,
@@ -789,7 +871,7 @@ jobs:
               finally:
                   if br not in deferred_candidates:
                       cleaned_branches.add(br)
-                      _tref = str(m.get("trial_ref") or f"refs/sync-trials/{br}/run-{run_id}")
+                      _tref = str(m.get("trial_ref") or f"refs/sync-trials/{br}/run-{run_id}-a{run_attempt}")
                       if csha:
                           subprocess.run(["git", "push", f"--force-with-lease={_tref}:{csha}", "origin", f":{_tref}"], check=False)
 
@@ -800,11 +882,11 @@ jobs:
           # Always sweep any dangling refs/sync-trials/* even if prepare_candidates was cancelled before collect_trial_matrix
           for br in ("master", "master-passwall", "rockchip"):
               if br not in cleaned_branches and br not in deferred_candidates and run_id:
-                  _sref = f"refs/sync-trials/{br}/run-{run_id}"
-                  _ls = subprocess.run(["git", "ls-remote", "--refs", "origin", _sref], capture_output=True, text=True)
-                  _ssha = _ls.stdout.split()[0] if _ls.returncode == 0 and _ls.stdout.strip() else ""
-                  if _ssha:
-                      subprocess.run(["git", "push", f"--force-with-lease={_sref}:{_ssha}", "origin", f":{_sref}"], check=False)
+                  for _sref in (f"refs/sync-trials/{br}/run-{run_id}-a{run_attempt}", f"refs/sync-trials/{br}/run-{run_id}"):
+                      _ls = subprocess.run(["git", "ls-remote", "--refs", "origin", _sref], capture_output=True, text=True)
+                      _ssha = _ls.stdout.split()[0] if _ls.returncode == 0 and _ls.stdout.strip() else ""
+                      if _ssha:
+                          subprocess.run(["git", "push", f"--force-with-lease={_sref}:{_ssha}", "origin", f":{_sref}"], check=False)
 
           with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as sf:
               sf.write("\n".join(summary_lines) + "\n")

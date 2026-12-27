@@ -1182,10 +1182,18 @@ def stage_fallback() -> int:
     tag_m = re.fullmatch(r"(.+)-\d{4}\.\d{2}\.\d{2}-\d{4}-r(\d+)-a(\d+)", tag)
     if not tag_m:
         raise RuntimeError(f"[STAGE] Malformed RELEASE_TAG for receipt: {tag!r}")
+    release_branch = (os.environ.get("RELEASE_BRANCH") or "").strip()
+    candidate_ref = (os.environ.get("CANDIDATE_REF") or "").strip()
+    if candidate_ref:
+        if not release_branch or not re.fullmatch(
+            rf"refs/(?:sync-trials|device-trials|autofix|modem-trials)/{re.escape(release_branch)}/[A-Za-z0-9._-]+",
+            candidate_ref,
+        ):
+            raise RuntimeError(f"[STAGE] Invalid CANDIDATE_REF {candidate_ref!r} for branch {release_branch!r}")
     receipt = {
         "v": 2,
         "repo": repo,
-        "branch": (os.environ.get("RELEASE_BRANCH") or "").strip(),
+        "branch": release_branch,
         "source_sha": source_sha,
         "run_id": tag_m.group(2),
         "run_attempt": tag_m.group(3),
@@ -1197,6 +1205,8 @@ def stage_fallback() -> int:
         "release_notes_sha256": sha256_file_hex(notes_dst),
         "profiles_sha256": sha256_file_hex(prof_path),
     }
+    if candidate_ref:
+        receipt["candidate_ref"] = candidate_ref
     print("TRUSTED_FALLBACK_RECEIPT=" + json.dumps(receipt, separators=(",", ":"), sort_keys=True), flush=True)
     print(f">> Staged fallback release payload for {tag} in {fw_dir}", flush=True)
     return 0
