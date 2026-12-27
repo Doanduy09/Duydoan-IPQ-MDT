@@ -1,9 +1,7 @@
 name: "[3-Utility] 02 - Bump Embedded Modem Suite Pin (6 Branches)"
 
 on:
-  schedule:
-    # Auto-sync verified app-manifest/latest.json every 6h (incl. 16:15 UTC, 22m before Nightly 16:37 UTC)
-    - cron: '15 4,10,16,22 * * *'
+  # scripts/ci-prepare.sh now auto-syncs app-manifest/latest.json directly at build time; manual pin bump only when desired.
   workflow_dispatch:
     inputs:
       modem_version:
