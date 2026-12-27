@@ -1361,7 +1361,7 @@ def build_flash_and_warnings(
         if mv and not modem_rev_tag:
             m_rev = re.search(r"(r\d+)", mv)
             modem_rev_tag = m_rev.group(1) if m_rev else f"v{mv}"
-        for fname, ftype, _fsize, _fsha in b.get("f") or []:
+        for fname, ftype, _fsize, _fsha, *_rest in b.get("f") or []:
             by_type_all.setdefault(ftype, []).append(fname)
     if not modem_rev_tag:
         modem_rev_tag = "r216"
@@ -1780,6 +1780,11 @@ def build_portal_dataset(repo: str, grouped: dict[str, list[dict]]) -> tuple[dic
         assets_by_name = {
             k: v for k, v in info["assets_by_name"].items() if not ORPHAN_RAM_BL2_RE.search(k)
         }
+        rb_dl_by_name = {
+            str(a["name"]): max(0, int(a.get("download_count") or 0))
+            for a in ((rb or {}).get("assets") or [])
+            if isinstance(a, dict) and a.get("name")
+        }
         sha_map = info["sha_map"]
         pdata = info["profiles_data"]
         profiles = pdata.get("profiles") or {}
@@ -1862,7 +1867,8 @@ def build_portal_dataset(repo: str, grouped: dict[str, list[dict]]) -> tuple[dic
                 ftype = classify_file(fname, str(im.get("type") or ""))
                 fsize = int(assets_by_name[fname].get("size") or 0)
                 fsha = sha_map.get(fname) or str(im.get("sha256") or "").lower()
-                files_list.append([fname, ftype, fsize, fsha])
+                fdl = max(0, int(assets_by_name[fname].get("download_count") or 0)) + rb_dl_by_name.get(fname, 0)
+                files_list.append([fname, ftype, fsize, fsha, fdl])
 
             img_prefix = str(pinfo.get("image_prefix") or "").strip()
             if img_prefix:
@@ -1888,7 +1894,8 @@ def build_portal_dataset(repo: str, grouped: dict[str, list[dict]]) -> tuple[dic
                     ftype = classify_file(aname)
                     fsize = int(aobj.get("size") or 0)
                     fsha = sha_map.get(aname, "")
-                    files_list.append([aname, ftype, fsize, fsha])
+                    fdl = max(0, int(aobj.get("download_count") or 0)) + rb_dl_by_name.get(aname, 0)
+                    files_list.append([aname, ftype, fsize, fsha, fdl])
 
             if not files_list:
                 continue
@@ -1917,6 +1924,7 @@ def build_portal_dataset(repo: str, grouped: dict[str, list[dict]]) -> tuple[dic
                     "targets": set(),
                     "group_keys": set(),
                     "prefer_itb": False,
+                    "dl": 0,
                     "builds": [],
                 }
             else:
@@ -1934,6 +1942,7 @@ def build_portal_dataset(repo: str, grouped: dict[str, list[dict]]) -> tuple[dic
             if official_sysupgrade_itb and not official_sysupgrade_bin:
                 devices_map[dev_key]["prefer_itb"] = True
             devices_map[dev_key]["families"].add(spec["family"])
+            devices_map[dev_key]["dl"] = int(devices_map[dev_key].get("dl") or 0) + sum(int(x[4]) for x in files_list)
             devices_map[dev_key]["builds"].append({
                 "g": g_idx,
                 "f": files_list,
@@ -2023,6 +2032,7 @@ def build_portal_dataset(repo: str, grouped: dict[str, list[dict]]) -> tuple[dic
             "families": fams,
             "flash": flash_obj,
             "warnings": warn_list,
+            "dl": int(d.get("dl") or 0),
             "builds": d["builds"],
         })
 
@@ -2039,6 +2049,7 @@ def build_portal_dataset(repo: str, grouped: dict[str, list[dict]]) -> tuple[dic
             "groups": len(groups_out),
             "variants": sum(len(d["builds"]) for d in devices_out),
             "files": sum(len(b["f"]) for d in devices_out for b in d["builds"]),
+            "downloads": sum(int(d.get("dl") or 0) for d in devices_out),
         },
         "groups": groups_out,
         "devices": devices_out,

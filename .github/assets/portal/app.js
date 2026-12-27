@@ -98,11 +98,67 @@
     family: "all",
     passwall: "all",
     vendor: "all",
+    sort: "default",
+    deviceHits: Object.create(null),
     tab: "devices",
     limit: PAGE_SIZE,
     expandedIds: new Set(),
     filtered: [],
   };
+
+
+  function getDeviceDownloads(dev) {
+    return dev ? Math.max(0, Number(dev.dl) || 0) : 0;
+  }
+
+  function getDevicePortalClicks(dev) {
+    if (!dev) return 0;
+    const idHits = Math.max(0, Number(state.deviceHits[dev.id]) || 0);
+    const pidHits = dev.pid && dev.pid !== dev.id ? Math.max(0, Number(state.deviceHits[dev.pid]) || 0) : 0;
+    return idHits + pidHits;
+  }
+
+  function formatDeviceDlBadge(dev) {
+    const gh = getDeviceDownloads(dev).toLocaleString("vi-VN");
+    const clicks = getDevicePortalClicks(dev);
+    return clicks > 0 ? "⬇ " + gh + " · Portal " + clicks.toLocaleString("vi-VN") : "⬇ " + gh + " lượt tải";
+  }
+
+  function renderTopDownloads() {
+    const box = document.getElementById("top-downloads");
+    if (!box || !state.data || !Array.isArray(state.data.devices)) return;
+    const ranked = state.data.devices
+      .map((d) => ({ dev: d, dl: getDeviceDownloads(d) }))
+      .filter((x) => x.dl > 0)
+      .sort((a, b) => b.dl - a.dl || NAT_COLLATOR.compare(a.dev.name, b.dev.name))
+      .slice(0, 8);
+    if (!ranked.length) {
+      box.classList.add("hidden");
+      return;
+    }
+    const fmt = (n) => Number(n || 0).toLocaleString("vi-VN");
+    box.replaceChildren(
+      el("span", { class: "top-dl-label", text: "🏆 Tải nhiều nhất:", title: "Số lượt tải từ GitHub Releases (bản mới nhất + Rollback)" }),
+      ...ranked.map(({ dev, dl }) =>
+        el("button", {
+          type: "button",
+          class: "top-dl-chip",
+          title: dev.name + " (" + dev.id + ") · " + fmt(dl) + " lượt tải",
+          onclick: () => {
+            const si = document.getElementById("search-input");
+            const cb = document.getElementById("clear-btn");
+            state.query = dev.name || dev.id;
+            if (si) si.value = state.query;
+            if (cb) cb.classList.remove("hidden");
+            state.expandedIds.add(dev.id);
+            if (state.tab !== "devices") switchTab("devices", false);
+            applyFilters();
+          },
+        }, [document.createTextNode(dev.name + " "), el("b", { text: fmt(dl) })])
+      )
+    );
+    box.classList.remove("hidden");
+  }
 
   function safeUrl(url) {
     if (typeof url === "string" && url.startsWith(ALLOWED_URL_PREFIX)) {
@@ -527,7 +583,9 @@
     }
     state.activeFilters = { family: res.effFamily, passwall: res.effPasswall, kernel: res.effKernel };
     const scored = res.out;
-    if (tokens.length) {
+    if (state.sort === "downloads") {
+      scored.sort((a, b) => getDeviceDownloads(b.dev) - getDeviceDownloads(a.dev) || b.sc - a.sc || NAT_COLLATOR.compare(a.dev.name, b.dev.name) || NAT_COLLATOR.compare(a.dev.id, b.dev.id));
+    } else if (tokens.length) {
       scored.sort((a, b) => b.sc - a.sc || NAT_COLLATOR.compare(a.dev.name, b.dev.name) || NAT_COLLATOR.compare(a.dev.id, b.dev.id));
     } else {
       scored.sort((a, b) => NAT_COLLATOR.compare(a.dev.name, b.dev.name) || NAT_COLLATOR.compare(a.dev.id, b.dev.id));
@@ -574,10 +632,10 @@
     }
 
     function makeFileRow(f) {
-      const [fname, ftype, fsize, fsha] = f;
+      const [fname, ftype, fsize, fsha, fdl] = f;
       const dlUrl = safeUrl(group.dl_base + fname);
       const btns = [
-        el("a", { class: "btn-download", href: dlUrl, target: "_blank", rel: "noopener noreferrer", text: "⬇ Tải về" }),
+        el("a", { class: "btn-download", href: dlUrl, "data-device-id": dev.id, target: "_blank", rel: "noopener noreferrer", text: "⬇ Tải về" }),
       ];
       if (fsha) {
         btns.push(
@@ -595,6 +653,7 @@
           el("div", { class: "file-top" }, [
             el("span", { class: "file-type ft-" + ftype, text: fileTypeLabel(ftype) }),
             el("span", { class: "file-size", text: formatBytes(fsize) }),
+            Number(fdl) > 0 ? el("span", { class: "file-dl", title: "Số lượt tải tệp này (Release hiện hành + Rollback)", text: "⬇ " + Number(fdl).toLocaleString("vi-VN") }) : null,
           ]),
           el("div", { class: "file-name", text: fname }),
         ]),
@@ -662,6 +721,7 @@
       hasPw ? el("span", { class: "badge badge-pw", text: "PassWall 2" }) : null,
       hasCritical ? el("span", { class: "badge badge-critical", text: "🚨 Lưu ý Layout / Phần cứng" }) : null,
       el("span", { class: "badge", text: showBuilds.length + " phiên bản · " + totalFiles + " tệp" }),
+      el("span", { class: "badge badge-dl", "data-dl-dev": dev.id, title: "Lượt tải GitHub Releases (và lượt bấm trực tiếp trên Portal nếu có)", text: formatDeviceDlBadge(dev) }),
     ];
 
     const headerBtn = el(
@@ -1083,6 +1143,15 @@
       applyFilters();
     });
 
+    const sortSel = document.getElementById("sort-filter");
+    if (sortSel) {
+      sortSel.addEventListener("change", (e) => {
+        state.sort = e.target.value || "default";
+        if (state.tab !== "devices") switchTab("devices", false);
+        applyFilters();
+      });
+    }
+
     document.getElementById("btn-load-more").addEventListener("click", () => {
       state.limit += PAGE_SIZE;
       renderDevices();
@@ -1103,11 +1172,14 @@
       state.family = "all";
       state.passwall = "all";
       state.vendor = "all";
+      state.sort = "default";
       state.expandedIds.clear();
       searchInput.value = "";
       clearBtn.classList.add("hidden");
       document.getElementById("pw-filter").value = "all";
       document.getElementById("vendor-filter").value = "all";
+      const sortResetEl = document.getElementById("sort-filter");
+      if (sortResetEl) sortResetEl.value = "default";
       famBox.querySelectorAll(".chip").forEach((c) => c.classList.toggle("active", c.dataset.family === "all"));
       applyFilters();
     });
@@ -1185,6 +1257,8 @@
       const data = await resp.json();
       state.data = data;
       prepareIndex(data);
+      renderTopDownloads();
+      refreshLiveTotal();
 
       const st = data.stats || {};
       const expGroups = Number(data.expected_groups) || 26;
@@ -1260,30 +1334,53 @@
     }
   }
 
+  let refreshLiveTotal = () => {};
   function initLiveStats() {
     const RELAY = "https://debian.tail4005ab.ts.net:10000";
     const box = document.getElementById("live-stats");
     if (!box) return;
     const stats = { dl_clean: 0, dl_pw2: 0, dl_custom: 0, custom_builds: 0 };
-    let statsLoaded = false;
     const fmt = (n) => Number(n || 0).toLocaleString("vi-VN");
+    const syncBadges = () => {
+      const devById = state.data && Array.isArray(state.data.devices)
+        ? new Map(state.data.devices.map((d) => [d.id, d]))
+        : null;
+      document.querySelectorAll("[data-dl-dev]").forEach((node) => {
+        const id = node.getAttribute("data-dl-dev");
+        const dev = devById && devById.get(id);
+        if (dev) node.textContent = formatDeviceDlBadge(dev);
+      });
+    };
     const render = () => {
+      const relTotal = Number((state.data && state.data.stats && state.data.stats.downloads) || 0);
       box.replaceChildren(
-        el("span", { class: "live-stat-pill" }, [document.createTextNode("⚡ Tải Thuần: "), el("b", { text: fmt(stats.dl_clean) })]),
-        el("span", { class: "live-stat-pill" }, [document.createTextNode("🛡️ Tải PassWall 2: "), el("b", { text: fmt(stats.dl_pw2) })]),
-        el("span", { class: "live-stat-pill" }, [document.createTextNode("🧩 Tải Custom LuCI: "), el("b", { text: fmt(stats.dl_custom) })]),
+        el("span", { class: "live-stat-pill", title: "Tổng lượt tải asset firmware từ các GitHub Release hiện hành" }, [document.createTextNode("📥 Tải GitHub: "), el("b", { text: fmt(relTotal) })]),
+        el("span", { class: "live-stat-pill", title: "Lượt bấm trực tiếp bản Thuần qua Portal (dedup 3s/IP)" }, [document.createTextNode("⚡ Portal Thuần: "), el("b", { text: fmt(stats.dl_clean) })]),
+        el("span", { class: "live-stat-pill", title: "Lượt bấm trực tiếp bản PassWall 2 qua Portal (dedup 3s/IP)" }, [document.createTextNode("🛡️ Portal PW2: "), el("b", { text: fmt(stats.dl_pw2) })]),
+        el("span", { class: "live-stat-pill", title: "Lượt bấm tải Custom LuCI qua Portal (dedup 3s/IP)" }, [document.createTextNode("🧩 Custom LuCI: "), el("b", { text: fmt(stats.dl_custom) })]),
         el("span", { class: "live-stat-pill" }, [document.createTextNode("🔧 Đã build LuCI: "), el("b", { text: fmt(stats.custom_builds) })]),
       );
       box.classList.remove("hidden");
     };
+    const applyStats = (d) => {
+      if (!d || !d.ok) return;
+      for (const k of Object.keys(stats)) stats[k] = Number(d[k] || 0);
+      if (d.device_hits && typeof d.device_hits === "object") {
+        state.deviceHits = Object.create(null);
+        for (const [dk, dv] of Object.entries(d.device_hits)) {
+          const cnt = Number(dv || 0);
+          if (cnt > 0) state.deviceHits[dk] = cnt;
+        }
+      }
+      render();
+      syncBadges();
+      renderTopDownloads();
+      if (state.sort === "downloads") applyFilters();
+    };
+    refreshLiveTotal = render;
     fetch(RELAY + "/stats", { cache: "no-store" })
       .then((r) => (r.ok ? r.json() : null))
-      .then((d) => {
-        if (!d || !d.ok) return;
-        statsLoaded = true;
-        for (const k of Object.keys(stats)) stats[k] = Number(d[k] || 0);
-        render();
-      })
+      .then(applyStats)
       .catch(() => {});
     document.addEventListener("click", (e) => {
       const a = e.target && e.target.closest ? e.target.closest("a[href]") : null;
@@ -1293,16 +1390,16 @@
       if (!/\.(bin|itb|ubi|img\.gz)(\?|$)/.test(low)) return;
       let kind = "";
       if (low.includes("duydoan-luci-catalog/releases/download/")) kind = "custom";
-      else if (low.includes("duydoan-ipq-mdt/releases/download/")) kind = (low.includes("passwall") && !low.includes("nopasswall")) ? "pw2" : "clean";
+      else if (low.includes("duydoan-ipq-mdt/releases/download/")) {
+        kind = low.includes("passwall") && !low.includes("nopasswall") ? "pw2" : "clean";
+      }
       if (!kind) return;
-      const url = RELAY + "/hit?type=" + kind;
-      try {
-        if (navigator.sendBeacon) navigator.sendBeacon(url, "");
-        else fetch(url, { method: "POST", keepalive: true }).catch(() => {});
-      } catch (_) {}
-      const field = kind === "clean" ? "dl_clean" : kind === "pw2" ? "dl_pw2" : "dl_custom";
-      stats[field] += 1;
-      if (statsLoaded) render();
+      const devId = (a.getAttribute("data-device-id") || "").trim();
+      const url = RELAY + "/hit?type=" + kind + (devId ? "&device=" + encodeURIComponent(devId) : "");
+      fetch(url, { method: "POST", keepalive: true })
+        .then((r) => (r.ok ? r.json() : null))
+        .then(applyStats)
+        .catch(() => {});
     });
   }
 
