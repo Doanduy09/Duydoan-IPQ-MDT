@@ -651,6 +651,9 @@ def cmd_build_and_stage_toolchain(args: argparse.Namespace) -> int:
     return 0
 
 
+VENDOR_TARBALL_MAX_BYTES = 65 * 1024 * 1024
+
+
 def iter_eligible_dl_entries(dl_dir: Path, max_file_bytes: int) -> list[tuple[float, int, Path]]:
     if not dl_dir.is_dir():
         return []
@@ -664,7 +667,8 @@ def iter_eligible_dl_entries(dl_dir: Path, max_file_bytes: int) -> list[tuple[fl
         if name.startswith(DL_EXCLUDE_PREFIXES):
             continue
         st = entry.stat()
-        if st.st_size < 1024 or st.st_size > max_file_bytes:
+        limit_bytes = max(max_file_bytes, VENDOR_TARBALL_MAX_BYTES) if "-vendor.tar." in name else max_file_bytes
+        if st.st_size < 1024 or st.st_size > limit_bytes:
             continue
         candidates.append((st.st_mtime, st.st_size, entry))
     return candidates
