@@ -512,7 +512,8 @@ ZX7987B)
 	;;
 wirelesstag,zx7981pd|\
 wirelesstag,zx7981pd-stock|\
-wirelesstag,zx7981pd-ubootmod)
+wirelesstag,zx7981pd-ubootmod|\
+wirelesstag,zx7981pg)
 	ucidef_set_led_default "power" "POWER" "wt:power:blue" "1"
 	if ls /lib/modules/*/mt_wifi.ko >/dev/null 2>&1; then
 		ucidef_set_led_netdev "wlan2g" "WLAN2G" "wt:wifi:blue" "ra0" "link tx rx"
