@@ -7,9 +7,31 @@ echo "=========================================================="
 echo ">> [1/4] Embedding DoanDuy Modem Suite & atinout..."
 echo "=========================================================="
 # 1. Embed DoanDuy Modem, Auto-Mesh & SmartHome Suite directly into package/
-DEFAULT_MODEM_SHA="550477daf6dc30bbc9214b0e673cd52cfbae036a"
-DEFAULT_MODEM_VERSION="2.9.0-r231"
-modem_sha="${DOANDUY_MODEM_REVISION:-$DEFAULT_MODEM_SHA}"
+DEFAULT_MODEM_SHA="4ab1a400c34d1d6e2191a0822e316c695a4a3602"
+DEFAULT_MODEM_VERSION="2.9.0-r232"
+modem_sha="${DOANDUY_MODEM_REVISION:-}"
+target_modem_version=""
+if [[ -z "$modem_sha" && "${DOANDUY_MODEM_PIN_ONLY:-0}" != "1" ]]; then
+    if live_meta=$(python3 - << 'PYMODEM' 2>/dev/null
+import json, re, urllib.request
+url = "https://github.com/Doanduy09/luci-app-doanduy-modem/releases/download/app-manifest/latest.json"
+data = json.loads(urllib.request.urlopen(url, timeout=15).read().decode("utf-8"))
+sha = str(data.get("source_sha") or "").strip().lower()
+ver = str(data.get("version") or "").strip().lstrip("v")
+if re.fullmatch(r"[0-9a-f]{40}", sha) and re.fullmatch(r"\d+(?:\.\d+)+-r\d+", ver):
+    print(f"{sha} {ver}")
+PYMODEM
+    ) && [[ -n "$live_meta" ]]; then
+        read -r modem_sha target_modem_version <<< "$live_meta"
+        echo ">> Auto-synced verified OTA modem manifest: v${target_modem_version} (${modem_sha:0:8})"
+    else
+        echo ">> [WARN] Could not fetch app-manifest/latest.json; falling back to pinned v${DEFAULT_MODEM_VERSION}"
+    fi
+fi
+if [[ -z "$modem_sha" ]]; then
+    modem_sha="$DEFAULT_MODEM_SHA"
+    target_modem_version="$DEFAULT_MODEM_VERSION"
+fi
 if [[ ! "$modem_sha" =~ ^[0-9a-f]{40}$ ]]; then
     echo "::error::DoanDuy modem revision must be a full lowercase Git SHA" >&2
     exit 1
@@ -30,15 +52,15 @@ if [[ ! "$modem_version" =~ ^[0-9]+(\.[0-9]+)+$ || ! "$modem_release" =~ ^[0-9]+
     exit 1
 fi
 actual_modem_version="${modem_version}-r${modem_release}"
-if [[ "$modem_sha" == "$DEFAULT_MODEM_SHA" && "$actual_modem_version" != "$DEFAULT_MODEM_VERSION" ]]; then
-    default_ver_base="${DEFAULT_MODEM_VERSION%-r*}"
-    default_rel="${DEFAULT_MODEM_VERSION##*-r}"
-    if [[ "$modem_version" == "$default_ver_base" && "$default_rel" =~ ^[0-9]+$ && "$default_rel" -gt "$modem_release" ]]; then
-        sed -i "s/^PKG_RELEASE[[:space:]]*:=.*/PKG_RELEASE:=${default_rel}/" "$modem_makefile"
-        actual_modem_version="${modem_version}-r${default_rel}"
-        echo ">> Aligned embedded Makefile PKG_RELEASE: r${modem_release} -> r${default_rel} (matching OTA ${DEFAULT_MODEM_VERSION})"
+if [[ -n "$target_modem_version" && "$actual_modem_version" != "$target_modem_version" ]]; then
+    target_ver_base="${target_modem_version%-r*}"
+    target_rel="${target_modem_version##*-r}"
+    if [[ "$modem_version" == "$target_ver_base" && "$target_rel" =~ ^[0-9]+$ && "$target_rel" -gt "$modem_release" ]]; then
+        sed -i "s/^PKG_RELEASE[[:space:]]*:=.*/PKG_RELEASE:=${target_rel}/" "$modem_makefile"
+        actual_modem_version="${modem_version}-r${target_rel}"
+        echo ">> Aligned embedded Makefile PKG_RELEASE: r${modem_release} -> r${target_rel} (matching OTA ${target_modem_version})"
     else
-        echo "::error::Default modem SHA $modem_sha expected version $DEFAULT_MODEM_VERSION, got $actual_modem_version" >&2
+        echo "::error::Modem SHA $modem_sha expected version $target_modem_version, got $actual_modem_version" >&2
         exit 1
     fi
 fi
