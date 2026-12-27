@@ -9,8 +9,8 @@
 
 [ "$(board_name)" = "airoha,en7523-ax3000-router" ] || exit 0
 
-# Check if we already enabled WiFi (avoid running on every hotplug event)
-[ -f /tmp/.wifi-enabled ] && exit 0
+# Run only once across reboots so user Wi-Fi disable settings survive reboot and NAND is not written on every boot
+[ "$(uci -q get system.@system[0].en7523_wifi_init)" = "1" ] && exit 0
 
 # Wait for /etc/config/wireless to exist (10-wifi-detect generates it)
 i=0
@@ -24,7 +24,8 @@ uci -q set wireless.default_radio0.disabled=0
 uci -q set wireless.default_radio1.disabled=0
 uci -q commit wireless
 
+uci -q set system.@system[0].en7523_wifi_init=1
+uci -q commit system
+
 # Reload wireless to bring up the APs
 wifi reload
-
-touch /tmp/.wifi-enabled

@@ -1,5 +1,12 @@
 // Match complete source strings. Unrecognized release data stays in the source language.
 const labels = new Map([
+  ["Hiểu ngữ cảnh:","Smart intent:"],
+  ["Bản Thuần","Clean Build"],
+  ["Flash nhỏ","Small Flash"],
+  ["Bỏ lọc AI","Clear"],
+  ["Modem 5G","5G Modem"],
+  ["Giảm Ping / SQM","Gaming / SQM"],
+  ["Siêu gọn nhẹ","Zero-Bloat"],
   ["Trình quản lý modem","Modem manager"],
   ["Không cài trình quản lý","No modem manager"],
   ["Build từ mã nguồn MDT","Build from MDT source"],
@@ -472,6 +479,9 @@ const dynamic = [
   [/^Hiển thị thêm \((\d+) gói còn lại\)$/, "Show more ($1 packages left)"],
   [/^📦 Lịch sử build \((\d+)\)$/, "📦 Build history ($1)"],
   [/^Chưa có bản build tùy biến riêng cho (.+)\.$/, "No custom builds for $1 yet."],
+  [/^Đang chọn (\d+) trình proxy — nên giữ 1 để tránh xung đột cổng\/định tuyến\.$/, "$1 proxy managers selected — pick 1 to avoid port/routing conflicts."],
+  [/^Ước tính ~(\d+) KB — kiểm tra dung lượng trống trên router flash nhỏ\.$/, "Estimated ~$1 KB may exceed small router flash."],
+  [/^ImageBuilder (.+) đang chờ lượt build CI kế tiếp để xuất bản tự động\.$/, "ImageBuilder $1 will auto-publish after its next CI build finishes."],
 ];
 
 const packageHelp = new Map([
