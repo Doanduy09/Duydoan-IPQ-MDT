@@ -4,31 +4,6 @@ name: "[1-Build] 01 - Filogic 25.12 (MT7981 + MT7986 | K6.12 HNAT/WED)"
 run-name: "[1-Build] Filogic 25.12 · ${{ inputs.target || 'MT7981+MT7986' }} (PassWall=${{ inputs.passwall || 'auto' }})"
 
 on:
-  push:
-    branches:
-      - filogic-wed-25.12
-    paths-ignore:
-      - '**.md'
-      - 'docs/**'
-      - '.github/ISSUE_TEMPLATE/**'
-      - 'LICENSE'
-      - 'NOTICE'
-      - 'SECURITY.md'
-      - '.github/assets/**'
-      - '.github/scripts/ci-clean.py'
-      - '.github/scripts/hermes_rom_lab_verifier.py'
-      - '.github/workflows/Auto-Clean.yml'
-      - '.github/workflows/sync-immortalwrt.yml'
-      - '.github/workflows/nightly-orchestrator.yml'
-      - '.github/workflows/publish-pending-fallbacks.yml'
-      - '.github/workflows/security-drift-watch.yml'
-      - '.github/workflows/bump-modem-pin.yml'
-      - '.github/workflows/issue-triage.yml'
-      - '.github/workflows/firmware-finder-pages.yml'
-      - '.github/scripts/build-board-catalog.py'
-      - '.github/scripts/build-firmware-portal.py'
-      - '.github/workflows/build-*.yml'
-      - '!.github/workflows/build-filogic-wed-25.12.yml'
   # Driven nightly by .github/workflows/nightly-orchestrator.yml (18/20 slot-packed controller, release=true).
   workflow_dispatch:
     inputs:

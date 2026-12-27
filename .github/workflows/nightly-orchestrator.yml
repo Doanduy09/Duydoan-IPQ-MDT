@@ -5,8 +5,8 @@ run-name: "[2-System] Nightly Orchestrator (${{ inputs.dry_run && 'DRY-RUN' || (
 
 on:
   schedule:
-    # 23:37 ICT hằng đêm (16:37 UTC) — Khởi chạy trước đỉnh nghẽn 00:00 UTC của GitHub, hoàn tất khoảng ~01:00-01:15 ICT
-    - cron: '37 16 * * *'
+    # 23:37 ICT Chủ Nhật hằng tuần (16:37 UTC) — Tránh chạy build lặp mỗi ngày khi dự án đã ổn định; vẫn bấm tay workflow_dispatch bất cứ lúc nào
+    - cron: '37 16 * * 0'
   workflow_dispatch:
     inputs:
       run_sync:
