@@ -19,7 +19,7 @@ on:
 
 concurrency:
   group: duydoan-release-mutation
-  cancel-in-progress: false
+  queue: max
 
 permissions:
   contents: read
@@ -284,6 +284,7 @@ jobs:
               "Duydoan-Master-Ramips-MT7621-",
               "Duydoan-Master-IPQ40xx-",
               "Duydoan-Master-x86-64-",
+              "Duydoan-Master-Airoha-EN7523-",
               "Duydoan-Master-Passwall-MediaTek-Filogic-All-",
               "Duydoan-Master-Passwall-MediaTek-MT7622-",
               "Duydoan-Master-Passwall-Qualcommax-IPQ50xx-",
@@ -292,6 +293,8 @@ jobs:
               "Duydoan-Master-Passwall-x86-64-",
               "Duydoan-Master-Rockchip-ARMv8-All-",
               "Duydoan-Master-Passwall-Rockchip-ARMv8-All-",
+              "Duydoan-6.12-FullNSS-IPQ50xx-",
+              "Duydoan-6.12-FullNSS-IPQ50xx-Passwall-",
               "Duydoan-6.12-FullNSS-IPQ60xx-",
               "Duydoan-6.12-FullNSS-IPQ60xx-Passwall-",
               "Duydoan-6.12-FullNSS-IPQ807x-",
@@ -300,6 +303,8 @@ jobs:
               "Duydoan-6.12-Filogic-MT7981-HNAT-WED-Passwall-",
               "Duydoan-6.12-Filogic-MT7986-HNAT-WED-",
               "Duydoan-6.12-Filogic-MT7986-HNAT-WED-Passwall-",
+              "Duydoan-6.12-Filogic-MT7987-HNAT-",
+              "Duydoan-6.12-Filogic-MT7987-HNAT-Passwall-",
               "Duydoan-WiFi7-QualcommBE-IPQ95xx-",
               "Duydoan-WiFi7-QualcommBE-IPQ95xx-Passwall-",
               "Duydoan-WiFi7-QualcommBE-IPQ53xx-",
@@ -311,7 +316,7 @@ jobs:
           failed = []
           for release in releases:
               tag = release["tagName"]
-              if tag in {"ota-manifest", "app-manifest", "toolchain-cache"}:
+              if tag in {"ota-manifest", "app-manifest", "toolchain-cache"} or tag.startswith("ib-"):
                   continue
               match = generated_tag.fullmatch(tag)
               if not (match and match[1] in prefixes):
@@ -449,6 +454,7 @@ jobs:
               "ccache-v2-master-ramips-mt7621-",
               "ccache-v2-master-ipq40xx-generic-",
               "ccache-v2-master-x86-64-",
+              "ccache-v2-master-airoha-en7523-",
               "ccache-v2-master-passwall-mediatek-filogic-",
               "ccache-v2-master-passwall-mediatek-mt7622-",
               "ccache-v2-master-passwall-qualcommax-ipq50xx-",
@@ -457,6 +463,8 @@ jobs:
               "ccache-v2-master-passwall-x86-64-",
               "ccache-v2-filogic-wed-25.12-mediatek-filogic-mt7981-",
               "ccache-v2-filogic-wed-25.12-mediatek-filogic-mt7986-",
+              "ccache-v2-filogic-wed-25.12-mediatek-filogic-mt7987-",
+              "ccache-v2-qualcomm-nss-25.12-qualcomm-ipq50xx-",
               "ccache-v2-qualcomm-nss-25.12-qualcomm-ipq60xx-",
               "ccache-v2-qualcomm-nss-25.12-qualcomm-ipq807x-",
               "ccache-v2-qualcommbe-wifi7-qualcommbe-ipq95xx-",

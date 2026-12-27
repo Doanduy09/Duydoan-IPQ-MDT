@@ -14,7 +14,7 @@ permissions:
 
 concurrency:
   group: duydoan-release-mutation
-  cancel-in-progress: false
+  queue: max
 
 jobs:
   publish-fallbacks:

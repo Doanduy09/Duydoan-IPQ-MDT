@@ -622,7 +622,10 @@ def extract_disk_partitions(disk_path: str, work: str, out_kernel: str, out_sqsh
                     for kname in kernel_candidates:
                         if os.path.exists(out_kernel):
                             os.remove(out_kernel)
-                        p = subprocess.run([sevenz_bin, "e", "-so", part_img, kname], capture_output=True, timeout=30)
+                        try:
+                            p = subprocess.run([sevenz_bin, "e", "-so", part_img, kname], capture_output=True, timeout=30)
+                        except subprocess.TimeoutExpired:
+                            continue
                         if p.returncode == 0 and len(p.stdout) > 512 * 1024:
                             with open(out_kernel, "wb") as kf:
                                 kf.write(p.stdout)
@@ -1321,6 +1324,18 @@ def main() -> int:
                     else "🧪 <b>PHÒNG LAB MÁY ẢO DEBIAN — KIỂM ĐỊNH TOÀN BỘ ROM</b>\n━━━━━━━━━━━━━━━━━━━"
                 )
                 msg = f"{header}{tg_block}"
+                if len(msg) > 3900:
+                    safe_lines = []
+                    total_len = 0
+                    suffix = "\n<i>…(rút gọn do giới hạn 4096 ký tự Telegram)</i>"
+                    limit = 3900 - len(suffix)
+                    for ln in msg.splitlines():
+                        add = len(ln) + (1 if safe_lines else 0)
+                        if total_len + add > limit:
+                            break
+                        safe_lines.append(ln)
+                        total_len += add
+                    msg = "\n".join(safe_lines) + suffix
                 tg_res = run_cmd(
                     [
                         "curl", "-4", "-sS", "--fail-with-body", "--retry", "2", "-m", "15",
@@ -1328,7 +1343,7 @@ def main() -> int:
                         "--data-urlencode", f"chat_id={cid}",
                         "--data-urlencode", "parse_mode=HTML",
                         "--data-urlencode", "disable_web_page_preview=true",
-                        "--data-urlencode", f"text={msg[:3900]}",
+                        "--data-urlencode", f"text={msg}",
                     ],
                     timeout=25,
                 )

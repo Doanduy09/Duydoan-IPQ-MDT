@@ -88,7 +88,10 @@ jobs:
               for name, path in items:
                   ours = pkg_ver(gh_file(repo, path, branch))
                   theirs = pkg_ver(gh_file(up_repo, path, up_ref))
-                  status = "OK" if ours == theirs else "DRIFT"
+                  if ours == "?" or theirs == "?":
+                      status = "LOOKUP_ERROR"
+                  else:
+                      status = "OK" if ours == theirs else "DRIFT"
                   print(f"[{branch}] {name:12s}: ours={ours} | {up_repo}@{up_ref}={theirs} -> {status}")
                   if status == "DRIFT":
                       drifts.append(f"• <b>{branch}</b> <code>{name}</code>: <code>{ours}</code> → <code>{theirs}</code> ({up_repo})")

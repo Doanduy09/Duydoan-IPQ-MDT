@@ -120,6 +120,50 @@ GROUP_SPECS: dict[str, dict] = {
         "passwall": True,
         "title_base": "[25.12 · MT7986] Filogic AX4200/AX6000 · K6.12 mt_wifi HNAT/WED · PassWall2",
     },
+    "Duydoan-6.12-Filogic-MT7987-HNAT": {
+        "order": 8.2,
+        "family": "filogic-wed",
+        "family_label": "MediaTek Filogic 25.12 (K6.12 HNAT v5 / WED)",
+        "short_label": "25.12 · MT7987/7988 HNAT v5",
+        "branch": "filogic-wed-25.12",
+        "kernel": "6.12",
+        "accel": "MediaTek HNAT v5 (NETSYS V3)",
+        "passwall": False,
+        "title_base": "[25.12 · MT7987/7988] Filogic Wi-Fi 7 · K6.12 MediaTek HNAT v5 · Thuần",
+    },
+    "Duydoan-6.12-Filogic-MT7987-HNAT-Passwall": {
+        "order": 8.4,
+        "family": "filogic-wed",
+        "family_label": "MediaTek Filogic 25.12 (K6.12 HNAT v5 / WED)",
+        "short_label": "25.12 · MT7987/7988 HNAT v5",
+        "branch": "filogic-wed-25.12",
+        "kernel": "6.12",
+        "accel": "MediaTek HNAT v5 (NETSYS V3)",
+        "passwall": True,
+        "title_base": "[25.12 · MT7987/7988] Filogic Wi-Fi 7 · K6.12 MediaTek HNAT v5 · PassWall2",
+    },
+    "Duydoan-6.12-FullNSS-IPQ50xx": {
+        "order": 8.6,
+        "family": "qualcomm-nss",
+        "family_label": "Qualcomm IPQ Full-NSS 25.12 (K6.12)",
+        "short_label": "25.12 · IPQ50xx Full-NSS",
+        "branch": "qualcomm-nss-25.12",
+        "kernel": "6.12",
+        "accel": "Full-NSS 12.5",
+        "passwall": False,
+        "title_base": "[25.12 · IPQ50xx] Qualcomm Full-NSS 12.5 · K6.12 · Thuần",
+    },
+    "Duydoan-6.12-FullNSS-IPQ50xx-Passwall": {
+        "order": 8.8,
+        "family": "qualcomm-nss",
+        "family_label": "Qualcomm IPQ Full-NSS 25.12 (K6.12)",
+        "short_label": "25.12 · IPQ50xx Full-NSS",
+        "branch": "qualcomm-nss-25.12",
+        "kernel": "6.12",
+        "accel": "Full-NSS 12.5",
+        "passwall": True,
+        "title_base": "[25.12 · IPQ50xx] Qualcomm Full-NSS 12.5 · K6.12 · PassWall2",
+    },
     "Duydoan-6.12-FullNSS-IPQ60xx": {
         "order": 9,
         "family": "qualcomm-nss",
@@ -171,7 +215,7 @@ GROUP_SPECS: dict[str, dict] = {
         "short_label": "K6.18 · IPQ50xx",
         "branch": "master",
         "kernel": "6.18",
-        "accel": "NFTables Flow Offload + Bridger + BBR",
+        "accel": "NFTables Flow Offload + Bridger + BBR (Legacy)",
         "passwall": False,
         "title_base": "[K6.18 · IPQ50xx] Linksys MX/MR + GL-B3000/X2000 + Xiaomi AX6000/AX5400 · Thuần",
     },
@@ -182,7 +226,7 @@ GROUP_SPECS: dict[str, dict] = {
         "short_label": "K6.18 · IPQ50xx",
         "branch": "master-passwall",
         "kernel": "6.18",
-        "accel": "NFTables Flow Offload + Bridger + BBR",
+        "accel": "NFTables Flow Offload + Bridger + BBR (Legacy)",
         "passwall": True,
         "title_base": "[K6.18 · IPQ50xx] Linksys MX/MR + GL-B3000/X2000 + Xiaomi AX6000/AX5400 · PassWall2",
     },
@@ -259,7 +303,7 @@ GROUP_SPECS: dict[str, dict] = {
         "short_label": "K6.18 · MT7621",
         "branch": "master",
         "kernel": "6.18",
-        "accel": "NFTables Flow Offload + Bridger + BBR",
+        "accel": "MediaTek Frame-Engine PPE + Bridger + BBR",
         "passwall": False,
         "title_base": "[K6.18 · MT7621] ZBT-WG3526 (16M/32M) + Linksys EA/E + Xiaomi 3G/3 Pro/AC2100 + Zyxel NR7101 + vAP-120WD · Thuần",
     },
@@ -270,7 +314,7 @@ GROUP_SPECS: dict[str, dict] = {
         "short_label": "K6.18 · MT7621",
         "branch": "master-passwall",
         "kernel": "6.18",
-        "accel": "NFTables Flow Offload + Bridger + BBR",
+        "accel": "MediaTek Frame-Engine PPE + Bridger + BBR",
         "passwall": True,
         "title_base": "[K6.18 · MT7621] Xiaomi 3G/3 Pro/CR660x + EdgeRouter X + ER605 v2 · PassWall2",
     },
@@ -281,7 +325,7 @@ GROUP_SPECS: dict[str, dict] = {
         "short_label": "K6.18 · IPQ40xx",
         "branch": "master",
         "kernel": "6.18",
-        "accel": "NFTables Flow Offload + Bridger + BBR",
+        "accel": "NFTables Flow Offload + Bridger + BBR (Default No-NSS)",
         "passwall": False,
         "title_base": "[K6.18 · IPQ40xx] Linksys WHW/MR/EA + ZTE MF28x + GL.iNet + R619AC (G-Dock) · Thuần",
     },
@@ -292,7 +336,7 @@ GROUP_SPECS: dict[str, dict] = {
         "short_label": "K6.18 · IPQ40xx",
         "branch": "master-passwall",
         "kernel": "6.18",
-        "accel": "NFTables Flow Offload + Bridger + BBR",
+        "accel": "NFTables Flow Offload + Bridger + BBR (Default No-NSS)",
         "passwall": True,
         "title_base": "[K6.18 · IPQ40xx] Linksys WHW/MR/EA8300 + GL-A1300/B2200 + R619AC 128M · PassWall2",
     },
@@ -318,10 +362,22 @@ GROUP_SPECS: dict[str, dict] = {
         "passwall": True,
         "title_base": "[K6.18 · x86-64] Soft-Router & VM (UEFI+BIOS) · PassWall2",
     },
+    "Duydoan-Master-Airoha-EN7523": {
+        "order": 27,
+        "family": "airoha",
+        "family_label": "Airoha EN7523 (K6.18)",
+        "short_label": "K6.18 · EN7523",
+        "branch": "master",
+        "kernel": "6.18",
+        "accel": "Airoha Hardware PPE/NPU + MT7916 WED + Bridger",
+        "passwall": False,
+        "title_base": "[K6.18 · EN7523] Airoha EN7523 / EN7529 AX3000 Router · Thuần",
+    },
 }
 
 # Friendly search aliases for popular devices (matched case-insensitively)
 DEVICE_ALIASES: dict[str, list[str]] = {
+    "airoha_en7523-ax3000-router": ["EN7523", "Airoha EN7523", "EN7529", "AX3000 EN7523"],
     "wirelesstag_zx7981pd": ["ZX7981PD", "7981PD", "CPE 5G ZX7981PD", "WT-ZX7981PD"],
     "wirelesstag_zx7981pd-ubootmod": ["ZX7981PD U-BootMod", "7981PD OpenWrt Layout"],
     "wirelesstag_zx7981pd-stock": ["ZX7981PD Stock", "7981PD Stock U-Boot"],
@@ -942,6 +998,8 @@ def resolve_device_soc(
     if matches:
         return SOC_CANON[matches[-1].lower()]
     for gk in group_keys:
+        if "MT7987-HNAT" in gk:
+            return "MT7987"
         if "MT7986-HNAT-WED" in gk:
             return "MT7986A"
         if "MT7981-HNAT-WED" in gk:
@@ -954,6 +1012,8 @@ def resolve_device_soc(
             return "IPQ8074"
         if "IPQ60xx" in gk:
             return "IPQ6018"
+        if "EN7523" in gk:
+            return "EN7523"
     for tgt in targets:
         tl = tgt.lower()
         if "ramips/mt7621" in tl:
@@ -972,6 +1032,8 @@ def resolve_device_soc(
             return "IPQ5332"
         if "ipq40xx" in tl:
             return "IPQ4019"
+        if "airoha/en7523" in tl:
+            return "EN7523"
         if "rockchip" in tl:
             return "RK3568"
         if "mediatek/filogic" in tl:
@@ -1673,7 +1735,7 @@ def parse_releases_by_group(releases: list[dict]) -> dict[str, list[dict]]:
         if rel.get("draft") or rel.get("prerelease"):
             continue
         tag = str(rel.get("tag_name") or "")
-        if tag in ("ota-manifest", "app-manifest", "toolchain-cache"):
+        if tag in ("ota-manifest", "app-manifest", "toolchain-cache") or tag.startswith("ib-"):
             continue
         m = TAG_RE.fullmatch(tag)
         if not m:
@@ -1903,6 +1965,31 @@ def build_portal_dataset(repo: str, grouped: dict[str, list[dict]]) -> tuple[dic
         key=lambda k: (natural_sort_key(devices_map[k]["name"]), natural_sort_key(devices_map[k]["id"])),
     ):
         d = devices_map[dev_key]
+        # Suppress duplicate K6.18 mainline builds per (device, passwall) only when real SDK HNAT/NSS files exist
+        sdk_filogic_pw = {
+            bool(groups_out[b["g"]]["passwall"])
+            for b in d["builds"]
+            if groups_out[b["g"]]["family"] == "filogic-wed" and b.get("f")
+        }
+        sdk_nss_pw = {
+            bool(groups_out[b["g"]]["passwall"])
+            for b in d["builds"]
+            if groups_out[b["g"]]["family"] == "qualcomm-nss" and b.get("f")
+        }
+        if sdk_filogic_pw or sdk_nss_pw:
+            kept = []
+            for b in d["builds"]:
+                grp = groups_out[b["g"]]
+                bfam = grp["family"]
+                bpw = bool(grp["passwall"])
+                if bfam == "filogic-k618" and bpw in sdk_filogic_pw:
+                    continue
+                if bfam == "qualcomm-k618" and bpw in sdk_nss_pw:
+                    continue
+                kept.append(b)
+            if kept:
+                d["builds"] = kept
+                d["families"] = {groups_out[b["g"]]["family"] for b in kept}
         fams = sorted(d["families"])
         d["builds"].sort(key=lambda b: b["g"])
         soc_str = resolve_device_soc(
@@ -1951,7 +2038,7 @@ def build_portal_dataset(repo: str, grouped: dict[str, list[dict]]) -> tuple[dic
             "devices": len(devices_out),
             "groups": len(groups_out),
             "variants": sum(len(d["builds"]) for d in devices_out),
-            "files": total_files,
+            "files": sum(len(b["f"]) for d in devices_out for b in d["builds"]),
         },
         "groups": groups_out,
         "devices": devices_out,
@@ -2369,12 +2456,16 @@ def main() -> int:
         html_txt = idx_html.read_text(encoding="utf-8")
         css_f = out_dir / "styles.css"
         js_f = out_dir / "app.js"
+        adv_f = out_dir / "advisor.js"
         if css_f.is_file():
             ch = hashlib.sha256(css_f.read_bytes()).hexdigest()[:10]
-            html_txt = html_txt.replace('href="styles.css"', f'href="styles.css?v={ch}"')
+            html_txt = re.sub(r'href="styles\.css(?:\?v=[^"]*)?"', f'href="styles.css?v={ch}"', html_txt)
         if js_f.is_file():
             jh = hashlib.sha256(js_f.read_bytes()).hexdigest()[:10]
-            html_txt = html_txt.replace('src="app.js"', f'src="app.js?v={jh}"')
+            html_txt = re.sub(r'src="app\.js(?:\?v=[^"]*)?"', f'src="app.js?v={jh}"', html_txt)
+        if adv_f.is_file():
+            ah = hashlib.sha256(adv_f.read_bytes()).hexdigest()[:10]
+            html_txt = re.sub(r'src="advisor\.js(?:\?v=[^"]*)?"', f'src="advisor.js?v={ah}"', html_txt)
         idx_html.write_text(html_txt, encoding="utf-8")
     data_dir = out_dir / "data"
     data_dir.mkdir(parents=True, exist_ok=True)
