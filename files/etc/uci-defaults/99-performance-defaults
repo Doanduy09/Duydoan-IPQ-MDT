@@ -1,7 +1,16 @@
 #!/bin/sh
 # [VERIFIED-GOLDEN: part2-soc-offload-defaults | 2026-12-03 | DO NOT MODIFY UNLESS TARGETED]
+_dt_compat_has() {
+    local pat="$1" f
+    for f in /sys/firmware/devicetree/base/compatible /proc/device-tree/compatible; do
+        [ -r "$f" ] || continue
+        tr '\0' '\n' < "$f" 2>/dev/null | grep -qiE "$pat" && return 0
+    done
+    return 1
+}
+
 # 1. Tang toc phan cung theo kien truc (tach biet Qualcomm NSS, MediaTek mt_wifi+HNAT, va mt76 PPE/WED)
-if grep -qiE "mediatek|mt798|airoha,en7523|airoha,an758" /proc/cpuinfo /sys/firmware/devicetree/base/compatible 2>/dev/null; then
+if _dt_compat_has "mediatek|mt798|airoha,en7523|airoha,an758" || grep -qiE "mediatek|mt798|airoha,en7523|airoha,an758" /proc/cpuinfo 2>/dev/null; then
     if [ -d /sys/module/mt_wifi ] || [ -d /sys/module/mtkhnat ] || [ -e "/lib/modules/$(uname -r)/mtkhnat.ko" ] || [ -x /sbin/mtkhnat ] || ls /etc/modules.d/*mt_wifi* >/dev/null 2>&1 || ls /etc/modules.d/*hnat* >/dev/null 2>&1; then
         # MediaTek proprietary mt_wifi + mtk_hnat/WARP: tat fw4 flow_offloading & bridger/packet_steering de HNAT/SMP doc quyen
         uci -q set network.globals.packet_steering='0'
@@ -14,7 +23,7 @@ if grep -qiE "mediatek|mt798|airoha,en7523|airoha,an758" /proc/cpuinfo /sys/firm
         uci -q set firewall.@defaults[0].flow_offloading='1'
         uci -q set firewall.@defaults[0].flow_offloading_hw='1'
         [ -x /etc/init.d/bridger ] && /etc/init.d/bridger enable >/dev/null 2>&1
-        if grep -qiE "mt798[1678]|filogic|airoha,en7523|airoha,an758" /sys/firmware/devicetree/base/compatible 2>/dev/null; then
+        if _dt_compat_has "mt798[1678]|filogic|airoha,en7523|airoha,an758"; then
             total_ram_kb=$(awk '/MemTotal/ {print $2}' /proc/meminfo 2>/dev/null || echo 524288)
             if [ "${total_ram_kb:-0}" -ge 360000 ]; then
                 mkdir -p /etc/modules.d 2>/dev/null
@@ -26,7 +35,7 @@ if grep -qiE "mediatek|mt798|airoha,en7523|airoha,an758" /proc/cpuinfo /sys/firm
             fi
         fi
     fi
-elif grep -qiE "ipq95|ipq53|ipq807|ipq60|ipq50|ipq40|qualcomm|qcom" /proc/cpuinfo /sys/firmware/devicetree/base/compatible 2>/dev/null; then
+elif _dt_compat_has "ipq95|ipq53|ipq807|ipq60|ipq50|ipq40|qualcomm|qcom" || grep -qiE "ipq95|ipq53|ipq807|ipq60|ipq50|ipq40|qualcomm|qcom" /proc/cpuinfo 2>/dev/null; then
     if [ -x /etc/init.d/qca-nss-ecm ] || [ -d /sys/module/qca_nss_drv ] || ls /etc/modules.d/*qca-nss* >/dev/null 2>&1; then
         # Qualcomm IPQ Full-NSS: BAT BUOC tat fw4 nf_flow_table & packet_steering de qca-nss-ecm doc quyen tang toc phan cung
         uci -q set network.globals.packet_steering='0'
@@ -63,7 +72,7 @@ fi
 uci -q commit firewall
 if [ -r /sys/block/zram0/comp_algorithm ]; then
     zalgo=""
-    if { [ "$(uname -m 2>/dev/null)" = "x86_64" ] || grep -qi rockchip /proc/device-tree/compatible /sys/firmware/devicetree/base/compatible 2>/dev/null; } && grep -qw zstd /sys/block/zram0/comp_algorithm 2>/dev/null; then
+    if { [ "$(uname -m 2>/dev/null)" = "x86_64" ] || _dt_compat_has "rockchip"; } && grep -qw zstd /sys/block/zram0/comp_algorithm 2>/dev/null; then
         zalgo="zstd"
     elif grep -qw lzo-rle /sys/block/zram0/comp_algorithm 2>/dev/null; then
         zalgo="lzo-rle"

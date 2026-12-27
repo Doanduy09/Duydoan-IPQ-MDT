@@ -56,8 +56,11 @@ jobs:
           repo = os.environ["REPO"]
           self_id = int(os.environ.get("SELF_RUN_ID", "0") or 0)
           out_p = os.environ["GITHUB_OUTPUT"]
+          def write_out(line: str) -> None:
+              with open(out_p, "a", encoding="utf-8") as fh:
+                  fh.write(line)
           if ev != "schedule":
-              open(out_p, "a").write("should_run=true\n")
+              write_out("should_run=true\n")
               raise SystemExit(0)
           now_utc = datetime.datetime.now(datetime.timezone.utc)
           try:
@@ -69,7 +72,7 @@ jobs:
               )
           except Exception as exc:
               print(f"[DEDUP WARN] Run list lookup failed ({exc}); proceeding fail-open.")
-              open(out_p, "a").write("should_run=true\n")
+              write_out("should_run=true\n")
               raise SystemExit(0)
 
           def did_phase2_succeed(run_id: int) -> bool:
@@ -91,7 +94,8 @@ jobs:
               rid = int(r.get("databaseId") or 0)
               if rid == self_id or rid <= 0:
                   continue
-              if r.get("event") != "schedule":
+              ev_other = str(r.get("event") or "")
+              if ev_other not in ("schedule", "workflow_dispatch"):
                   continue
               if "DRY-RUN" in str(r.get("displayTitle") or ""):
                   continue
@@ -102,17 +106,17 @@ jobs:
               st = str(r.get("status") or "")
               conc = str(r.get("conclusion") or "")
               if st != "completed":
-                  # Deterministic tie-breaker: earlier/lower run_id wins; newer duplicate fast-exits
+                  # Active non-dry-run schedule or manual nightly holds the orchestrator lock.
                   if self_id <= 0 or rid < self_id:
-                      print(f"[DEDUP] Fast-exiting delayed schedule run {self_id}: earlier schedule run {rid} already active ({st}, {age_h:.1f}h ago).")
-                      open(out_p, "a").write("should_run=false\n")
+                      print(f"[DEDUP] Fast-exiting delayed schedule run {self_id}: earlier {ev_other} run {rid} already active ({st}, {age_h:.1f}h ago).")
+                      write_out("should_run=false\n")
                       raise SystemExit(0)
                   continue
-              if conc == "success" and did_phase2_succeed(rid):
+              if ev_other == "schedule" and conc == "success" and did_phase2_succeed(rid):
                   print(f"[DEDUP] Fast-exiting delayed schedule run {self_id}: schedule run {rid} already completed Phase 2 {age_h:.1f}h ago.")
-                  open(out_p, "a").write("should_run=false\n")
+                  write_out("should_run=false\n")
                   raise SystemExit(0)
-          open(out_p, "a").write("should_run=true\n")
+          write_out("should_run=true\n")
           PYDEDUP
 
   trial_sync:
@@ -312,13 +316,15 @@ jobs:
               (
                   "build-filogic-wed-25.12.yml",
                   "filogic-wed-25.12",
-                  4,
+                  6,
                   {"target": "all", "passwall": "both", "release": "true"},
                   [
                       "Duydoan-6.12-Filogic-MT7981-HNAT-WED-",
                       "Duydoan-6.12-Filogic-MT7981-HNAT-WED-Passwall-",
                       "Duydoan-6.12-Filogic-MT7986-HNAT-WED-",
                       "Duydoan-6.12-Filogic-MT7986-HNAT-WED-Passwall-",
+                      "Duydoan-6.12-Filogic-MT7987-HNAT-",
+                      "Duydoan-6.12-Filogic-MT7987-HNAT-Passwall-",
                   ],
               ),
               (
@@ -334,9 +340,11 @@ jobs:
               (
                   "build-qualcomm-nss-25.12.yml",
                   "qualcomm-nss-25.12",
-                  4,
+                  6,
                   {"target": "all", "passwall": "both", "release": "true"},
                   [
+                      "Duydoan-6.12-FullNSS-IPQ50xx-",
+                      "Duydoan-6.12-FullNSS-IPQ50xx-Passwall-",
                       "Duydoan-6.12-FullNSS-IPQ60xx-",
                       "Duydoan-6.12-FullNSS-IPQ60xx-Passwall-",
                       "Duydoan-6.12-FullNSS-IPQ807x-",
@@ -372,6 +380,8 @@ jobs:
               "Duydoan-Master-Passwall-x86-64-",
               "Duydoan-Master-Rockchip-ARMv8-All-",
               "Duydoan-Master-Passwall-Rockchip-ARMv8-All-",
+              "Duydoan-6.12-FullNSS-IPQ50xx-",
+              "Duydoan-6.12-FullNSS-IPQ50xx-Passwall-",
               "Duydoan-6.12-FullNSS-IPQ60xx-",
               "Duydoan-6.12-FullNSS-IPQ60xx-Passwall-",
               "Duydoan-6.12-FullNSS-IPQ807x-",
@@ -380,6 +390,8 @@ jobs:
               "Duydoan-6.12-Filogic-MT7981-HNAT-WED-Passwall-",
               "Duydoan-6.12-Filogic-MT7986-HNAT-WED-",
               "Duydoan-6.12-Filogic-MT7986-HNAT-WED-Passwall-",
+              "Duydoan-6.12-Filogic-MT7987-HNAT-",
+              "Duydoan-6.12-Filogic-MT7987-HNAT-Passwall-",
               "Duydoan-WiFi7-QualcommBE-IPQ95xx-",
               "Duydoan-WiFi7-QualcommBE-IPQ95xx-Passwall-",
               "Duydoan-WiFi7-QualcommBE-IPQ53xx-",
@@ -496,17 +508,20 @@ jobs:
               return rpath == ".github/workflows/nightly-orchestrator.yml" or rpath.endswith("/nightly-orchestrator.yml")
 
           def count_effective_child_jobs(tracked):
-              runs_data = gh_api_json(f"repos/{REPO}/actions/runs?status=in_progress&per_page=100")
-              if runs_data is None:
-                  return len(tracked), 99, 1
-              extra_rids = {
-                  int(r["id"]) for r in runs_data.get("workflow_runs", [])
-                  if not is_self_orchestrator_run(r)
-                  and int(r["id"]) not in tracked
-                  and r.get("status") == "in_progress"
-              }
+              # Query queued first so a run starting between snapshots is counted once.
+              costs = dict(tracked)
+              matrix_cost = {wf: cost for wf, _, cost, _, _ in FULL_QUEUE}
+              for status in ("queued", "in_progress"):
+                  runs = gh_paginated_list(f"repos/{REPO}/actions/runs?status={status}&per_page=100", "workflow_runs")
+                  if runs is None:
+                      return len(tracked), 99, 1
+                  for run in runs:
+                      if is_self_orchestrator_run(run):
+                          continue
+                      workflow = str(run.get("path") or "").split("@", 1)[0].rsplit("/", 1)[-1]
+                      costs.setdefault(int(run["id"]), matrix_cost.get(workflow, 1))
               tracked_active, effective_jobs, api_errs = 0, 0, 0
-              for rid, exp_cost in list(tracked.items()) + [(r, 1) for r in sorted(extra_rids)]:
+              for rid, exp_cost in costs.items():
                   info = gh_api_json(f"repos/{REPO}/actions/runs/{rid}")
                   if info is None:
                       if rid in tracked:
@@ -523,8 +538,12 @@ jobs:
                       effective_jobs += max(exp_cost, 1)
                       api_errs += 1
                       continue
-                  unfinished = sum(1 for j in jobs if j.get("status") != "completed")
-                  effective_jobs += max(unfinished, exp_cost if (len(jobs) <= 1 and rid in tracked) else 1)
+                  # Jobs blocked by concurrency or approval do not request a runner.
+                  unfinished = sum(j.get("status") not in ("completed", "pending", "waiting") for j in jobs)
+                  if rid not in tracked and not unfinished and any(j.get("status") in ("pending", "waiting") for j in jobs):
+                      continue
+                  # A manual build may still be planning its matrix just like a nightly build.
+                  effective_jobs += max(unfinished, exp_cost if len(jobs) <= 1 else 1)
               return tracked_active, effective_jobs, api_errs
 
           def is_non_firmware_path(p, own_wf):
@@ -547,7 +566,7 @@ jobs:
                   if rel.get("draft") or rel.get("prerelease"):
                       continue
                   tag = str(rel.get("tag_name") or "")
-                  if tag in ("ota-manifest", "app-manifest", "toolchain-cache"):
+                  if tag in ("ota-manifest", "app-manifest", "toolchain-cache") or tag.startswith("ib-"):
                       continue
                   m = GENERATED_TAG_RE.fullmatch(tag)
                   if not m:
@@ -576,12 +595,19 @@ jobs:
               skipped_info = []
               for wf, branch, cost, inputs_dict, grp_list in FULL_QUEUE:
                   cand = CANDIDATES.get(branch) if isinstance(CANDIDATES, dict) else None
-                  if isinstance(cand, dict) and SHA40_RE.fullmatch(str(cand.get("candidate_sha", ""))) and str(cand.get("trial_ref", "")).startswith(f"refs/sync-trials/{branch}"):
-                      c_inputs = dict(inputs_dict)
-                      c_inputs["candidate_sha"] = str(cand["candidate_sha"]).lower()
-                      c_inputs["candidate_ref"] = str(cand["trial_ref"])
-                      active_q.append((wf, cost, c_inputs, grp_list, f"{branch}: candidate@{str(cand['candidate_sha'])[:8]}"))
-                      continue
+                  cand_sha = str(cand.get("candidate_sha", "")).lower() if isinstance(cand, dict) else ""
+                  cand_ref = str(cand.get("trial_ref", "")) if isinstance(cand, dict) else ""
+                  cand_re = re.compile(rf"^refs/(?:sync-trials|device-trials|autofix|modem-trials)/{re.escape(branch)}/[A-Za-z0-9._-]+$")
+                  if SHA40_RE.fullmatch(cand_sha) and cand_re.fullmatch(cand_ref):
+                      live_ref = gh_api_json(f"repos/{REPO}/git/ref/{cand_ref.removeprefix('refs/')}") or {}
+                      live_sha = str((live_ref.get("object") or {}).get("sha") or "").strip().lower()
+                      if live_sha == cand_sha:
+                          c_inputs = dict(inputs_dict)
+                          c_inputs["candidate_sha"] = cand_sha
+                          c_inputs["candidate_ref"] = cand_ref
+                          active_q.append((wf, cost, c_inputs, grp_list, f"{branch}: candidate@{cand_sha[:8]}"))
+                          continue
+                      log(f"[WARN] Stale candidate ref {cand_ref}: live={live_sha[:8] or 'missing'} expected={cand_sha[:8]} -> falling back to LKG")
                   if force_all:
                       active_q.append((wf, cost, inputs_dict, grp_list, f"{branch}: force_all=true"))
                       continue
@@ -711,7 +737,12 @@ jobs:
                   next_pending = []
                   for wf, cost, inputs_dict in pending:
                       if eff + cost <= MAX_CHILD_JOBS:
-                          rid = dispatch_exact(wf, inputs_dict)
+                          try:
+                              rid = dispatch_exact(wf, inputs_dict)
+                          except Exception as exc:
+                              log(f"[WARN] dispatch_exact failed for {wf} ({exc}); keeping in pending queue for retry.")
+                              next_pending.append((wf, cost, inputs_dict))
+                              continue
                           tracked[rid] = cost
                           if "candidate_sha" in inputs_dict and "candidate_ref" in inputs_dict:
                               br_match = next((b for w, b, _, _, _ in FULL_QUEUE if w == wf), "")
@@ -838,7 +869,12 @@ jobs:
                   log(f"[CANDIDATE BLOCKED] {br} run={rid} status={st} conclusion={conc} -> keeping LKG {bsha[:8]}")
                   lines.append(f"🛡️ Candidate `{br}` (`{csha[:8]}`) bị chặn (`{conc}`), <b>giữ nguyên LKG `{bsha[:8]}`</b>.")
                   send_tg(f"🛡️ <b>[Pure Option D — BLOCKED]</b> Candidate nhánh <code>{br}</code> (<code>{csha[:8]}</code>) lỗi (<code>{conc}</code>) -> <b>Giữ nguyên bản LKG cũ</b> (<code>{bsha[:8]}</code>)!")
-              gh_cmd(["api", "-X", "DELETE", f"repos/{REPO}/git/refs/{tref_api}"], retries=1)
+              cur_tref = gh_api_json(f"repos/{REPO}/git/ref/{tref_api}") or {}
+              cur_tref_sha = str((cur_tref.get("object") or {}).get("sha") or "").strip().lower()
+              if cur_tref_sha == csha:
+                  gh_cmd(["api", "-X", "DELETE", f"repos/{REPO}/git/refs/{tref_api}"], retries=1)
+              elif cur_tref_sha:
+                  log(f"[CAS DELETE SKIP] {tref} moved: expected={csha[:8]} actual={cur_tref_sha[:8]}")
 
           for wf, _cost, _inputs in pending:
               failed += 1
@@ -884,8 +920,12 @@ jobs:
               else:
                   run_board_catalog_with_rebase_retry("STEP 3.5/4")
                   log(f">>> [STEP 4/4] All {len(QUEUE)}/{len(QUEUE)} scheduled builds & {total_exp_g}/{total_exp_g} release groups verified -> Dispatching Auto-Clean.yml...")
-                  ac_id = dispatch_exact("Auto-Clean.yml", {})
-                  clean_note = f"Triggered ({total_exp_g}/{total_exp_g} verified, run={ac_id})"
+                  try:
+                      ac_id = dispatch_exact("Auto-Clean.yml", {})
+                      clean_note = f"Triggered ({total_exp_g}/{total_exp_g} verified, run={ac_id})"
+                  except Exception as exc:
+                      log(f"[WARN] Auto-Clean.yml dispatch failed: {exc}")
+                      clean_note = f"Dispatch failed ({exc})"
           else:
               log(f">>> [STEP 4/4] Skipping Auto-Clean.yml (failed={failed}, tracked={len(tracked)}/{len(QUEUE)}, missing_groups={len(missing_g)}, fallback={fb_conc})")
               clean_note = "Skipped to preserve rollback"

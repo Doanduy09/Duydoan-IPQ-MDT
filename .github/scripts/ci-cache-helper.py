@@ -82,6 +82,7 @@ CCACHE_ACTIVE_PREFIXES = (
     "ccache-v2-master-ramips-mt7621-",
     "ccache-v2-master-ipq40xx-generic-",
     "ccache-v2-master-x86-64-",
+    "ccache-v2-master-airoha-en7523-",
     "ccache-v2-master-passwall-mediatek-filogic-",
     "ccache-v2-master-passwall-mediatek-mt7622-",
     "ccache-v2-master-passwall-qualcommax-ipq50xx-",
@@ -90,6 +91,8 @@ CCACHE_ACTIVE_PREFIXES = (
     "ccache-v2-master-passwall-x86-64-",
     "ccache-v2-filogic-wed-25.12-mediatek-filogic-mt7981-",
     "ccache-v2-filogic-wed-25.12-mediatek-filogic-mt7986-",
+    "ccache-v2-filogic-wed-25.12-mediatek-filogic-mt7987-",
+    "ccache-v2-qualcomm-nss-25.12-qualcomm-ipq50xx-",
     "ccache-v2-qualcomm-nss-25.12-qualcomm-ipq60xx-",
     "ccache-v2-qualcomm-nss-25.12-qualcomm-ipq807x-",
     "ccache-v2-qualcommbe-wifi7-qualcommbe-ipq95xx-",
@@ -114,6 +117,7 @@ LEGACY_TO_V2_MAP = {
     "wrt-master-passwall-x86-64-": ("ccache-v2-master-passwall-x86-64-",),
     "wrt612-filogic-wed-25.12-mediatek-filogic-mt7981-": ("ccache-v2-filogic-wed-25.12-mediatek-filogic-mt7981-",),
     "wrt612-filogic-wed-25.12-mediatek-filogic-mt7986-": ("ccache-v2-filogic-wed-25.12-mediatek-filogic-mt7986-",),
+    "wrt612-filogic-wed-25.12-mediatek-filogic-mt7987-": ("ccache-v2-filogic-wed-25.12-mediatek-filogic-mt7987-",),
     "wrt612-qualcomm-nss-25.12-qualcomm-ipq60xx-": ("ccache-v2-qualcomm-nss-25.12-qualcomm-ipq60xx-",),
     "wrt612-qualcomm-nss-25.12-qualcomm-ipq807x-": ("ccache-v2-qualcomm-nss-25.12-qualcomm-ipq807x-",),
     "wrt618-qualcommbe-wifi7-qualcommbe-ipq95xx-": ("ccache-v2-qualcommbe-wifi7-qualcommbe-ipq95xx-",),
@@ -786,8 +790,12 @@ def cmd_rollover(args: argparse.Namespace) -> int:
                 f"https://api.github.com/repos/{repo}",
                 headers={"Authorization": f"Bearer {rel_tok}", "Accept": "application/vnd.github+json", "User-Agent": "duydoan-cache-helper"},
             )
-            with urllib.request.urlopen(req, timeout=15):
-                pass
+            with urllib.request.urlopen(req, timeout=15) as resp:
+                rdata = json.loads(resp.read().decode("utf-8", errors="ignore") or "{}")
+                if not bool((rdata.get("permissions") or {}).get("push")):
+                    print("::warning::RELEASE_TOKEN lacks push permission; falling back to GITHUB_TOKEN", flush=True)
+                    rel_tok = fb_tok
+                    pub_env["REL_TOKEN"] = fb_tok
         except urllib.error.HTTPError as exc:
             if exc.code in (401, 403):
                 print("::warning::RELEASE_TOKEN invalid/expired; falling back to GITHUB_TOKEN", flush=True)
