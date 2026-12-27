@@ -113,8 +113,8 @@ jobs:
           DEFAULT_BRANCH: ${{ github.event.repository.default_branch || 'master' }}
         run: |
           if [[ -n "$CANDIDATE_SHA" || -n "$CANDIDATE_REF" ]]; then
-            if [[ ! "$CANDIDATE_SHA" =~ ^[0-9a-f]{40}$ || ( "$CANDIDATE_REF" != "refs/sync-trials/$SOURCE_BRANCH" && "$CANDIDATE_REF" != refs/sync-trials/"$SOURCE_BRANCH"/* ) ]]; then
-              echo "::error::Invalid candidate_sha/candidate_ref: expected 40-char lowercase SHA and refs/sync-trials/$SOURCE_BRANCH[/*]" >&2
+            if [[ ! "$CANDIDATE_SHA" =~ ^[0-9a-f]{40}$ || ! "$CANDIDATE_REF" =~ ^refs/(sync-trials|device-trials|autofix|modem-trials)/"${SOURCE_BRANCH}"/[A-Za-z0-9._-]+$ ]]; then
+              echo "::error::Invalid candidate_sha/candidate_ref: expected 40-char lowercase SHA and refs/(sync-trials|device-trials|autofix|modem-trials)/$SOURCE_BRANCH/<id>" >&2
               exit 1
             fi
             repo_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git"
@@ -644,8 +644,10 @@ jobs:
           before_dl=$(python3 .github/scripts/ci-cache-helper.py count-eligible-dl --dl-dir dl)
           if [ "${{ steps.tc-cache.outputs.toolchain_hit }}" = "true" ]; then
             goals=(package/download target/download)
+            [ -x staging_dir/host/bin/mkhash ] || goals=(tools/mkhash/compile "${goals[@]}")
+            [ -x staging_dir/host/bin/zstd ] || goals=(tools/zstd/compile "${goals[@]}")
           else
-            goals=(tools/flock/compile tools/zstd/compile tools/download toolchain/download package/download target/download)
+            goals=(tools/flock/compile tools/mkhash/compile tools/zstd/compile tools/download toolchain/download package/download target/download)
           fi
           for goal in "${goals[@]}"; do
             dl_ok=0
@@ -806,7 +808,7 @@ jobs:
           echo "status=success" >> "$GITHUB_OUTPUT"
 
       - name: Upload Staged ImageBuilder Artifact (1d)
-        if: steps.organize.outputs.status == 'success' && steps.organize.outputs.ib_staged == 'true' && matrix.passwall == false
+        if: steps.organize.outputs.status == 'success' && steps.organize.outputs.ib_staged == 'true' && inputs.release != false && inputs.modem_revision == '' && matrix.passwall == false
         continue-on-error: true
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
@@ -958,7 +960,7 @@ jobs:
     if: ${{ needs.build.result == 'success' && (github.event_name != 'workflow_dispatch' || inputs.release != false) }}
     concurrency:
       group: duydoan-release-mutation
-      cancel-in-progress: false
+      queue: max
     runs-on: ubuntu-latest
     timeout-minutes: 60
     permissions:
@@ -1270,7 +1272,7 @@ jobs:
         run: python3 "$GITHUB_WORKSPACE/.github/scripts/ci-cache-helper.py" rollover --repo "$GH_REPO" --run-id "${{ github.run_id }}"
 
       - name: Publish Staged ImageBuilders to ib-* Releases
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && needs.build.result == 'success' && inputs.release != false && inputs.modem_revision == '' }}
         continue-on-error: true
         timeout-minutes: 10
         env:
@@ -1285,8 +1287,26 @@ jobs:
           repo = os.environ["GH_REPO"]
           run_id = os.environ["RUN_ID"]
           run_att = os.environ["RUN_ATTEMPT"]
-          pat = re.compile(rf"^ib-stage-(Duydoan-6\.12-(?:Filogic-MT798[16]-HNAT-WED|FullNSS-IPQ(?:60xx|807x)))-r{re.escape(run_id)}-a{re.escape(run_att)}$")
-          res = subprocess.run(["gh", "api", f"repos/{repo}/actions/runs/{run_id}/artifacts?per_page=100"], check=True, capture_output=True, text=True)
+          pat = re.compile(rf"^ib-stage-(Duydoan-6\.12-(?:Filogic-MT798[16]-HNAT-WED|Filogic-MT7987-HNAT|FullNSS-IPQ(?:50xx|60xx|807x)))-r{re.escape(run_id)}-a{re.escape(run_att)}$")
+          import urllib.request, urllib.error
+          art_env = os.environ.copy()
+          fb_tok = (art_env.get("ART_TOKEN") or art_env.get("FALLBACK_GITHUB_TOKEN") or "").strip()
+          if fb_tok:
+              art_env["GH_TOKEN"] = fb_tok
+          rel_tok = (os.environ.get("GH_TOKEN") or "").strip()
+          if rel_tok and fb_tok and rel_tok != fb_tok:
+              try:
+                  req = urllib.request.Request(f"https://api.github.com/repos/{repo}", headers={"Authorization": f"Bearer {rel_tok}", "Accept": "application/vnd.github+json", "User-Agent": "duydoan-ib-pub"})
+                  with urllib.request.urlopen(req, timeout=15) as resp:
+                      rdata = json.loads(resp.read().decode("utf-8", errors="ignore") or "{}")
+                      if not bool((rdata.get("permissions") or {}).get("push")):
+                          os.environ["GH_TOKEN"] = fb_tok
+              except urllib.error.HTTPError as exc:
+                  if exc.code in (401, 403):
+                      os.environ["GH_TOKEN"] = fb_tok
+              except Exception:
+                  pass
+          res = subprocess.run(["gh", "api", f"repos/{repo}/actions/runs/{run_id}/artifacts?per_page=100"], check=True, capture_output=True, text=True, env=art_env)
           artifacts = json.loads(res.stdout).get("artifacts") or []
           matched = [(m.group(1), a["name"]) for a in artifacts if not a.get("expired") and (m := pat.fullmatch(a["name"]))]
           if not matched:
@@ -1296,7 +1316,7 @@ jobs:
               tag = f"ib-{prefix}"
               with tempfile.TemporaryDirectory() as td:
                   d = Path(td)
-                  subprocess.run(["gh", "run", "download", run_id, "--repo", repo, "--name", aname, "--dir", str(d)], check=True)
+                  subprocess.run(["gh", "run", "download", run_id, "--repo", repo, "--name", aname, "--dir", str(d)], check=True, env=art_env)
                   subprocess.run(["sha256sum", "--check", "SHA256SUMS"], cwd=d, check=True)
                   import random, time
                   all_paths = sorted(p for p in d.iterdir() if p.is_file())

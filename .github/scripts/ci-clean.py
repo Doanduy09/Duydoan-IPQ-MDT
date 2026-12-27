@@ -36,6 +36,7 @@ ACTIVE_CACHE_PREFIXES = sorted(
         "ccache-v2-master-ramips-mt7621-",
         "ccache-v2-master-ipq40xx-generic-",
         "ccache-v2-master-x86-64-",
+        "ccache-v2-master-airoha-en7523-",
         "ccache-v2-master-passwall-mediatek-filogic-",
         "ccache-v2-master-passwall-mediatek-mt7622-",
         "ccache-v2-master-passwall-qualcommax-ipq50xx-",
@@ -44,7 +45,9 @@ ACTIVE_CACHE_PREFIXES = sorted(
         "ccache-v2-master-passwall-x86-64-",
         "ccache-v2-filogic-wed-25.12-mediatek-filogic-mt7981-",
         "ccache-v2-filogic-wed-25.12-mediatek-filogic-mt7986-",
+        "ccache-v2-filogic-wed-25.12-mediatek-filogic-mt7987-",
         "ccache-v2-qualcomm-nss-25.12-qualcomm-ipq60xx-",
+        "ccache-v2-qualcomm-nss-25.12-qualcomm-ipq50xx-",
         "ccache-v2-qualcomm-nss-25.12-qualcomm-ipq807x-",
         "ccache-v2-qualcommbe-wifi7-qualcommbe-ipq95xx-",
         "ccache-v2-qualcommbe-wifi7-qualcommbe-ipq53xx-",
@@ -70,6 +73,7 @@ LEGACY_TO_V2_MAP = {
     "wrt-master-passwall-x86-64-": ("ccache-v2-master-passwall-x86-64-",),
     "wrt612-filogic-wed-25.12-mediatek-filogic-mt7981-": ("ccache-v2-filogic-wed-25.12-mediatek-filogic-mt7981-",),
     "wrt612-filogic-wed-25.12-mediatek-filogic-mt7986-": ("ccache-v2-filogic-wed-25.12-mediatek-filogic-mt7986-",),
+    "wrt612-filogic-wed-25.12-mediatek-filogic-mt7987-": ("ccache-v2-filogic-wed-25.12-mediatek-filogic-mt7987-",),
     "wrt612-qualcomm-nss-25.12-qualcomm-ipq60xx-": ("ccache-v2-qualcomm-nss-25.12-qualcomm-ipq60xx-",),
     "wrt612-qualcomm-nss-25.12-qualcomm-ipq807x-": ("ccache-v2-qualcomm-nss-25.12-qualcomm-ipq807x-",),
     "wrt618-qualcommbe-wifi7-qualcommbe-ipq95xx-": ("ccache-v2-qualcommbe-wifi7-qualcommbe-ipq95xx-",),
@@ -84,7 +88,7 @@ def probe_and_fallback_github_token(repo: str) -> None:
     if not cur_tok or not fb_tok or cur_tok == fb_tok:
         return
 
-    def _chk(tok: str) -> int:
+    def _chk(tok: str) -> tuple[int, bool]:
         url = f"https://api.github.com/repos/{repo}" if repo else "https://api.github.com/rate_limit"
         req = urllib.request.Request(
             url,
@@ -97,16 +101,21 @@ def probe_and_fallback_github_token(repo: str) -> None:
         )
         try:
             with urllib.request.urlopen(req, timeout=15) as resp:
-                return int(resp.status)
+                data = json.loads(resp.read().decode("utf-8", errors="ignore") or "{}")
+                can_push = True if not repo else bool((data.get("permissions") or {}).get("push"))
+                return int(resp.status), can_push
         except urllib.error.HTTPError as exc:
-            return int(exc.code)
+            return int(exc.code), False
         except Exception:
-            return 0
+            return 0, False
 
-    if _chk(cur_tok) in (401, 403) and _chk(fb_tok) == 200:
-        print("::warning::RELEASE_TOKEN invalid/expired; falling back to GITHUB_TOKEN", flush=True)
-        os.environ["GH_TOKEN"] = fb_tok
-        os.environ["GITHUB_TOKEN"] = fb_tok
+    cur_code, cur_push = _chk(cur_tok)
+    if cur_code in (401, 403) or (cur_code == 200 and not cur_push):
+        fb_code, fb_push = _chk(fb_tok)
+        if fb_code == 200 and (fb_push or not repo):
+            print("::warning::RELEASE_TOKEN invalid/expired/read-only; falling back to GITHUB_TOKEN", flush=True)
+            os.environ["GH_TOKEN"] = fb_tok
+            os.environ["GITHUB_TOKEN"] = fb_tok
 
 
 def _gh_env_for_cmd(cmd_args) -> dict[str, str]:
@@ -280,7 +289,7 @@ def _get_published_max_rid_by_prefix(repo: str) -> dict[str, int]:
         if r.get("isDraft") or r.get("isPrerelease"):
             continue
         tag = str(r.get("tagName") or "")
-        if tag in {"ota-manifest", "app-manifest", "toolchain-cache"}:
+        if tag in {"ota-manifest", "app-manifest", "toolchain-cache"} or tag.startswith("ib-"):
             continue
         gm = GENERATED_TAG_RE.fullmatch(tag)
         rm = RUN_ATTEMPT_IN_TAG_RE.search(tag)
@@ -535,10 +544,14 @@ def purge_old_published_for_tag(repo: str, new_tag: str, keep_releases: int = 2)
             print(f">> [POST-PUBLISH] Keeping release {tag} (producing run {rm.group(1)} still active / awaiting audit).", flush=True)
             continue
         prod_cmd = ["gh", "api", f"repos/{repo}/actions/runs/{rm.group(1)}", "--jq", ".status"]
-        prod_res = subprocess.run(
-            prod_cmd,
-            capture_output=True, text=True, timeout=30, env=_gh_env_for_cmd(prod_cmd),
-        )
+        try:
+            prod_res = subprocess.run(
+                prod_cmd,
+                capture_output=True, text=True, timeout=30, env=_gh_env_for_cmd(prod_cmd),
+            )
+        except subprocess.TimeoutExpired:
+            print(f">> [POST-PUBLISH] Keeping release {tag} (fail-closed: producer run {rm.group(1)} lookup timed out).", flush=True)
+            continue
         prod_st = (prod_res.stdout or "").strip()
         if prod_res.returncode == 0:
             if prod_st != "completed":

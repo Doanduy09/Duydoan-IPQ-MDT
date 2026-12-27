@@ -151,7 +151,7 @@ if os.path.isfile(imk):
         ims_new = re.sub(
             r"(image_prepare:\s*compile\s+compile-dtb\n[ \t]*mkdir -p \$\(BIN_DIR\) \$\(KDIR\)/tmp\n)([ \t]*)rm -rf \$\(BUILD_DIR\)/json_info_files(?: \$\(KDIR\)/\.initramfs_done\*)?\n",
             r"\1\2rm -rf $(BUILD_DIR)/json_info_files $(KDIR)/.initramfs_done*\n"
-            r"\2$(if $(DOANDUY_CI_PRUNE_HOST_BUILD),rm -rf $(BUILD_DIR_BASE)/host $(BUILD_DIR_BASE)/hostpkg $(BUILD_DIR_TOOLCHAIN))\n",
+            r'\2$(if $(DOANDUY_CI_PRUNE_HOST_BUILD),rm -rf $(BUILD_DIR_BASE)/host $(BUILD_DIR_BASE)/hostpkg $(BUILD_DIR_TOOLCHAIN) "$$HOME/.cache/go-build"; find $(BUILD_DIR) -maxdepth 1 -mindepth 1 -type d ! -name "linux-*" ! -name "root*" ! -name "packages" ! -name "*imagebuilder*" ! -name "stamp" -exec rm -rf {} +; df -h /)\n',
             ims,
             count=1,
         )
@@ -306,7 +306,7 @@ if os.path.isfile(filogic_mk):
 
     # Guard unguarded initramfs-kernel.bin in IMAGES := (e.g. wavlink_wl-wn586x3b) when CONFIG_TARGET_ROOTFS_INITRAMFS is disabled
     mk_txt_wl = re.sub(
-        r"(IMAGES\s*:=\s*[^\n]*?)\binitramfs-kernel\.bin\b",
+        r"(IMAGES\s*:=\s*(?!.*CONFIG_TARGET_ROOTFS_INITRAMFS)[^\n]*?)\binitramfs-kernel\.bin\b",
         r"\1$(if $(CONFIG_TARGET_ROOTFS_INITRAMFS),initramfs-kernel.bin)",
         mk_txt,
     )
@@ -476,6 +476,17 @@ fi
 
 if [ -f feeds/packages/net/haproxy/Makefile ]; then
   sed -i '/USE_QUIC=1/d; /USE_QUIC_OPENSSL_COMPAT=1/d' feeds/packages/net/haproxy/Makefile
+fi
+
+# Upstream immortalwrt/packages switched shadowsocks-rust 1.24.0 to cargo-vendor-github without publishing
+# shadowsocks-rust-1.24.0-vendor.tar.zst on mirrors, and zstd 1.6.0 + cargo 1.99.1 deterministically produces
+# 542396b6... instead of the stale 27ab5b2a... hash (PKG_VENDOR_HASH still verifies upstream GitHub source).
+if [ -f feeds/packages/net/shadowsocks-rust/Makefile ] \
+   && grep -qx 'PKG_VERSION:=1\.24\.0' feeds/packages/net/shadowsocks-rust/Makefile \
+   && grep -qx 'PKG_SOURCE_PROTO:=cargo-vendor-github' feeds/packages/net/shadowsocks-rust/Makefile \
+   && grep -qx 'PKG_HASH:=27ab5b2afac5dbd037e08767efada6ca38a6a64e72ce05358f7ca7fe9e4ca895' feeds/packages/net/shadowsocks-rust/Makefile; then
+  sed -i 's/^PKG_HASH:=27ab5b2afac5dbd037e08767efada6ca38a6a64e72ce05358f7ca7fe9e4ca895$/PKG_HASH:=542396b6facd6af130920fe792a57df2c6d8be08e5eadcf5e87806ee4d6c30f9/' feeds/packages/net/shadowsocks-rust/Makefile
+  echo "  [FIXED] Updated stale shadowsocks-rust 1.24.0 cargo-vendor PKG_HASH for zstd 1.6.0 / cargo 1.99.1."
 fi
 
 # Configure PassWall 2 (Lean Single-Core Sing-Box + Pure Nftables + 100% Vietnamese UI) before feed indexing
