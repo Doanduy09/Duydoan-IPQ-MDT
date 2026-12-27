@@ -1322,9 +1322,10 @@ function renderLiveStats(next) {
   box.classList.remove("hidden");
 }
 function initLiveStats() {
+  let liveStatsLoaded = false;
   fetch(`${BUILD_RELAY_URL}/stats`, { cache: "no-store" })
     .then((r) => (r.ok ? r.json() : null))
-    .then((d) => { if (d && d.ok) renderLiveStats(d); })
+    .then((d) => { if (d && d.ok) { liveStatsLoaded = true; renderLiveStats(d); } })
     .catch(() => {});
   document.addEventListener("click", (e) => {
     const a = e.target && e.target.closest ? e.target.closest("a[href]") : null;
@@ -1333,7 +1334,7 @@ function initLiveStats() {
     if (!/\.(bin|itb|ubi|img\.gz)(\?|$)/.test(low)) return;
     let kind = "";
     if (low.includes("duydoan-luci-catalog/releases/download/")) kind = "custom";
-    else if (low.includes("duydoan-ipq-mdt/releases/download/")) kind = low.includes("passwall") ? "pw2" : "clean";
+    else if (low.includes("duydoan-ipq-mdt/releases/download/")) kind = (low.includes("passwall") && !low.includes("nopasswall")) ? "pw2" : "clean";
     if (!kind) return;
     const url = `${BUILD_RELAY_URL}/hit?type=${kind}${state.profile ? `&profile=${encodeURIComponent(state.profile)}` : ""}`;
     try {
@@ -1342,7 +1343,7 @@ function initLiveStats() {
     } catch (_) {}
     const field = kind === "clean" ? "dl_clean" : kind === "pw2" ? "dl_pw2" : "dl_custom";
     liveStats[field] += 1;
-    renderLiveStats();
+    if (liveStatsLoaded) renderLiveStats();
   });
 }
 
@@ -1369,7 +1370,11 @@ function renderTopDevices(items) {
         title: `${dev.name} (${dev.pid}) · ${fmt(it.count)} lượt tải`,
         onclick: () => {
           const search = document.getElementById("device-search");
-          if (search && search.value) { search.value = ""; renderDeviceSelect(); }
+          if ((search && search.value) || state.deviceQuery) {
+            if (search) search.value = "";
+            state.deviceQuery = "";
+            renderDeviceSelect();
+          }
           if (dev.branches && dev.branches.length) applySelectedDevice(dev, true, dev.branches[0]);
         },
       }, [document.createTextNode(`${dev.name} `), el("b", { text: fmt(it.count) })]);

@@ -14,7 +14,7 @@ define Device/airoha_en7523-ax3000-router
   DEVICE_MODEL := EN7523 AX3000 Router
   DEVICE_DTS := en7523-ax3000-router
   KERNEL_LOADADDR := 0x80208000
-  DEVICE_PACKAGES := kmod-ubifs kmod-ubi ubi-utils kmod-mtdblock \
+  DEVICE_PACKAGES := ubi-utils \
 	kmod-mt7915e kmod-mt7915-firmware kmod-mt7916-firmware fitblk
 endef
 TARGET_DEVICES += airoha_en7523-ax3000-router

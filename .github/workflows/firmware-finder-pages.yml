@@ -37,7 +37,7 @@ jobs:
     timeout-minutes: 20
     concurrency:
       group: duydoan-release-mutation
-      cancel-in-progress: false
+      queue: max
     permissions:
       contents: write
     steps:

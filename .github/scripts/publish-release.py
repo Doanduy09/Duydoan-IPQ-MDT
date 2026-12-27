@@ -1764,7 +1764,7 @@ def main() -> int:
     if argv == ["--stage-fallback"]:
         return stage_fallback()
     _pre_repo = (os.environ.get("GH_REPO") or os.environ.get("GITHUB_REPOSITORY") or "").strip()
-    if argv[:1] not in (["--prepare"], ["--publish-fallback"], ["--publish-ota-and-clean"]):
+    if argv[:1] != ["--prepare"]:
         probe_and_fallback_github_token(_pre_repo)
     ota_and_clean_only = False
     if len(argv) == 2 and argv[0] == "--publish-fallback":

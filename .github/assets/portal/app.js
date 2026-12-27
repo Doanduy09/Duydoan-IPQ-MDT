@@ -487,8 +487,10 @@
       const lang = document.documentElement.lang === "en" ? "en" : "vi";
       window.DDAdvisor.renderIntentChips(document.getElementById("intent-chips"), intent, lang, () => {
         const si = document.getElementById("search-input");
+        const cb = document.getElementById("clear-btn");
         state.query = "";
         if (si) si.value = "";
+        if (cb) cb.classList.add("hidden");
         applyFilters();
       });
     }
@@ -516,13 +518,15 @@
         const sc = scoreDevice(dev, effTokens, effCompact);
         if (sc > 0) out.push({ dev, sc });
       }
-      return out;
+      return { out, effFamily, effPasswall, effKernel };
     }
 
-    let scored = runFilter(hasIntent);
-    if (hasIntent && scored.length === 0) {
-      scored = runFilter(false);
+    let res = runFilter(hasIntent);
+    if (hasIntent && res.out.length === 0) {
+      res = runFilter(false);
     }
+    state.activeFilters = { family: res.effFamily, passwall: res.effPasswall, kernel: res.effKernel };
+    const scored = res.out;
     if (tokens.length) {
       scored.sort((a, b) => b.sc - a.sc || NAT_COLLATOR.compare(a.dev.name, b.dev.name) || NAT_COLLATOR.compare(a.dev.id, b.dev.id));
     } else {
@@ -632,12 +636,14 @@
   function renderDeviceCard(dev) {
     const groups = state.data.groups;
     const isOpen = state.expandedIds.has(dev.id);
+    const af = state.activeFilters || { family: state.family, passwall: state.passwall, kernel: "all" };
     const matchingBuilds = dev.builds.filter((b) => {
       const g = groups[b.g];
       if (!g) return false;
-      if (state.family !== "all" && g.family !== state.family) return false;
-      if (state.passwall === "passwall" && !g.passwall) return false;
-      if (state.passwall === "clean" && g.passwall) return false;
+      if (af.family !== "all" && g.family !== af.family) return false;
+      if (af.passwall === "passwall" && !g.passwall) return false;
+      if (af.passwall === "clean" && g.passwall) return false;
+      if (af.kernel !== "all" && String(g.kernel || "") !== af.kernel) return false;
       return true;
     });
     const showBuilds = matchingBuilds.length ? matchingBuilds : dev.builds;
@@ -1259,6 +1265,7 @@
     const box = document.getElementById("live-stats");
     if (!box) return;
     const stats = { dl_clean: 0, dl_pw2: 0, dl_custom: 0, custom_builds: 0 };
+    let statsLoaded = false;
     const fmt = (n) => Number(n || 0).toLocaleString("vi-VN");
     const render = () => {
       box.replaceChildren(
@@ -1273,6 +1280,7 @@
       .then((r) => (r.ok ? r.json() : null))
       .then((d) => {
         if (!d || !d.ok) return;
+        statsLoaded = true;
         for (const k of Object.keys(stats)) stats[k] = Number(d[k] || 0);
         render();
       })
@@ -1285,7 +1293,7 @@
       if (!/\.(bin|itb|ubi|img\.gz)(\?|$)/.test(low)) return;
       let kind = "";
       if (low.includes("duydoan-luci-catalog/releases/download/")) kind = "custom";
-      else if (low.includes("duydoan-ipq-mdt/releases/download/")) kind = low.includes("passwall") ? "pw2" : "clean";
+      else if (low.includes("duydoan-ipq-mdt/releases/download/")) kind = (low.includes("passwall") && !low.includes("nopasswall")) ? "pw2" : "clean";
       if (!kind) return;
       const url = RELAY + "/hit?type=" + kind;
       try {
@@ -1294,7 +1302,7 @@
       } catch (_) {}
       const field = kind === "clean" ? "dl_clean" : kind === "pw2" ? "dl_pw2" : "dl_custom";
       stats[field] += 1;
-      render();
+      if (statsLoaded) render();
     });
   }
 

@@ -2038,7 +2038,7 @@ def build_portal_dataset(repo: str, grouped: dict[str, list[dict]]) -> tuple[dic
             "devices": len(devices_out),
             "groups": len(groups_out),
             "variants": sum(len(d["builds"]) for d in devices_out),
-            "files": total_files,
+            "files": sum(len(b["f"]) for d in devices_out for b in d["builds"]),
         },
         "groups": groups_out,
         "devices": devices_out,
@@ -2456,12 +2456,16 @@ def main() -> int:
         html_txt = idx_html.read_text(encoding="utf-8")
         css_f = out_dir / "styles.css"
         js_f = out_dir / "app.js"
+        adv_f = out_dir / "advisor.js"
         if css_f.is_file():
             ch = hashlib.sha256(css_f.read_bytes()).hexdigest()[:10]
-            html_txt = html_txt.replace('href="styles.css"', f'href="styles.css?v={ch}"')
+            html_txt = re.sub(r'href="styles\.css(?:\?v=[^"]*)?"', f'href="styles.css?v={ch}"', html_txt)
         if js_f.is_file():
             jh = hashlib.sha256(js_f.read_bytes()).hexdigest()[:10]
-            html_txt = html_txt.replace('src="app.js"', f'src="app.js?v={jh}"')
+            html_txt = re.sub(r'src="app\.js(?:\?v=[^"]*)?"', f'src="app.js?v={jh}"', html_txt)
+        if adv_f.is_file():
+            ah = hashlib.sha256(adv_f.read_bytes()).hexdigest()[:10]
+            html_txt = re.sub(r'src="advisor\.js(?:\?v=[^"]*)?"', f'src="advisor.js?v={ah}"', html_txt)
         idx_html.write_text(html_txt, encoding="utf-8")
     data_dir = out_dir / "data"
     data_dir.mkdir(parents=True, exist_ok=True)

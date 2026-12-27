@@ -790,8 +790,12 @@ def cmd_rollover(args: argparse.Namespace) -> int:
                 f"https://api.github.com/repos/{repo}",
                 headers={"Authorization": f"Bearer {rel_tok}", "Accept": "application/vnd.github+json", "User-Agent": "duydoan-cache-helper"},
             )
-            with urllib.request.urlopen(req, timeout=15):
-                pass
+            with urllib.request.urlopen(req, timeout=15) as resp:
+                rdata = json.loads(resp.read().decode("utf-8", errors="ignore") or "{}")
+                if not bool((rdata.get("permissions") or {}).get("push")):
+                    print("::warning::RELEASE_TOKEN lacks push permission; falling back to GITHUB_TOKEN", flush=True)
+                    rel_tok = fb_tok
+                    pub_env["REL_TOKEN"] = fb_tok
         except urllib.error.HTTPError as exc:
             if exc.code in (401, 403):
                 print("::warning::RELEASE_TOKEN invalid/expired; falling back to GITHUB_TOKEN", flush=True)

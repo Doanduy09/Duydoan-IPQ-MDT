@@ -250,7 +250,7 @@ if [ -x /usr/bin/device_opt.sh ] && [ -x /etc/init.d/mtk_smp ]; then
 fi
 
 # 8. Safe read-only auto-mount for ALREADY-formatted internal eMMC data partitions (>= 4 GiB, NO auto-format/resize)
-if [ "$(uname -m 2>/dev/null)" != "x86_64" ] && ! grep -qi rockchip /proc/device-tree/compatible /sys/firmware/devicetree/base/compatible 2>/dev/null; then
+if [ "$(uname -m 2>/dev/null)" != "x86_64" ] && ! { cat /proc/device-tree/compatible /sys/firmware/devicetree/base/compatible 2>/dev/null | tr '\0' '\n' | grep -qi rockchip; }; then
 for blk in /sys/class/block/mmcblk*p*; do
     [ -d "$blk" ] || continue
     part="${blk##*/}"

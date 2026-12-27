@@ -594,8 +594,10 @@ jobs:
           before_dl=$(python3 .github/scripts/ci-cache-helper.py count-eligible-dl --dl-dir dl)
           if [ "${{ steps.tc-cache.outputs.toolchain_hit }}" = "true" ]; then
             goals=(package/download target/download)
+            [ -x staging_dir/host/bin/mkhash ] || goals=(tools/mkhash/compile "${goals[@]}")
+            [ -x staging_dir/host/bin/zstd ] || goals=(tools/zstd/compile "${goals[@]}")
           else
-            goals=(tools/flock/compile tools/zstd/compile tools/download toolchain/download package/download target/download)
+            goals=(tools/flock/compile tools/mkhash/compile tools/zstd/compile tools/download toolchain/download package/download target/download)
           fi
           for goal in "${goals[@]}"; do
             dl_ok=0
@@ -897,7 +899,7 @@ jobs:
     if: ${{ needs.build.result == 'success' && (github.event_name != 'workflow_dispatch' || inputs.release != false) }}
     concurrency:
       group: duydoan-release-mutation
-      cancel-in-progress: false
+      queue: max
     runs-on: ubuntu-latest
     timeout-minutes: 120
     permissions:
@@ -1185,7 +1187,7 @@ jobs:
       contents: write
     concurrency:
       group: duydoan-toolchain-cache-rollover
-      cancel-in-progress: false
+      queue: max
     needs: [plan, build, release-fallback]
     if: ${{ always() && !cancelled() && needs.plan.result == 'success' }}
     runs-on: ubuntu-latest

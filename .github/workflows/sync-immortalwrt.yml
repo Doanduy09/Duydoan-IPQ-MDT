@@ -691,7 +691,7 @@ jobs:
           PREP_RESULT: ${{ needs.prepare_candidates.result }}
           META_JSON: ${{ needs.collect_trial_matrix.outputs.meta_json }}
           WORKFLOW_CANCELLED: ${{ steps.cancel_chk.outputs.cancelled == 'true' }}
-          DEFER_PROMOTE: ${{ inputs.defer_promote != false }}
+          DEFER_PROMOTE: ${{ inputs.defer_promote != false && inputs.force_build != true }}
         run: |
           python3 - << 'PYPROMO'
           import json, os, subprocess, sys, urllib.request
@@ -838,6 +838,6 @@ jobs:
           set -euo pipefail
           # Delegate to nightly-orchestrator.yml (run_sync=false) instead of bursting 28 jobs past GitHub's 20-runner cap
           gh api -X POST "repos/${{ github.repository }}/actions/workflows/nightly-orchestrator.yml/dispatches" -H "Accept: application/vnd.github+json" --input - << 'J' >/dev/null
-          {"ref":"master","return_run_details":true,"inputs":{"run_sync":"false"}}
+          {"ref":"master","return_run_details":true,"inputs":{"run_sync":"false","force_all":"true"}}
           J
 # [/VERIFIED-GOLDEN]
