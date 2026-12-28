@@ -51,12 +51,13 @@ FALLBACK_KEYS = (
     "EXPECTED_BUILD_TARGET",
     "EXPECTED_BUILD_STACK",
     "REQUIRED_DEVICE_PROFILE",
+    "REQUIRED_INITRAMFS_PROFILE",
     "EXPECTED_MODEM_VERSION",
 )
 SOURCE_SHA_RE = re.compile(r"[0-9a-f]{40}")
 SHA256_HEX_RE = re.compile(r"[0-9a-f]{64}")
-TARGET_TAIL_RE = re.compile(r"((?:qualcommax-ipq50xx|qualcommax-ipq60xx|qualcommax-ipq807x|qualcommbe-ipq95xx|qualcommbe-ipq53xx|ipq40xx-generic|mediatek-filogic|mediatek-mt7622|x86-64|rockchip-armv8|ramips-mt7621|airoha-en7523).*)$")
-VALID_BUILD_STACKS = {"filogic", "airoha_ppe", "legacy_sw", "lean", "lean_16m", "x86", "rockchip", "wed", "mtk_hnat", "nss", "ppe"}
+TARGET_TAIL_RE = re.compile(r"((?:qualcommax-ipq50xx|qualcommax-ipq60xx|qualcommax-ipq807x|qualcommbe-ipq95xx|qualcommbe-ipq53xx|ipq40xx-generic|mediatek-filogic|mediatek-mt7622|x86-64|rockchip-armv8|ramips-mt7621|airoha-en7523|zte-zx279133|zte-zx279132).*)$")
+VALID_BUILD_STACKS = {"filogic", "airoha_ppe", "legacy_sw", "lean", "lean_16m", "x86", "rockchip", "zte_npu", "wed", "mtk_hnat", "nss", "ppe"}
 _TOKEN_PROBED = False
 
 
@@ -390,6 +391,15 @@ def verify_rom_release_gate(
         elif "sysupgrade" not in img_types:
             raise RuntimeError(f"[ROM GATE] {req_profile}: no exact type=='sysupgrade' image in profiles.json (got {sorted(img_types)})")
 
+    required_initramfs = [p.strip() for p in os.environ.get("REQUIRED_INITRAMFS_PROFILE", "").split(",") if p.strip()]
+    for req_init in required_initramfs:
+        profile = profiles.get(req_init)
+        if not profile:
+            raise RuntimeError(f"[ROM GATE] Required initramfs profile missing from profiles.json: {req_init}")
+        img_types = {str(image.get("type") or "") for image in profile.get("images", [])}
+        if not ({"initramfs", "initramfs-kernel"} & img_types):
+            raise RuntimeError(f"[ROM GATE] {req_init}: no initramfs image in profiles.json (got {sorted(img_types)})")
+
     if target_name == "qualcommbe/ipq95xx":
         for smem40_id in ("xiaomi_be7000", "xiaomi_be7000-pro"):
             if not has_pw:
@@ -511,6 +521,9 @@ def verify_rom_release_gate(
     elif stack == "ppe":
         # Shared PPE target manifest requirement; per-profile wpad-mbedtls & kmod-ath12k are enforced against each SquashFS DB below.
         required_pkgs.extend(["kmod-qcom-ppe"])
+        forbidden_pkgs.add("bridger")
+    elif stack == "zte_npu":
+        required_pkgs.extend(["kmod-zte-npu", "kmod-zte-fnoffload", "zte-core"])
         forbidden_pkgs.add("bridger")
 
     legacy_package = re.compile(r"(?:qmodem(?:[-_][a-z0-9_.+-]*)?|luci-(?:app|i18n)-qmodem(?:[-_][a-z0-9_.+-]*)?|quectel[-_]cm(?:[-_][a-z0-9_.+-]*)?|modem[-_]scand|ubus[-_]at[-_]daemon|tom[-_]modem)", re.IGNORECASE)

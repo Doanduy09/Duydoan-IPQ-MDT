@@ -98,6 +98,7 @@ CCACHE_ACTIVE_PREFIXES = (
     "ccache-v2-qualcommbe-wifi7-qualcommbe-ipq95xx-",
     "ccache-v2-qualcommbe-wifi7-qualcommbe-ipq53xx-",
     "ccache-v2-rockchip-rockchip-armv8-",
+    "ccache-v2-zte-zwrt-zte-zx279133-",
     "dl-v2-shared-",
 )
 

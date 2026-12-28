@@ -64,6 +64,10 @@
       } else if (tok === "airoha" || tok === "en7523") {
         tags.push({ id: "airoha", labelVi: "Airoha NPU", labelEn: "Airoha NPU" });
         kept.push(tok);
+      } else if (tok === "zwrt" || tok === "zx279133" || tok === "zx279132") {
+        family = family || "zte-zwrt";
+        tags.push({ id: "zwrt", labelVi: "ZTE NPU/PON", labelEn: "ZTE NPU/PON" });
+        kept.push(tok);
       } else if (tok === "passwall" || tok === "passwall2" || tok === "pw" || tok === "pw2") {
         passwall = "passwall";
         tags.push({ id: "pw", labelVi: "PassWall 2", labelEn: "PassWall 2" });
@@ -76,6 +80,9 @@
       } else if (tok === "k618" || tok === "6.18") {
         kernel = "6.18";
         tags.push({ id: "k618", labelVi: "Kernel 6.18", labelEn: "Kernel 6.18" });
+      } else if (tok === "k73" || tok === "7.3") {
+        kernel = "7.3";
+        tags.push({ id: "k73", labelVi: "Kernel 7.3", labelEn: "Kernel 7.3" });
       } else if (tok === "5g" || tok === "wwan" || tok === "modem" || tok === "mbim" || tok === "qmi") {
         modem = true;
         tags.push({ id: "modem", labelVi: "5G Modem Ready", labelEn: "5G Modem Ready" });
@@ -142,6 +149,9 @@
     }
     if (/MT7987-HNAT/i.test(key) || accel.includes("hnat")) {
       return { cls: "truth-hnat", label: "HW: MTK HNAT" };
+    }
+    if (/ZWRT|ZTE-ZX279/i.test(key) || accel.includes("zte")) {
+      return { cls: "truth-ppe", label: "HW: ZTE NPU" };
     }
     if (/Airoha-EN7523/i.test(key) || accel.includes("airoha") || accel.includes("npu")) {
       return { cls: "truth-ppe", label: "HW: Airoha NPU" };

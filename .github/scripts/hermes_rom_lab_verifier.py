@@ -208,6 +208,8 @@ def find_matching_releases(repo: str, run_started_iso: str, branch: str, passed_
         tag = r.get("tagName", "")
         t_low = tag.lower()
         if ("rockchip" in t_low and b_low == "rockchip") or (
+            ("zwrt" in t_low or "zte-zx279" in t_low) and ("zwrt" in b_low or "zte" in b_low)
+        ) or (
             ("wifi7" in t_low or "qualcommbe" in t_low) and ("wifi7" in b_low or "qualcommbe" in b_low)
         ) or (
             "master-passwall" in t_low and "rockchip" not in t_low and b_low == "master-passwall"

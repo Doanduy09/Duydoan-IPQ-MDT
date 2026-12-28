@@ -89,7 +89,7 @@ fi
 if [ "$MODE" = "check" ]; then
     [ -f "$CFG" ] || { echo "Missing config file for --check: $CFG" >&2; exit 1; }
     if [ -z "$STACK" ]; then
-        echo "::error::--check requires explicit --stack <filogic|airoha_ppe|legacy_sw|lean|lean_16m|x86|rockchip|wed|mtk_hnat|nss|ppe>" >&2
+        echo "::error::--check requires explicit --stack <filogic|airoha_ppe|legacy_sw|lean|lean_16m|x86|rockchip|zte_npu|wed|mtk_hnat|nss|ppe>" >&2
         exit 1
     fi
     rc=0
@@ -145,6 +145,9 @@ if [ "$MODE" = "check" ]; then
             ;;
         rockchip)
             req="$req kmod-wwan kmod-mhi-bus kmod-mhi-pci-generic kmod-mhi-net kmod-mhi-wwan-ctrl kmod-mhi-wwan-mbim kmod-mtk-t7xx kmod-iosm kmod-usb-net-sierrawireless kmod-usb-serial-sierrawireless kmod-usb-serial-xr"
+            ;;
+        zte_npu)
+            req="$req kmod-wwan kmod-mhi-bus kmod-mhi-pci-generic kmod-mhi-net kmod-mhi-wwan-ctrl kmod-mhi-wwan-mbim kmod-mtk-t7xx kmod-iosm kmod-usb-net-sierrawireless kmod-usb-serial-sierrawireless kmod-usb-serial-xr kmod-zte-npu kmod-zte-fnoffload zte-core"
             ;;
         *)
             echo "::error::Unknown --stack value: $STACK" >&2
@@ -695,7 +698,7 @@ CONFIG_PACKAGE_coreutils-stty=y
 CONFIG_PACKAGE_usign=y
 CONFIG_VERSION_DIST="Doanduy"
 EOF
-  if grep -qE '^CONFIG_TARGET_(x86_64|rockchip|mediatek_filogic|mediatek_mt7622|qualcommax|qualcommbe)=y$' "$CFG"; then
+  if grep -qE '^CONFIG_TARGET_(x86_64|rockchip|mediatek_filogic|mediatek_mt7622|qualcommax|qualcommbe|zte)=y$' "$CFG"; then
     echo "CONFIG_PACKAGE_kmod-iosm=y" >> "$CFG"
   fi
   if grep -q '^define KernelPackage/nf-conntrack6$' package/kernel/linux/modules/netfilter.mk 2>/dev/null; then
@@ -726,7 +729,7 @@ else
 fi
 
 # Enable lightweight SFTP server for WinSCP/MobaXterm file management on spacious-flash targets
-if grep -qE '^CONFIG_TARGET_(qualcommax|qualcommbe|mediatek_mt7622|rockchip|x86)=y$' "$CFG"; then
+if grep -qE '^CONFIG_TARGET_(qualcommax|qualcommbe|mediatek_mt7622|rockchip|x86|zte)=y$' "$CFG"; then
   echo "CONFIG_PACKAGE_openssh-sftp-server=y" >> "$CFG"
 fi
 
@@ -745,8 +748,14 @@ EOF
 fi
 
 # Strip legacy batman-adv & EasyMesh/prplMesh/DAWN bloat across all flash tiers & branches
-# (Empirically breaks NSS/WED hardware offload; DOANDUY Auto-Mesh handles cross-chip 802.11k/v & TQ-255 natively)
-sed -i '/^CONFIG_PACKAGE_kmod-batman-adv=/d; /^CONFIG_PACKAGE_batctl/d; /^CONFIG_PACKAGE_luci-proto-batman-adv=/d; /^CONFIG_PACKAGE_easymesh=/d; /^CONFIG_PACKAGE_luci-app-easymesh=/d; /^CONFIG_PACKAGE_prplmesh/d; /^CONFIG_PACKAGE_dawn=/d; /^CONFIG_PACKAGE_luci-app-dawn=/d' "$CFG"
+# (Empirically breaks NSS/WED hardware offload; DOANDUY Auto-Mesh handles cross-chip 802.11k/v & TQ-255 natively;
+# preserve prplmesh on ZTE ZWRT where Wi-Fi ONT profiles explicitly select ZTE_WIFI_MESH_PACKAGES)
+if grep -q '^CONFIG_TARGET_zte=y$' "$CFG"; then
+  sed -i '/^CONFIG_PACKAGE_kmod-batman-adv=/d; /^CONFIG_PACKAGE_batctl/d; /^CONFIG_PACKAGE_luci-proto-batman-adv=/d; /^CONFIG_PACKAGE_easymesh=/d; /^CONFIG_PACKAGE_luci-app-easymesh=/d; /^CONFIG_PACKAGE_dawn=/d; /^CONFIG_PACKAGE_luci-app-dawn=/d' "$CFG"
+else
+  sed -i '/^CONFIG_PACKAGE_kmod-batman-adv=/d; /^CONFIG_PACKAGE_batctl/d; /^CONFIG_PACKAGE_luci-proto-batman-adv=/d; /^CONFIG_PACKAGE_easymesh=/d; /^CONFIG_PACKAGE_luci-app-easymesh=/d; /^CONFIG_PACKAGE_prplmesh/d; /^CONFIG_PACKAGE_dawn=/d; /^CONFIG_PACKAGE_luci-app-dawn=/d' "$CFG"
+  echo "# CONFIG_PACKAGE_prplmesh is not set" >> "$CFG"
+fi
 cat << 'EOF' >> "$CFG"
 # CONFIG_PACKAGE_kmod-batman-adv is not set
 # CONFIG_PACKAGE_batctl is not set
@@ -756,7 +765,6 @@ cat << 'EOF' >> "$CFG"
 # CONFIG_PACKAGE_luci-proto-batman-adv is not set
 # CONFIG_PACKAGE_easymesh is not set
 # CONFIG_PACKAGE_luci-app-easymesh is not set
-# CONFIG_PACKAGE_prplmesh is not set
 # CONFIG_PACKAGE_dawn is not set
 # CONFIG_PACKAGE_luci-app-dawn is not set
 EOF
@@ -873,6 +881,21 @@ fi
 # ==============================================================================
 if grep -q '^CONFIG_TARGET_rockchip=y$' "$CFG"; then
   cat << 'EOF' >> "$CFG"
+CONFIG_PACKAGE_cpufreq=y
+CONFIG_PACKAGE_luci-app-cpufreq=y
+EOF
+fi
+
+# ==============================================================================
+# [B4] ZTE ZX279133 / ZX279132 (ZWRT K7.3 NPU / PON / SQM)
+# ==============================================================================
+if grep -q '^CONFIG_TARGET_zte=y$' "$CFG"; then
+  sed -i '/^CONFIG_PACKAGE_bridger=/d' "$CFG"
+  cat << 'EOF' >> "$CFG"
+# CONFIG_PACKAGE_bridger is not set
+CONFIG_PACKAGE_kmod-zte-npu=y
+CONFIG_PACKAGE_kmod-zte-fnoffload=y
+CONFIG_PACKAGE_zte-core=y
 CONFIG_PACKAGE_cpufreq=y
 CONFIG_PACKAGE_luci-app-cpufreq=y
 EOF

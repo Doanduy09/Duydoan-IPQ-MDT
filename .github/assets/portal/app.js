@@ -39,6 +39,7 @@
     { id: "rockchip", label: "Rockchip (71 máy)" },
     { id: "legacy-x86", label: "MT7621 / IPQ40 / x86" },
     { id: "airoha", label: "Airoha EN7523 (K6.18)" },
+    { id: "zte-zwrt", label: "ZTE ONT ZWRT (K7.3)" },
   ];
 
   const QUICK_DEVICES = [
@@ -56,12 +57,15 @@
     "WG3526",
     "G-Dock",
     "Xiaomi 3G",
+    "F7615",
+    "G7615",
+    "SR1010",
     "x86-64",
   ];
 
   const WORKFLOWS_CATALOG = [
     {
-      tier: "Tầng 1 · Build ROM Firmware (6 Workflows)",
+      tier: "Tầng 1 · Build ROM Firmware (7 Workflows)",
       items: [
         { name: "[1-Build] 01 - Filogic 25.12 (MT7981 + MT7986 | K6.12 HNAT/WED)", file: "build-filogic-wed-25.12.yml", branch: "filogic-wed-25.12", desc: "MediaTek MT7981/MT7986 dùng mt_wifi + HNAT/WED (Thuần & PassWall2)" },
         { name: "[1-Build] 02 - Qualcomm NSS 25.12 (IPQ60xx + IPQ807x | K6.12 Full-NSS)", file: "build-qualcomm-nss-25.12.yml", branch: "qualcomm-nss-25.12", desc: "Qualcomm IPQ60xx/IPQ807x tăng tốc phần cứng Full-NSS 12.5" },
@@ -69,6 +73,7 @@
         { name: "[1-Build] 04 - Master No-PassWall (Filogic + MT7622 + IPQ50xx + MT7621 + IPQ40xx + x86 | K6.18)", file: "build-master.yml", branch: "master", desc: "Bản Thuần Kernel 6.18 cho Filogic, MT7622 (E8450/AX6S), IPQ50xx, MT7621, IPQ40xx, x86-64" },
         { name: "[1-Build] 05 - Master PassWall2 (Filogic + MT7622 + IPQ50xx + MT7621 + IPQ40xx + x86 | K6.18)", file: "build-master-passwall.yml", branch: "master-passwall", desc: "Bản PassWall 2 Sing-Box Kernel 6.18 cho Filogic, MT7622, IPQ50xx, MT7621, IPQ40xx, x86-64" },
         { name: "[1-Build] 06 - Rockchip ARMv8 (71 Boards | K6.18)", file: "build-rockchip.yml", branch: "rockchip", desc: "71 bo mạch NanoPi R2S..R6S/R28S/R76S, Orange Pi 5+, Radxa, HINLINK" },
+        { name: "[1-Build] 07 - ZTE ONT & Router ZWRT (ZX279133 + ZX279132 | K7.3 NPU/PON)", file: "build-zte-zwrt.yml", branch: "zte-zwrt", desc: "39 thiết bị ZTE/Skyworth/Star/CMCC ONT & Router (F7005/F7015/F7615/G7615/G7715/SR1010/SR7420) nền fxfall/ZWRT K7.3" },
       ],
     },
     {
@@ -917,6 +922,7 @@
         "Duydoan-6.12-FullNSS-IPQ50xx": { prio: 1, target: "qualcommax/ipq50xx", ibTag: "ib-Duydoan-6.12-FullNSS-IPQ50xx" },
         "Duydoan-Master-Airoha-EN7523": { prio: 2, target: "airoha/en7523", ibTag: "ib-Duydoan-Master-Airoha-EN7523" },
         "Duydoan-Master-Rockchip-ARMv8-All": { prio: 2, target: "rockchip/armv8", ibTag: "ib-Duydoan-Master-Rockchip-ARMv8-All" },
+        "Duydoan-ZWRT-ZTE-ZX279133": { prio: 2, target: "zte/zx279133", ibTag: "ib-Duydoan-ZWRT-ZTE-ZX279133" },
         "Duydoan-WiFi7-QualcommBE-IPQ95xx": { prio: 3, target: "qualcommbe/ipq95xx", ibTag: "ib-Duydoan-WiFi7-QualcommBE-IPQ95xx" },
         "Duydoan-WiFi7-QualcommBE-IPQ53xx": { prio: 3, target: "qualcommbe/ipq53xx", ibTag: "ib-Duydoan-WiFi7-QualcommBE-IPQ53xx" },
       };
