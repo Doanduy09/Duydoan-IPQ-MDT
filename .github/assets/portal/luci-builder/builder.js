@@ -182,6 +182,10 @@ function pkgShortLabel(p) {
 function readNetwork() {
   const ip = document.getElementById("lan-ip").value.trim();
   const host = document.getElementById("hostname").value.trim();
+  const wifiSsidEl = document.getElementById("wifi-ssid");
+  const wifiKeyEl = document.getElementById("wifi-key");
+  const wifiSsid = wifiSsidEl ? wifiSsidEl.value.trim() : "";
+  const wifiKey = wifiKeyEl ? wifiKeyEl.value : "";
   const parts = ip.split(".");
   const malformed = !!ip && (parts.length !== 4 ||
     parts.some(p => !/^(0|[1-9]\d{0,2})$/.test(p) || Number(p) > 255));
@@ -189,38 +193,62 @@ function readNetwork() {
   const reserved = !!ip && !malformed && (first === 0 || first === 127 || first >= 224);
   const badIp = malformed || reserved;
   const badHost = !!host && !/^[a-zA-Z0-9-]{1,32}$/.test(host);
+  const ssidBytes = wifiSsid ? new TextEncoder().encode(wifiSsid).length : 0;
+  const badWifiSsid = !!wifiSsid && (ssidBytes < 1 || ssidBytes > 32 || /[\x00\r\n]/.test(wifiSsid));
+  const missingWifiKey = Boolean(wifiSsid && !wifiKey);
+  const badWifiKey = missingWifiKey || (!!wifiKey && (wifiKey.length < 8 || wifiKey.length > 63 || /[^\x20-\x7e]/.test(wifiKey)));
+  const privateWifi = Boolean(wifiSsid || wifiKey);
   const defaults = state.profile?.replace(/[^a-zA-Z0-9-]/g, "-").slice(0, 32);
   const net = {};
   if (ip && !badIp && ip !== "192.168.1.1") net.lan_ip = ip;
   if (host && !badHost && host !== "OpenWrt-Doanduy" && host !== defaults) net.hostname = host;
-  return { ip: ip || "192.168.1.1", host: host || "OpenWrt-Doanduy", badIp, badHost, reserved, net };
+  if (wifiSsid && !badWifiSsid) net.wifi_ssid = wifiSsid;
+  if (wifiKey && !badWifiKey) net.wifi_key = wifiKey;
+  return {
+    ip: ip || "192.168.1.1", host: host || "OpenWrt-Doanduy",
+    badIp, badHost, badWifiSsid, badWifiKey, reserved, privateWifi, wifiSsid, wifiKey, net,
+  };
 }
 
 function renderUciPreview() {
-  const { ip, host, badIp, badHost, reserved, net } = readNetwork();
+  const { ip, host, badIp, badHost, badWifiSsid, badWifiKey, reserved, privateWifi, wifiSsid, wifiKey, net } = readNetwork();
   const error = document.getElementById("network-error");
+  const privNote = document.getElementById("wifi-privacy-note");
+  if (privNote) privNote.classList.toggle("hidden", !privateWifi);
   document.getElementById("lan-ip").setAttribute("aria-invalid", String(badIp));
   document.getElementById("hostname").setAttribute("aria-invalid", String(badHost));
-  error.classList.toggle("hidden", !badIp && !badHost);
+  const wsEl = document.getElementById("wifi-ssid");
+  const wkEl = document.getElementById("wifi-key");
+  if (wsEl) wsEl.setAttribute("aria-invalid", String(badWifiSsid));
+  if (wkEl) wkEl.setAttribute("aria-invalid", String(badWifiKey));
+  const anyBad = badIp || badHost || badWifiSsid || badWifiKey;
+  error.classList.toggle("hidden", !anyBad);
   error.textContent = reserved ? "Địa chỉ IPv4 này thuộc dải đặc biệt. Hãy chọn IP LAN khác."
     : badIp ? "Nhập IPv4 hợp lệ, ví dụ 192.168.10.1. Không thêm số 0 ở đầu mỗi phần."
-    : badHost ? "Hostname chỉ gồm 1–32 chữ cái không dấu, chữ số hoặc dấu gạch ngang." : "";
-  document.getElementById("copy-uci").disabled = badIp || badHost;
-  document.getElementById("network-fix").classList.toggle("hidden", !badIp && !badHost);
+    : badHost ? "Hostname chỉ gồm 1–32 chữ cái không dấu, chữ số hoặc dấu gạch ngang."
+    : badWifiSsid ? "Tên Wi-Fi phải từ 1–32 byte UTF-8 và không chứa xuống dòng."
+    : badWifiKey ? (wifiSsid && !wifiKey ? "Khi đặt tên Wi-Fi riêng tư, bắt buộc nhập mật khẩu WPA2 (8–63 ký tự)." : "Mật khẩu Wi-Fi WPA2 phải từ 8–63 ký tự ASCII in được.") : "";
+  document.getElementById("copy-uci").disabled = anyBad || Boolean(wifiKey);
+  document.getElementById("network-fix").classList.toggle("hidden", !anyBad);
   const sum = document.querySelector("#defaults-details summary");
   if (sum) {
-    sum.textContent = badIp || badHost ? "Kiểm tra lại IP LAN và hostname" : net.lan_ip || net.hostname
-      ? `⚙️ Đã đặt: ${[net.lan_ip ? `IP ${net.lan_ip}` : "", net.hostname ? `Host ${net.hostname}` : ""].filter(Boolean).join(" · ")}`
-      : "Cấu hình IP / Hostname (nhúng thẳng vào ROM)";
+    sum.textContent = anyBad ? "Kiểm tra lại IP / Hostname / Wi-Fi" : (net.lan_ip || net.hostname || privateWifi)
+      ? `⚙️ Đã đặt: ${[net.lan_ip ? `IP ${net.lan_ip}` : "", net.hostname ? `Host ${net.hostname}` : "", privateWifi ? "Wi-Fi riêng tư" : ""].filter(Boolean).join(" · ")}`
+      : "Cấu hình IP / Hostname / Wi-Fi (nhúng thẳng vào ROM)";
   }
-  document.getElementById("uci-preview").textContent = badIp || badHost ? "" : [
+  const previewLines = [
     "#!/bin/sh",
     `uci set network.lan.ipaddr='${ip}'`,
     `uci set system.@system[0].hostname='${host}'`,
     "uci commit network",
     "uci commit system",
-    "exit 0",
-  ].join("\n");
+  ];
+  if (privateWifi && !badWifiSsid && !badWifiKey) {
+    previewLines.push(`# [PRIVATE BUILD ONLY] SSID: ${wifiSsid || "(giữ mặc định)"}`);
+    if (wifiKey) previewLines.push("# [PRIVATE BUILD ONLY] WPA2-PSK: ******** (đã ẩn, không gửi GitHub)");
+  }
+  previewLines.push("exit 0");
+  document.getElementById("uci-preview").textContent = anyBad ? "" : previewLines.join("\n");
 }
 
 function syncManualTextarea() {
@@ -403,7 +431,8 @@ function renderDefaultRoms() {
 
 let selectionKey = "";
 function renderSummary() {
-  const { badIp, badHost, net } = readNetwork();
+  const { badIp, badHost, badWifiSsid, badWifiKey, privateWifi, net } = readNetwork();
+  const anyBad = badIp || badHost || badWifiSsid || badWifiKey;
   const key = JSON.stringify([state.profile, state.ibTag, ...state.selected]);
   if (selectionKey && key !== selectionKey) {
     const live = document.getElementById("live-result");
@@ -473,9 +502,9 @@ function renderSummary() {
   const directBtn = document.getElementById("direct-build");
   const waitBtn = document.getElementById("wait-build");
   const copyBtn = document.getElementById("copy");
-  directBtn.disabled = Boolean(buildController) || badIp || badHost || !!invalidPackages.length;
-  ui("owner-issue").disabled = directBtn.disabled || !state.ibTag || !chosen.length;
-  if (invalidPackages.length || !chosen.length || !state.profile || badIp || badHost) {
+  directBtn.disabled = Boolean(buildController) || anyBad || !!invalidPackages.length;
+  ui("owner-issue").disabled = directBtn.disabled || privateWifi || !state.ibTag || !chosen.length;
+  if (invalidPackages.length || !chosen.length || !state.profile || anyBad) {
     reqEl.removeAttribute("href");
     cmdEl.textContent = "";
     reqEl.classList.add("hidden");
@@ -484,15 +513,23 @@ function renderSummary() {
     copyBtn.disabled = true;
     return;
   }
-  copyBtn.disabled = false;
+  copyBtn.disabled = privateWifi;
   if (state.ibTag) {
-    const netCli = `${net.lan_ip ? ` -f lan_ip=${net.lan_ip}` : ""}${net.hostname ? ` -f hostname=${net.hostname}` : ""}`;
-    cmdEl.textContent = `gh workflow run custom-imagebuilder.yml --repo ${CATALOG_REPO} -f ib_tag=${state.ibTag} -f target=${state.target} -f profile=${state.profile} -f packages=${spec}${netCli}`;
-    const issue = new URL(`https://github.com/${CATALOG_REPO}/issues/new`);
-    issue.searchParams.set("title", `Custom build ${state.profile} | ${state.ibTag} | ${state.target} | ${spec}`);
-    issue.searchParams.set("body", `Yêu cầu build ROM tùy biến cho **${state.deviceName || state.profile}** (\`${state.profile}\`).\n\n- ImageBuilder: \`${state.ibTag}\`\n- Target: \`${state.target}\`\n- Gói LuCI (${chosen.length}): \`${spec}\`\n\n👉 Bấm **Create** / **Submit new issue** để GitHub Actions tự động đóng gói (~1–1.5 phút). Sau khi xong, bot sẽ gửi link tải \`.bin\` trực tiếp ngay tại Issue này.`);
-    reqEl.href = issue.toString();
-    if (directBtn) directBtn.classList.remove("hidden");
+    if (privateWifi) {
+      cmdEl.textContent = "# Chế độ Wi-Fi riêng tư: khóa xuất CLI/Issue/GitHub công khai. Hãy bấm Build ROM.";
+      reqEl.removeAttribute("href");
+    } else {
+      const netCli = `${net.lan_ip ? ` -f lan_ip=${net.lan_ip}` : ""}${net.hostname ? ` -f hostname=${net.hostname}` : ""}`;
+      cmdEl.textContent = `gh workflow run custom-imagebuilder.yml --repo ${CATALOG_REPO} -f ib_tag=${state.ibTag} -f target=${state.target} -f profile=${state.profile} -f packages=${spec}${netCli}`;
+      const issue = new URL(`https://github.com/${CATALOG_REPO}/issues/new`);
+      issue.searchParams.set("title", `Custom build ${state.profile} | ${state.ibTag} | ${state.target} | ${spec}`);
+      issue.searchParams.set("body", `Yêu cầu build ROM tùy biến cho **${state.deviceName || state.profile}** (\`${state.profile}\`).\n\n- ImageBuilder: \`${state.ibTag}\`\n- Target: \`${state.target}\`\n- Gói LuCI (${chosen.length}): \`${spec}\`\n\n👉 Bấm **Create** / **Submit new issue** để GitHub Actions tự động đóng gói (~1–1.5 phút). Sau khi xong, bot sẽ gửi link tải \`.bin\` trực tiếp ngay tại Issue này.`);
+      reqEl.href = issue.toString();
+    }
+    if (directBtn) {
+      directBtn.classList.remove("hidden");
+      directBtn.textContent = privateWifi ? "🔒 Build ROM riêng tư" : "🚀 Build ROM";
+    }
     reqEl.classList.add("hidden");
     if (waitBtn) waitBtn.classList.add("hidden");
     return;
@@ -615,7 +652,57 @@ function startBuildWatcher() {
 }
 
 function triggerDirectBuild() {
-  return watchBuild(getSavedToken() ? "github" : "relay");
+  const { privateWifi } = readNetwork();
+  return watchBuild(privateWifi ? "private_relay" : (getSavedToken() ? "github" : "relay"));
+}
+
+async function downloadPrivateAsset(url, token, filename, btn) {
+  const orig = btn.textContent;
+  btn.disabled = true;
+  btn.textContent = "Đang tải...";
+  try {
+    const resp = await fetch(url, {
+      method: "GET",
+      headers: { Authorization: `Bearer ${token}` },
+      cache: "no-store",
+      referrerPolicy: "no-referrer",
+    });
+    if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+    const blob = await resp.blob();
+    const objUrl = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = objUrl;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(objUrl), 10000);
+    btn.textContent = orig;
+  } catch (e) {
+    btn.textContent = `Lỗi tải (${e.message})`;
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+function renderPrivateDoneBox(box, fws, dlToken) {
+  box.className = "live-result";
+  box.classList.remove("hidden");
+  box.replaceChildren(
+    el("strong", { text: "🔒 ROM riêng tư sẵn sàng (tự xóa sau 30 phút)!" }),
+    ...fws.map((a) => {
+      const btn = el("button", {
+        type: "button",
+        class: "dl-row",
+        title: a.name,
+        onclick: () => downloadPrivateAsset(a.url, dlToken, a.name, btn),
+      }, [
+        el("span", { class: "dl-row-label", text: fileBadge(a.name) }),
+        el("span", { class: "dl-row-size", text: fmtBytesMb(a.size) }),
+      ]);
+      return btn;
+    }),
+  );
 }
 
 async function watchBuild(mode) {
@@ -623,8 +710,9 @@ async function watchBuild(mode) {
   const box = document.getElementById("live-result");
   const { profile, target, ibTag } = state;
   const packages = [...state.selected];
-  const { badIp, badHost, net } = readNetwork();
-  if (invalidPackages.length || badIp || badHost || !profile || !target || !ibTag || !packages.length || !box ||
+  const { badIp, badHost, badWifiSsid, badWifiKey, privateWifi, net } = readNetwork();
+  if (privateWifi && mode !== "private_relay") mode = "private_relay";
+  if (invalidPackages.length || badIp || badHost || badWifiSsid || badWifiKey || !profile || !target || !ibTag || !packages.length || !box ||
       document.getElementById("ib-select").value !== ibTag ||
       document.getElementById("device-select").value !== profile) return;
   stopBuildWatcher();
@@ -636,24 +724,31 @@ async function watchBuild(mode) {
   const inputs = { profile, target, ib_tag: ibTag, packages, ...net };
   ui("owner-issue").disabled = true;
   ui("sent-config").classList.remove("hidden");
-  ui("sent-config").replaceChildren(note("Cấu hình lúc gửi"), el("code", {text: [profile, ibTag, packages.join(", "), net.lan_ip || "192.168.1.1", readNetwork().host].join(" · ")}));
+  ui("sent-config").replaceChildren(note("Cấu hình lúc gửi"), el("code", {
+    text: [profile, ibTag, packages.join(", "), net.lan_ip || "192.168.1.1", readNetwork().host, privateWifi ? "Wi-Fi: PRIVATE (đã ẩn)" : ""].filter(Boolean).join(" · "),
+  }));
   let runId = "";
   let runUrl = CUSTOM_WORKFLOW_URL;
   let since = start;
   let matches;
   let failures = 0;
   let runComplete = false;
-  const title = `Đang chờ ROM · ${profile} · ${packages.length} gói`;
+  let privateJobId = "";
+  let privateDlToken = "";
+  const title = mode === "private_relay"
+    ? `🔒 Đang đóng gói ROM riêng tư · ${profile} · ${packages.length} gói`
+    : `Đang chờ ROM · ${profile} · ${packages.length} gói`;
   document.getElementById("direct-build").disabled = true;
   if (mode === "issue") document.getElementById("wait-build").textContent = "Dừng chờ";
   renderCountdownBox(box, title, start);
 
   function finish(message) {
     stopBuildWatcher();
-    box.replaceChildren(
-      el("strong", { text: message }),
-      el("a", { class: "dl-all-link", href: runUrl, target: "_blank", rel: "noopener noreferrer", text: "Kiểm tra trên GitHub ↗" }),
-    );
+    const parts = [el("strong", { text: message })];
+    if (mode !== "private_relay") {
+      parts.push(el("a", { class: "dl-all-link", href: runUrl, target: "_blank", rel: "noopener noreferrer", text: "Kiểm tra trên GitHub ↗" }));
+    }
+    box.replaceChildren(...parts);
   }
 
   async function request(url, body) {
@@ -675,9 +770,19 @@ async function watchBuild(mode) {
   }
 
   try {
-    matches = await firmwareMatcher(profile, packages, () => runId);
-    signal.throwIfAborted();
-    if (mode !== "issue") {
+    if (mode !== "private_relay") {
+      matches = await firmwareMatcher(profile, packages, () => runId);
+      signal.throwIfAborted();
+    }
+    if (mode === "private_relay") {
+      const data = await request(`${BUILD_RELAY_URL}/private-build`, inputs);
+      if (signal.aborted) return;
+      if (!data.ok || !data.job_id || !data.download_token) throw new Error("Máy chủ riêng tư chưa sẵn sàng");
+      privateJobId = String(data.job_id);
+      privateDlToken = String(data.download_token);
+      if (data.stats) renderLiveStats(data.stats);
+      renderCountdownBox(box, title, start);
+    } else if (mode !== "issue") {
       const data = mode === "relay"
         ? await request(`${BUILD_RELAY_URL}/build`, inputs)
         : await request(`${api}/actions/workflows/custom-imagebuilder.yml/dispatches`, {
@@ -705,6 +810,34 @@ async function watchBuild(mode) {
       return;
     }
     try {
+      if (mode === "private_relay") {
+        const resp = await fetch(`${BUILD_RELAY_URL}/private-status/${encodeURIComponent(privateJobId)}`, {
+          headers: { Authorization: `Bearer ${privateDlToken}` },
+          cache: "no-store",
+          referrerPolicy: "no-referrer",
+          signal: AbortSignal.any([signal, AbortSignal.timeout(20000)]),
+        });
+        const status = await resp.json().catch(() => null);
+        signal.throwIfAborted();
+        if (!resp.ok || !status || !status.ok) throw new Error(status?.error || `HTTP ${resp.status}`);
+        if (status.status === "completed") {
+          if (status.conclusion !== "success") {
+            finish(`Build riêng tư thất bại (${status.error || status.conclusion || "lỗi"}). Không đẩy lên GitHub.`);
+            return;
+          }
+          const files = (status.assets || []).map((a) => ({
+            ...a,
+            url: `${BUILD_RELAY_URL}/private-dl/${encodeURIComponent(privateJobId)}/${encodeURIComponent(a.name)}`,
+          }));
+          stopBuildWatcher();
+          renderPrivateDoneBox(box, files, privateDlToken);
+          return;
+        }
+        renderCountdownBox(box, title, start);
+        failures = 0;
+        pollTimer = setTimeout(poll, 2000);
+        return;
+      }
       let files = [];
       let meta = [];
       if (mode === "relay" || runId) {
@@ -764,9 +897,9 @@ async function watchBuild(mode) {
       failures += 1;
       if (failures === 2) renderCountdownBox(box, `Đang thử lại · ${error.message}`, start, runUrl);
     }
-    pollTimer = setTimeout(poll, Math.min(30000, (mode === "relay" ? 5000 : 12000) * 2 ** failures));
+    pollTimer = setTimeout(poll, Math.min(30000, (mode === "relay" ? 2000 : 12000) * 2 ** failures));
   }
-  pollTimer = setTimeout(poll, mode === "issue" ? 0 : 5000);
+  pollTimer = setTimeout(poll, mode === "issue" ? 0 : 2000);
 }
 
 async function ensureKiddin9Loaded() {
@@ -1210,6 +1343,10 @@ async function init() {
     renderKiddin9();
   });
   document.getElementById("lan-ip").addEventListener("input", () => { renderUciPreview(); renderSummary(); });
+  const wifiSsidIn = document.getElementById("wifi-ssid");
+  const wifiKeyIn = document.getElementById("wifi-key");
+  if (wifiSsidIn) wifiSsidIn.addEventListener("input", () => { renderUciPreview(); renderSummary(); });
+  if (wifiKeyIn) wifiKeyIn.addEventListener("input", () => { renderUciPreview(); renderSummary(); });
   document.getElementById("hostname").addEventListener("input", (e) => {
     hostnameEdited = Boolean(e.target.value.trim());
     renderUciPreview();

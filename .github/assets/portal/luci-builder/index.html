@@ -126,7 +126,7 @@
           </div>
 
           <details class="compact-details" id="defaults-details">
-            <summary>Cấu hình IP / Hostname</summary>
+            <summary>Cấu hình IP / Hostname / Wi-Fi (nhúng thẳng vào ROM)</summary>
             <p>Nút Build ROM gửi IP LAN và hostname tùy chỉnh hợp lệ để nhúng vào ROM. Giữ nguyên các giá trị mặc định nếu không cần tùy chỉnh.</p>
             <div class="form-row">
               <label class="field">
@@ -138,6 +138,17 @@
                 <input id="hostname" aria-describedby="network-error" type="text" value="OpenWrt-Doanduy" placeholder="OpenWrt-Doanduy">
               </label>
             </div>
+            <div class="form-row">
+              <label class="field">
+                <span>Tên Wi-Fi (SSID, tùy chọn)</span>
+                <input id="wifi-ssid" aria-describedby="network-error" type="text" maxlength="32" placeholder="Để trống nếu giữ mặc định" autocomplete="off" spellcheck="false">
+              </label>
+              <label class="field">
+                <span>Mật khẩu Wi-Fi (WPA2, 8–63 ký tự)</span>
+                <input id="wifi-key" aria-describedby="network-error" type="password" minlength="8" maxlength="63" placeholder="Để trống nếu giữ mặc định" autocomplete="new-password" spellcheck="false">
+              </label>
+            </div>
+            <p class="notice-warn hidden" id="wifi-privacy-note">🔒 <strong>Chế độ build riêng tư:</strong> Khi nhập tên/mật khẩu Wi-Fi, ROM được đóng gói trực tiếp trên máy chủ cô lập (không đẩy lên GitHub công khai, tự xóa trên máy chủ sau 30 phút). <strong>Lưu ý bảo mật:</strong> dù file tạm <code>.dat</code> được xóa sau lần boot đầu, mật khẩu gốc vẫn nằm trong SquashFS <code>/rom</code> nên ai giữ file <code>.bin</code> đã tải về đều có thể trích xuất được — hãy giữ riêng tư file ROM này.</p>
             <p class="is-flash-warn hidden" id="network-error" role="alert"></p>
             <pre id="uci-preview" class="code-box" tabindex="0"></pre>
             <button type="button" id="copy-uci" class="btn-secondary">Sao chép</button>
