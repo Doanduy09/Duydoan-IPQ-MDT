@@ -1,0 +1,692 @@
+# [VERIFIED-GOLDEN: part2-auto-clean-cache-prefix | 2026-12-20 | DO NOT MODIFY UNLESS TARGETED]
+# SPDX-License-Identifier: MIT
+# Smart Maintenance Workflow: Purge old releases & obsolete runs safely (NEVER TOUCH IN-PROGRESS RUNS)
+
+name: "[2-System] 03 - Auto-Clean & Release Purge"
+run-name: "[2-System] Auto-Clean & Release Purge (Giữ 2 bản/nhóm + Đồng bộ Portal)"
+
+on:
+  schedule:
+    # 12:05 PM ICT hàng ngày (05:05 UTC) — Chạy ngoài cửa sổ build đêm (23:37 ICT / 16:37 -> 01:07 UTC) tránh xung đột lock/cache
+    - cron: '5 5 * * *'
+  workflow_dispatch:
+    inputs:
+      keep_success_runs:
+        description: 'Số run thành công giữ lại (Mặc định 2. Run đang build được BẢO TỒN NGUYÊN VẸN)'
+        required: false
+        default: '2'
+        type: string
+
+concurrency:
+  group: duydoan-release-mutation
+  queue: max
+
+permissions:
+  contents: read
+
+jobs:
+  smart_clean:
+    permissions:
+      contents: write
+      actions: write
+    name: Clean Old Runs & Releases
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Purge Obsolete Workflow Runs (BẢO VỆ TIẾN TRÌNH ĐANG BUILD)
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          CURRENT_RUN_ID: ${{ github.run_id }}
+          KEEP_SUCCESS: ${{ inputs.keep_success_runs || '2' }}
+        run: |
+          python3 - << 'PYEOF'
+          from datetime import datetime, timezone
+          import json, os, subprocess
+
+          repo = os.environ.get("REPO", "")
+          current_run_id = int(os.environ.get("CURRENT_RUN_ID", "0"))
+          raw_keep = os.environ.get("KEEP_SUCCESS", "2").strip()
+          try:
+              keep_success = max(1, int(raw_keep))
+          except ValueError:
+              raise SystemExit(f"Invalid keep_success_runs input: {raw_keep!r}")
+          now_utc = datetime.now(timezone.utc)
+          import re
+          FALLBACK_RE = re.compile(r"^release-fallback-(.+)-r(\d+)-a\d+$")
+          TAG_RE = re.compile(r"(.+-)\d{4}\.\d{2}\.\d{2}-\d{4}(?:-r(\d+)(?:-a(\d+))?)?$")
+          max_rid_by_pref = {}
+          try:
+              for rel in json.loads(subprocess.check_output(["gh", "release", "list", "--repo", repo, "--limit", "200", "--json", "tagName,isDraft,isPrerelease"], text=True)):
+                  if rel.get("isDraft") or rel.get("isPrerelease"):
+                      continue
+                  t = str(rel.get("tagName") or "")
+                  gm, rm = TAG_RE.fullmatch(t), re.search(r"-r(\d+)(?:-a\d+)?$", t)
+                  if gm and rm:
+                      p, rnum = gm.group(1), int(rm.group(1))
+                      if rnum > max_rid_by_pref.get(p, 0):
+                          max_rid_by_pref[p] = rnum
+          except Exception:
+              pass
+
+          protected_artifact_runs = set()
+          try:
+              art_raw = subprocess.check_output(
+                  ["gh", "api", f"repos/{repo}/actions/artifacts?per_page=100", "--paginate"],
+                  text=True,
+              ).strip()
+              dec = json.JSONDecoder()
+              aidx = 0
+              while aidx < len(art_raw):
+                  aobj, aidx = dec.raw_decode(art_raw, aidx)
+                  for art in aobj.get("artifacts", []):
+                      if art.get("expired"):
+                          continue
+                      wr_id = int((art.get("workflow_run") or {}).get("id") or 0)
+                      if wr_id <= 0:
+                          continue
+                      aname = str(art.get("name") or "")
+                      age_h = 0.0
+                      if art.get("created_at"):
+                          try:
+                              age_h = (now_utc - datetime.fromisoformat(art["created_at"].replace("Z", "+00:00"))).total_seconds() / 3600.0
+                          except Exception:
+                              age_h = 0.0
+                      if aname.startswith("release-fallback-"):
+                          fm = FALLBACK_RE.match(aname)
+                          superseded = bool(fm and max_rid_by_pref.get(fm.group(1) + "-", 0) > int(fm.group(2)))
+                          if not superseded and age_h < 24.0:
+                              protected_artifact_runs.add(wr_id)
+                          continue
+                      if aname.startswith(("sync-trial-", "trial-", "build-failure-")):
+                          if age_h < 168.0:
+                              protected_artifact_runs.add(wr_id)
+                          continue
+                      # Short grace window (1.0h) for other transient artifacts
+                      if age_h < 1.0:
+                          protected_artifact_runs.add(wr_id)
+                  while aidx < len(art_raw) and art_raw[aidx].isspace():
+                      aidx += 1
+          except Exception as e:
+              print(f"Artifact lookup failed (skipping run purge to protect retained artifacts): {e}")
+              exit(0)
+
+          try:
+              out = subprocess.check_output(
+                  ["gh", "run", "list", "--repo", repo, "--limit", "100", "--json", "databaseId,status,conclusion,name,workflowName,headBranch,createdAt,updatedAt"],
+                  text=True,
+              )
+              runs = json.loads(out)
+          except Exception as e:
+              print(f"Error listing runs: {e}")
+              exit(0)
+
+          print(f"Tìm thấy {len(runs)} workflow runs.")
+          success_counts = {}
+          newer_runs = set()
+          deleted_count = 0
+
+          def safe_delete_run(repo_name: str, run_id: int) -> bool:
+              try:
+                  st_res = subprocess.run(
+                      ["gh", "api", f"repos/{repo_name}/actions/runs/{run_id}"],
+                      capture_output=True, text=True, timeout=30,
+                  )
+                  if st_res.returncode != 0 or json.loads(st_res.stdout).get("status") != "completed":
+                      print(f"🛡️ [SKIP DELETE - NOT COMPLETED] Run {run_id}")
+                      return False
+                  ar_res = subprocess.run(
+                      ["gh", "api", "--paginate", f"repos/{repo_name}/actions/runs/{run_id}/artifacts?per_page=100"],
+                      capture_output=True, text=True, timeout=30,
+                  )
+                  if ar_res.returncode != 0:
+                      print(f"🛡️ [SKIP DELETE - ARTIFACT LOOKUP FAILED] Run {run_id}")
+                      return False
+                  dec_r, ridx, rs = json.JSONDecoder(), 0, ar_res.stdout.strip()
+                  while ridx < len(rs):
+                      robj, ridx = dec_r.raw_decode(rs, ridx)
+                      for a in robj.get("artifacts", []):
+                          an = str(a.get("name") or "")
+                          if not a.get("expired") and an.startswith("release-fallback-"):
+                              fm = FALLBACK_RE.match(an)
+                              sup = bool(fm and max_rid_by_pref.get(fm.group(1) + "-", 0) > int(fm.group(2)))
+                              a_age_h = 0.0
+                              if a.get("created_at"):
+                                  try:
+                                      a_age_h = (now_utc - datetime.fromisoformat(a["created_at"].replace("Z", "+00:00"))).total_seconds() / 3600.0
+                                  except Exception:
+                                      a_age_h = 0.0
+                              if not sup and a_age_h < 24.0:
+                                  print(f"🛡️ [SKIP DELETE - UNEXPIRED FALLBACK] Run {run_id} ({an})")
+                                  return False
+                              subprocess.run(["gh", "api", "-X", "DELETE", f"repos/{repo_name}/actions/artifacts/{a.get('id')}"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=30)
+                      while ridx < len(rs) and rs[ridx].isspace():
+                          ridx += 1
+              except Exception as exc:
+                  print(f"🛡️ [SKIP DELETE - VERIFY ERROR] Run {run_id}: {exc}")
+                  return False
+              del_res = subprocess.run(
+                  ["gh", "run", "delete", str(run_id), "--repo", repo_name],
+                  stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=30,
+              )
+              return del_res.returncode == 0
+
+          for r in runs:
+              rid = r.get("databaseId")
+              status = r.get("status")
+              conclusion = r.get("conclusion")
+              branch = r.get("headBranch", "")
+              name = r.get("workflowName") or r.get("name", "")
+              ref_ts = r.get("updatedAt") or r.get("createdAt") or ""
+
+              # BẢO TỒN TUYỆT ĐỐI TIẾN TRÌNH ĐANG CHẠY / HÀNG ĐỢI (gộp theo workflow, không tách headBranch)
+              run_key = name
+              if status in ["in_progress", "queued", "waiting", "pending", "requested"]:
+                  newer_runs.add(run_key)
+                  print(f"🛡️ [GIỮ LẠI - ĐANG BUILD] Run {rid} ({name} - {branch})")
+                  continue
+
+              # Bỏ qua chính bản thân job Auto-Clean này hoặc run đang sở hữu artifact còn thời hạn bảo vệ
+              if rid == current_run_id or rid in protected_artifact_runs:
+                  continue
+
+              has_newer_build = (run_key in newer_runs) or (success_counts.get(run_key, 0) > 0)
+              if conclusion in ["failure", "cancelled", "startup_failure", "timed_out"]:
+                  age_hours = 0.0
+                  if ref_ts:
+                      try:
+                          dt = datetime.fromisoformat(ref_ts.replace("Z", "+00:00"))
+                          age_hours = (now_utc - dt).total_seconds() / 3600.0
+                      except Exception:
+                          age_hours = 0.0
+                  if age_hours < 168.0:
+                      print(f"🛡️ [GIỮ LOG LỖI <7D] Run {rid} ({conclusion}, {age_hours:.1f}h < 168h)")
+                      continue
+                  print(f"🗑️ [XÓA LỖI/HỦY CŨ] Run {rid} ({conclusion})")
+                  if safe_delete_run(repo, rid):
+                      deleted_count += 1
+                  continue
+              newer_runs.add(run_key)
+
+              # Các run thành công: giữ lại theo từng workflow (không phụ thuộc branch cũ/mới)
+              if conclusion == "success":
+                  run_key = name
+                  cur_keep = success_counts.get(run_key, 0)
+                  if cur_keep < keep_success:
+                      success_counts[run_key] = cur_keep + 1
+                      print(f"✅ [GIỮ THÀNH CÔNG GẦN NHẤT] Run {rid} ({name} - {branch})")
+                  else:
+                      print(f"🗑️ [XÓA RUN CŨ] Run {rid} ({name} - {branch})")
+                      if safe_delete_run(repo, rid):
+                          deleted_count += 1
+
+          print(f"Hoàn tất dọn dẹp workflow runs! Đã xóa: {deleted_count} runs.")
+          PYEOF
+
+      - name: Keep only the latest published firmware release per variant and purge orphan drafts
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+        run: |
+          python3 - << 'PYEOF'
+          import json
+          import os
+          import re
+          import subprocess
+          from collections import defaultdict
+
+          from datetime import datetime, timezone
+          repo = os.environ["REPO"]
+          now_utc = datetime.now(timezone.utc)
+          active_ids = set()
+          active_ok = True
+          fallback_pub_active = False
+          for st in ("in_progress", "queued", "waiting", "pending", "requested"):
+              try:
+                  for r in json.loads(subprocess.check_output(["gh", "run", "list", "--repo", repo, "--status", st, "--limit", "100", "--json", "databaseId,workflowName"], text=True, timeout=45)):
+                      active_ids.add(int(r["databaseId"]))
+                      if "Publish Pending Fallback" in str(r.get("workflowName") or ""):
+                          fallback_pub_active = True
+              except Exception:
+                  active_ok = False
+                  break
+          fallback_artifact_runs = set()
+          try:
+              fb_raw = subprocess.check_output(
+                  ["gh", "api", f"repos/{repo}/actions/artifacts?per_page=100", "--paginate"],
+                  text=True,
+                  timeout=90,
+              ).strip()
+              fb_dec = json.JSONDecoder()
+              fb_idx = 0
+              while fb_idx < len(fb_raw):
+                  fb_obj, fb_idx = fb_dec.raw_decode(fb_raw, fb_idx)
+                  for art in fb_obj.get("artifacts", []):
+                      if art.get("expired"):
+                          continue
+                      if str(art.get("name") or "").startswith("release-fallback-"):
+                          wr = int((art.get("workflow_run") or {}).get("id") or 0)
+                          if wr > 0:
+                              fallback_artifact_runs.add(wr)
+                  while fb_idx < len(fb_raw) and fb_raw[fb_idx].isspace():
+                      fb_idx += 1
+          except Exception:
+              active_ok = False
+          releases = json.loads(subprocess.check_output(
+              ["gh", "release", "list", "--repo", repo, "--limit", "200",
+               "--json", "name,tagName,createdAt,publishedAt,isLatest,isDraft,isImmutable,isPrerelease"],
+              text=True,
+          ))
+          prefixes = [
+              "Duydoan-Master-MediaTek-Filogic-All-",
+              "Duydoan-Master-MediaTek-MT7622-",
+              "Duydoan-Master-Qualcommax-IPQ50xx-",
+              "Duydoan-Master-Ramips-MT7621-",
+              "Duydoan-Master-IPQ40xx-",
+              "Duydoan-Master-x86-64-",
+              "Duydoan-Master-Airoha-EN7523-",
+              "Duydoan-Master-Passwall-MediaTek-Filogic-All-",
+              "Duydoan-Master-Passwall-MediaTek-MT7622-",
+              "Duydoan-Master-Passwall-Qualcommax-IPQ50xx-",
+              "Duydoan-Master-Passwall-Ramips-MT7621-",
+              "Duydoan-Master-Passwall-IPQ40xx-",
+              "Duydoan-Master-Passwall-x86-64-",
+              "Duydoan-Master-Rockchip-ARMv8-All-",
+              "Duydoan-Master-Passwall-Rockchip-ARMv8-All-",
+              "Duydoan-6.12-FullNSS-IPQ50xx-",
+              "Duydoan-6.12-FullNSS-IPQ50xx-Passwall-",
+              "Duydoan-6.12-FullNSS-IPQ60xx-",
+              "Duydoan-6.12-FullNSS-IPQ60xx-Passwall-",
+              "Duydoan-6.12-FullNSS-IPQ807x-",
+              "Duydoan-6.12-FullNSS-IPQ807x-Passwall-",
+              "Duydoan-6.12-Filogic-MT7981-HNAT-WED-",
+              "Duydoan-6.12-Filogic-MT7981-HNAT-WED-Passwall-",
+              "Duydoan-6.12-Filogic-MT7986-HNAT-WED-",
+              "Duydoan-6.12-Filogic-MT7986-HNAT-WED-Passwall-",
+              "Duydoan-6.12-Filogic-MT7987-HNAT-",
+              "Duydoan-6.12-Filogic-MT7987-HNAT-Passwall-",
+              "Duydoan-WiFi7-QualcommBE-IPQ95xx-",
+              "Duydoan-WiFi7-QualcommBE-IPQ95xx-Passwall-",
+              "Duydoan-WiFi7-QualcommBE-IPQ53xx-",
+              "Duydoan-WiFi7-QualcommBE-IPQ53xx-Passwall-",
+          ]
+          generated_tag = re.compile(r"(.+-)\d{4}\.\d{2}\.\d{2}-\d{4}(?:-r\d+-a\d+)?")
+          run_in_tag = re.compile(r"-r(\d+)-a\d+$")
+          groups = defaultdict(list)
+          failed = []
+          for release in releases:
+              tag = release["tagName"]
+              if tag in {"ota-manifest", "app-manifest", "toolchain-cache"} or tag.startswith("ib-"):
+                  continue
+              match = generated_tag.fullmatch(tag)
+              if not (match and match[1] in prefixes):
+                  continue
+              if release["isDraft"] and not release["isImmutable"]:
+                  if not active_ok or fallback_pub_active:
+                      continue
+                  rm = run_in_tag.search(tag)
+                  if rm and (int(rm.group(1)) in active_ids or int(rm.group(1)) in fallback_artifact_runs):
+                      continue
+                  age_h = 0.0
+                  if release.get("createdAt"):
+                      try:
+                          age_h = (now_utc - datetime.fromisoformat(release["createdAt"].replace("Z", "+00:00"))).total_seconds() / 3600.0
+                      except Exception:
+                          age_h = 0.0
+                  if age_h >= 12.0:
+                      print(f"Deleting orphan draft release {tag}", flush=True)
+                      res = subprocess.run(["gh", "release", "delete", tag, "--repo", repo, "--yes", "--cleanup-tag"], capture_output=True, text=True)
+                      err_l = (res.stderr or "").lower()
+                      if res.returncode and "release not found" not in err_l and "http 404" not in err_l:
+                          failed.append(tag)
+                  continue
+              if not release["isDraft"] and release["publishedAt"]:
+                  groups[match[1]].append(release)
+
+          run_attempt_in_tag = re.compile(r"-r(\d+)(?:-a(\d+))?$")
+          def release_rank(rel):
+              rm = run_attempt_in_tag.search(str(rel.get("tagName") or ""))
+              return (
+                  int(rm.group(1)) if rm else 0,
+                  int(rm.group(2)) if (rm and rm.group(2)) else 0,
+                  str(rel.get("publishedAt") or ""),
+              )
+
+          for group in groups.values():
+              if not active_ok:
+                  print("Skipping superseded release prune (fail-closed: active run lookup failed).", flush=True)
+                  break
+              ordered = sorted(group, key=release_rank, reverse=True)
+              stable_objs = [release for release in ordered if not release["isPrerelease"]]
+              stable = [release["tagName"] for release in stable_objs]
+              keep = set(stable[:2])
+              # Idempotent tagging: ensure latest release has clean title and 2nd rollback release has '⏪ [Rollback] ' prefix
+              for idx_s, rel_s in enumerate(stable_objs[:2]):
+                  s_tag = rel_s["tagName"]
+                  try:
+                      cur_title = str(rel_s.get("name") or "")
+                      want_prefix = "⏪ [Rollback] "
+                      if idx_s == 0 and cur_title.startswith(want_prefix):
+                          new_title = cur_title[len(want_prefix):].strip()
+                          subprocess.run(["gh", "release", "edit", s_tag, "--repo", repo, "--title", new_title], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=30)
+                      elif idx_s == 1 and cur_title and not cur_title.startswith(want_prefix):
+                          new_title = f"{want_prefix}{cur_title}"
+                          subprocess.run(["gh", "release", "edit", s_tag, "--repo", repo, "--title", new_title], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=30)
+                  except Exception as exc:
+                      print(f"[WARN] Rollback title tag skipped for {s_tag}: {exc}", flush=True)
+              for release in ordered:
+                  tag = release["tagName"]
+                  if tag in keep or release["isImmutable"] or release["isPrerelease"]:
+                      continue
+                  rm = run_attempt_in_tag.search(tag)
+                  if not rm:
+                      print(f"Keeping release {tag} (missing producer run ID in tag).", flush=True)
+                      continue
+                  if int(rm.group(1)) in active_ids:
+                      print(f"Keeping release {tag} (producing run {rm.group(1)} still active / awaiting audit).", flush=True)
+                      continue
+                  prod_res = subprocess.run(
+                      ["gh", "api", f"repos/{repo}/actions/runs/{rm.group(1)}", "--jq", ".status"],
+                      capture_output=True, text=True, timeout=30,
+                  )
+                  prod_st = (prod_res.stdout or "").strip()
+                  if prod_res.returncode == 0:
+                      if prod_st != "completed":
+                          print(f"Keeping release {tag} (producer run {rm.group(1)} status={prod_st!r} != 'completed').", flush=True)
+                          continue
+                  elif "HTTP 404" not in (prod_res.stderr or ""):
+                      print(f"Keeping release {tag} (fail-closed: producer run {rm.group(1)} lookup failed).", flush=True)
+                      continue
+                  # Giữ lại ít nhất 2 bản phát hành đã hoàn tất mới nhất mỗi nhóm để luôn có bản quay lui
+                  print(f"Deleting superseded release {tag}", flush=True)
+                  try:
+                      result = subprocess.run(["gh", "release", "delete", tag, "--repo", repo, "--yes", "--cleanup-tag"], capture_output=True, text=True, timeout=60)
+                      rerr_l = (result.stderr or "").lower()
+                      if result.returncode and "release not found" not in rerr_l and "http 404" not in rerr_l:
+                          failed.append(tag)
+                  except subprocess.TimeoutExpired:
+                      failed.append(tag)
+          if failed:
+              raise SystemExit(f"Could not delete releases: {', '.join(failed)}")
+          PYEOF
+
+      - name: Purge Legacy ccache-25-* & Rollover Active Cache Prefixes
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          CURRENT_RUN_ID: ${{ github.run_id }}
+        run: |
+          python3 - << 'PYEOF'
+          import json, os, re, subprocess
+
+          repo = os.environ.get("GH_REPO", "")
+          current_run_id = int(os.environ.get("CURRENT_RUN_ID", "0"))
+          if not repo:
+              raise SystemExit(0)
+
+          # Fail-closed guard: skip cache rollover if any other build/sync run is active/queued (orchestrator never writes caches)!
+          for st in ("in_progress", "queued", "waiting", "pending", "requested"):
+              try:
+                  active_out = subprocess.check_output(
+                      ["gh", "run", "list", "--repo", repo, "--status", st, "--limit", "50", "--json", "databaseId,workflowName"],
+                      text=True,
+                      timeout=45,
+                  )
+                  others = [
+                      int(r["databaseId"])
+                      for r in json.loads(active_out)
+                      if int(r["databaseId"]) != current_run_id
+                      and "Lịch Build Tự Động Hằng Đêm" not in str(r.get("workflowName") or "")
+                  ]
+                  if others:
+                      print(f"Skipping cache rollover while {len(others)} build run(s) are {st}: {others[:5]}")
+                      raise SystemExit(0)
+              except SystemExit:
+                  raise
+              except Exception as e:
+                  print(f"Active run lookup failed (skipping cache rollover for safety): {e}")
+                  raise SystemExit(0)
+
+          active_prefixes = [
+              "ccache-v2-master-mediatek-filogic-",
+              "ccache-v2-master-mediatek-mt7622-",
+              "ccache-v2-master-qualcommax-ipq50xx-",
+              "ccache-v2-master-ramips-mt7621-",
+              "ccache-v2-master-ipq40xx-generic-",
+              "ccache-v2-master-x86-64-",
+              "ccache-v2-master-airoha-en7523-",
+              "ccache-v2-master-passwall-mediatek-filogic-",
+              "ccache-v2-master-passwall-mediatek-mt7622-",
+              "ccache-v2-master-passwall-qualcommax-ipq50xx-",
+              "ccache-v2-master-passwall-ramips-mt7621-",
+              "ccache-v2-master-passwall-ipq40xx-generic-",
+              "ccache-v2-master-passwall-x86-64-",
+              "ccache-v2-filogic-wed-25.12-mediatek-filogic-mt7981-",
+              "ccache-v2-filogic-wed-25.12-mediatek-filogic-mt7986-",
+              "ccache-v2-filogic-wed-25.12-mediatek-filogic-mt7987-",
+              "ccache-v2-qualcomm-nss-25.12-qualcomm-ipq50xx-",
+              "ccache-v2-qualcomm-nss-25.12-qualcomm-ipq60xx-",
+              "ccache-v2-qualcomm-nss-25.12-qualcomm-ipq807x-",
+              "ccache-v2-qualcommbe-wifi7-qualcommbe-ipq95xx-",
+              "ccache-v2-qualcommbe-wifi7-qualcommbe-ipq53xx-",
+              "ccache-v2-rockchip-rockchip-armv8-",
+              "ccache-v2-zte-zwrt-zte-zx279133-",
+              "dl-v2-shared-",
+          ]
+          # Longest-first prevents wrt-master-* or wrt612-filogic-* from colliding with passwall/mt7981/mt7986
+          sorted_prefixes = sorted(active_prefixes, key=len, reverse=True)
+
+          try:
+              raw = subprocess.check_output(
+                  ["gh", "api", f"repos/{repo}/actions/caches?per_page=100", "--paginate"],
+                  text=True,
+                  timeout=90,
+              ).strip()
+              dec = json.JSONDecoder()
+              idx = 0
+              caches = []
+              while idx < len(raw):
+                  obj, idx = dec.raw_decode(raw, idx)
+                  caches.extend(obj.get("actions_caches", []))
+                  while idx < len(raw) and raw[idx].isspace():
+                      idx += 1
+              caches.sort(key=lambda c: str(c.get("created_at") or ""), reverse=True)
+          except Exception as e:
+              print(f"Cache list warning: {e}")
+              raise SystemExit(0)
+
+          def safe_del_cache(cid_s):
+              try:
+                  subprocess.run(["gh", "cache", "delete", cid_s, "--repo", repo], check=False, timeout=45)
+              except subprocess.TimeoutExpired:
+                  print(f"[WARN] Timed out deleting cache {cid_s}")
+
+          def is_pw_split_key(prefix, key):
+              return prefix != "dl-v2-shared-" and bool(re.match(rf"^{re.escape(prefix)}pw[01]-", key))
+
+          default_ref = "refs/heads/master"
+          newest_default_v2_ts = {}
+          has_unified_by_scope = set()
+          for c in caches:
+              ckey = str(c.get("key") or "")
+              cref = str(c.get("ref") or "")
+              cts = str(c.get("created_at") or "")
+              matched = next((p for p in sorted_prefixes if ckey.startswith(p)), None)
+              if matched:
+                  if not is_pw_split_key(matched, ckey):
+                      has_unified_by_scope.add((cref, matched))
+                  if cref == default_ref and matched.startswith("ccache-v2-") and matched not in newest_default_v2_ts:
+                      newest_default_v2_ts[matched] = cts
+
+          def rollover_rank(c):
+              ckey = str(c.get("key") or "")
+              cts = str(c.get("created_at") or "")
+              matched = next((p for p in sorted_prefixes if ckey.startswith(p)), None)
+              if matched and is_pw_split_key(matched, ckey):
+                  tier = 1 if ckey.startswith(f"{matched}pw1-") else 0
+              else:
+                  tier = 2
+              return (tier, cts)
+
+          caches.sort(key=rollover_rank, reverse=True)
+          retired_prefixes = (
+              "dl-shared-",
+              "ccache-wrt-",
+              "ccache-25-",
+              "wrt-",
+              "wrt612-",
+              "wrt618-",
+          )
+          kept = set()
+          for c in caches:
+              cid = str(c.get("id", ""))
+              ckey = str(c.get("key") or "")
+              cref = str(c.get("ref") or "")
+              cts = str(c.get("created_at") or "")
+              if not cid:
+                  continue
+              if ("-v2-" not in ckey) and any(ckey.startswith(rp) for rp in retired_prefixes):
+                  print(f"Delete retired legacy v1 cache: {ckey} [{cref}] (id={cid})")
+                  safe_del_cache(cid)
+                  continue
+              matched = next((p for p in sorted_prefixes if ckey.startswith(p)), None)
+              if matched:
+                  scope_key = (cref, matched)
+                  if matched == "dl-v2-shared-":
+                      if scope_key not in kept:
+                          kept.add(scope_key)
+                          print(f"Keep per-branch shared dl cache: {ckey} [{cref}] (id={cid})")
+                      else:
+                          print(f"Delete older shared dl cache: {ckey} [{cref}] (id={cid})")
+                          safe_del_cache(cid)
+                      continue
+                  is_split = is_pw_split_key(matched, ckey)
+                  def_ts = newest_default_v2_ts.get(matched, "")
+                  if (
+                      scope_key not in kept
+                      and (not is_split or scope_key not in has_unified_by_scope)
+                      and (cref == default_ref or not def_ts or cts > def_ts)
+                  ):
+                      kept.add(scope_key)
+                      print(f"Keep latest cache: {ckey} [{cref}] (id={cid})")
+                  else:
+                      print(f"Delete superseded cache: {ckey} [{cref}] (id={cid})")
+                      safe_del_cache(cid)
+          PYEOF
+
+      - name: Purge Completed Workflow Artifacts (Protect In-Progress Runs)
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+        run: |
+          python3 - << 'PYEOF'
+          from datetime import datetime, timezone
+          import json, os, re, subprocess
+
+          repo = os.environ.get("REPO", "")
+          if not repo:
+              raise SystemExit(0)
+
+          now_utc = datetime.now(timezone.utc)
+          FALLBACK_RE = re.compile(r"^release-fallback-(.+)-r(\d+)-a\d+$")
+          TAG_RE = re.compile(r"(.+-)\d{4}\.\d{2}\.\d{2}-\d{4}(?:-r(\d+)(?:-a(\d+))?)?$")
+          max_rid_by_pref = {}
+          try:
+              for rel in json.loads(subprocess.check_output(["gh", "release", "list", "--repo", repo, "--limit", "200", "--json", "tagName,isDraft,isPrerelease"], text=True)):
+                  if rel.get("isDraft") or rel.get("isPrerelease"):
+                      continue
+                  t = str(rel.get("tagName") or "")
+                  gm, rm = TAG_RE.fullmatch(t), re.search(r"-r(\d+)(?:-a\d+)?$", t)
+                  if gm and rm:
+                      p, rnum = gm.group(1), int(rm.group(1))
+                      if rnum > max_rid_by_pref.get(p, 0):
+                          max_rid_by_pref[p] = rnum
+          except Exception:
+              pass
+          active_ids = set()
+          for st in ("in_progress", "queued", "waiting", "pending", "requested"):
+              try:
+                  out = subprocess.check_output(
+                      ["gh", "run", "list", "--repo", repo, "--status", st, "--limit", "100", "--json", "databaseId"],
+                      text=True,
+                  )
+                  for r in json.loads(out):
+                      active_ids.add(int(r["databaseId"]))
+              except Exception as e:
+                  print(f"Active run lookup warning (aborting artifact purge for safety): {e}")
+                  raise SystemExit(0)
+
+          try:
+              raw = subprocess.check_output(
+                  ["gh", "api", f"repos/{repo}/actions/artifacts?per_page=100", "--paginate"],
+                  text=True,
+              )
+              # gh api --paginate may emit concatenated JSON objects if multiple pages exist
+              decoder = json.JSONDecoder()
+              idx = 0
+              artifacts = []
+              s = raw.strip()
+              while idx < len(s):
+                  obj, next_idx = decoder.raw_decode(s, idx)
+                  artifacts.extend(obj.get("artifacts", []))
+                  idx = next_idx
+                  while idx < len(s) and s[idx].isspace():
+                      idx += 1
+          except Exception as e:
+              print(f"Artifact list warning: {e}")
+              raise SystemExit(0)
+
+          deleted = 0
+          for art in artifacts:
+              if art.get("expired"):
+                  continue
+              wr_id = int((art.get("workflow_run") or {}).get("id") or 0)
+              aname = str(art.get("name") or "")
+              if wr_id <= 0 or wr_id in active_ids:
+                  print(f"🛡️ [GIỮ ARTIFACT ĐANG BUILD] {aname} (run {wr_id})")
+                  continue
+              age_h = 0.0
+              if art.get("created_at"):
+                  try:
+                      age_h = (now_utc - datetime.fromisoformat(art["created_at"].replace("Z", "+00:00"))).total_seconds() / 3600.0
+                  except Exception:
+                      age_h = 0.0
+              if aname.startswith("release-fallback-"):
+                  fm = FALLBACK_RE.match(aname)
+                  sup = bool(fm and max_rid_by_pref.get(fm.group(1) + "-", 0) > int(fm.group(2)))
+                  if not sup and age_h < 24.0:
+                      print(f"🛡️ [GIỮ FALLBACK ARTIFACT CHỜ PUBLISH] {aname} (id={art.get('id')}, run={wr_id})")
+                      continue
+              elif aname.startswith(("sync-trial-", "trial-", "build-failure-")):
+                  if age_h < 168.0:
+                      print(f"🛡️ [GIỮ LOG CHẨN ĐOÁN 7 NGÀY] {aname} ({age_h:.2f}h)")
+                      continue
+              elif age_h < 1.0:
+                  print(f"🛡️ [GIỮ ARTIFACT MỚI <1H] {aname} ({age_h:.2f}h)")
+                  continue
+              aid = art.get("id")
+              print(f"🗑️ [XÓA ARTIFACT ĐÃ HOÀN TẤT] {aname} (id={aid}, run={wr_id})")
+              res = subprocess.run(
+                  ["gh", "api", "-X", "DELETE", f"repos/{repo}/actions/artifacts/{aid}"],
+                  stdout=subprocess.DEVNULL,
+                  stderr=subprocess.DEVNULL,
+              )
+              if res.returncode == 0:
+                  deleted += 1
+
+          print(f"Hoàn tất dọn Artifacts! Đã xóa: {deleted} artifact.")
+          PYEOF
+
+      - name: Refresh Firmware Finder Portal & 26-Group Directory (Non-Blocking)
+        if: always()
+        continue-on-error: true
+        timeout-minutes: 2
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+        run: |
+          gh api -X POST "repos/${REPO}/actions/workflows/firmware-finder-pages.yml/dispatches" \
+            -H "Accept: application/vnd.github+json" \
+            --input - <<< '{"ref":"master","inputs":{"sync_releases":"true"}}' >/dev/null 2>&1 || \
+            echo "::warning::Could not dispatch firmware-finder-pages.yml (non-fatal)"
+# [/VERIFIED-GOLDEN]
