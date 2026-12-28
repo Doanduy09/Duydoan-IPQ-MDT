@@ -9,6 +9,7 @@ Release titles, idempotent Rollback prefixes, and the ota-manifest 26-group dire
 from __future__ import annotations
 
 import argparse
+from collections import Counter
 from concurrent.futures import ThreadPoolExecutor, as_completed
 import datetime
 import hashlib
@@ -19,16 +20,21 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 import time
 import urllib.error
 import urllib.request
 
 DEFAULT_REPO = "Doanduy09/Duydoan-IPQ-MDT"
+CUSTOM_ROMS_REPO = "Doanduy09/Duydoan-LuCI-Catalog"
+RELAY_STATS_URL = "https://debian.tail4005ab.ts.net:10000/stats"
+REAL_DL_LEDGER_NAME = "portal-dl-ledger.json"
 PORTAL_URL = "https://doanduy09.github.io/Duydoan-IPQ-MDT/"
 ROLLBACK_PREFIX = "⏪ [Rollback] "
 TAG_RE = re.compile(r"^(.+?)-(\d{4}\.\d{2}\.\d{2}-\d{4})(?:-r(\d+)(?:-a(\d+))?)?$")
 CHECKSUM_RE = re.compile(r"^([0-9a-fA-F]{64})\s+\*?(.+)$")
 ORPHAN_RAM_BL2_RE = re.compile(r"(?:^|[-_])ram-[a-z0-9_-]*-bl2\.bin$", re.I)
+CI_PRIMARY_IMAGE_TYPES = frozenset({"sysupgrade", "combined-efi", "combined"})
 
 # Canonical metadata for all 26 release groups (order = visual hierarchy)
 GROUP_SPECS: dict[str, dict] = {
@@ -1747,6 +1753,171 @@ def parse_releases_by_group(releases: list[dict]) -> dict[str, list[dict]]:
     return grouped
 
 
+def _is_firmware_asset_name(name: str) -> bool:
+    low = str(name or "").lower()
+    if not low or ORPHAN_RAM_BL2_RE.search(low):
+        return False
+    return low.endswith((".bin", ".itb", ".ubi", ".img.gz"))
+
+
+def _compute_release_baseline(counts: list[int]) -> int:
+    """Estimate automated crawler/mirror baseline downloads per asset in a release."""
+    clean = [max(0, int(c)) for c in counts]
+    if not clean:
+        return 0
+    if len(clean) >= 4:
+        freq = Counter(clean)
+        # Most frequent count; break ties toward the smaller count so real downloads are never over-subtracted
+        return min(freq.items(), key=lambda kv: (-kv[1], kv[0]))[0]
+    return min(clean)
+
+
+def _fetch_download_ledger(repo: str) -> dict:
+    empty = {"v": 1, "updated_at": "", "tags": {}, "archived_totals": {}, "custom_stems": {}}
+    url = f"https://github.com/{repo}/releases/download/ota-manifest/{REAL_DL_LEDGER_NAME}"
+    try:
+        req = urllib.request.Request(url, headers={"User-Agent": "Duydoan-Portal-Builder/4", "Cache-Control": "no-cache"})
+        with urllib.request.urlopen(req, timeout=15) as r:
+            raw = json.loads(r.read().decode("utf-8", errors="replace"))
+        if not isinstance(raw, dict):
+            return empty
+        tags_clean: dict[str, dict[str, int]] = {}
+        for t, dm in (raw.get("tags") or {}).items():
+            if isinstance(dm, dict):
+                sub = {str(k): max(0, int(v)) for k, v in dm.items() if int(v or 0) > 0}
+                if sub:
+                    tags_clean[str(t)] = sub
+        arch_clean = {
+            str(k): max(0, int(v))
+            for k, v in (raw.get("archived_totals") or {}).items()
+            if int(v or 0) > 0
+        }
+        custom_clean: dict[str, dict] = {}
+        for stem, ent in (raw.get("custom_stems") or {}).items():
+            if isinstance(ent, dict) and ent.get("dev") and int(ent.get("dl") or 0) > 0:
+                custom_clean[str(stem)] = {"dev": str(ent["dev"]), "dl": max(0, int(ent["dl"]))}
+        return {
+            "v": 1,
+            "updated_at": str(raw.get("updated_at") or ""),
+            "tags": tags_clean,
+            "archived_totals": arch_clean,
+            "custom_stems": custom_clean,
+        }
+    except Exception:
+        return empty
+
+
+def _fetch_relay_device_hits() -> dict[str, int]:
+    try:
+        req = urllib.request.Request(RELAY_STATS_URL, headers={"User-Agent": "Duydoan-Portal-Builder/4", "Cache-Control": "no-cache"})
+        with urllib.request.urlopen(req, timeout=10) as r:
+            d = json.loads(r.read().decode("utf-8", errors="replace"))
+        if not isinstance(d, dict) or not d.get("ok"):
+            return {}
+        return {
+            str(k): max(0, int(v))
+            for k, v in (d.get("device_hits") or {}).items()
+            if k and int(v or 0) > 0
+        }
+    except Exception:
+        return {}
+
+
+def _custom_asset_stem(name: str) -> str:
+    s = str(name or "")
+    for suf in (
+        "-squashfs-sysupgrade.bin", "-squashfs-sysupgrade.itb", "-squashfs-sysupgrade.img.gz",
+        "-sysupgrade.bin", "-sysupgrade.itb", "-sysupgrade.img.gz",
+        "-squashfs-combined-efi.img.gz", "-squashfs-combined.img.gz",
+        "-combined-efi.img.gz", "-combined.img.gz",
+        "-squashfs-factory.bin", "-squashfs-factory.ubi", "-factory.bin", "-factory.ubi",
+        "-initramfs-kernel.bin", "-initramfs.itb", "-initramfs.bin",
+        ".bin", ".itb", ".ubi", ".img.gz",
+    ):
+        if s.lower().endswith(suf):
+            s = s[:-len(suf)]
+            break
+    return re.sub(r"-(?:squashfs-)?(?:sysupgrade|combined-efi|combined|factory|initramfs(?:-kernel)?)$", "", s, flags=re.I)
+
+
+def _fetch_custom_rom_stems(devices_map: dict[str, dict]) -> dict[str, tuple[str, int]]:
+    """Fetch real human downloads from Duydoan-LuCI-Catalog custom-roms, deduped per build stem."""
+    if not devices_map:
+        return {}
+    headers = {"Accept": "application/vnd.github+json", "User-Agent": "Duydoan-Portal-Builder/4"}
+    tok = os.environ.get("GH_TOKEN", "").strip()
+    if tok:
+        headers["Authorization"] = f"Bearer {tok}"
+    try:
+        req = urllib.request.Request(
+            f"https://api.github.com/repos/{CUSTOM_ROMS_REPO}/releases/tags/custom-roms",
+            headers=headers,
+        )
+        with urllib.request.urlopen(req, timeout=15) as r:
+            rel = json.loads(r.read().decode("utf-8", errors="replace"))
+    except Exception:
+        return {}
+
+    pid_to_dev: dict[str, str] = {}
+    for dev_key, d in devices_map.items():
+        pid_to_dev[dev_key.lower()] = dev_key
+        pid_to_dev[str(d.get("pid") or "").lower()] = dev_key
+    # Known custom-builder profile aliases
+    if "sdmc_mt3053" in devices_map:
+        pid_to_dev.setdefault("viettel_nr3053", "sdmc_mt3053")
+    for dk in devices_map:
+        if dk.endswith("_zx7981pd") or dk == "wirelesstag_zx7981pd":
+            pid_to_dev.setdefault("zx7981pd", dk)
+    if "x86_64_generic" in devices_map:
+        pid_to_dev["generic"] = "x86_64_generic"
+    sorted_keys = sorted((k for k in pid_to_dev if len(k) >= 4), key=len, reverse=True)
+
+    stem_best: dict[str, tuple[str, int]] = {}
+    for a in (rel.get("assets") or []):
+        name = str(a.get("name") or "")
+        dl = max(0, int(a.get("download_count") or 0))
+        if dl <= 0 or not _is_firmware_asset_name(name):
+            continue
+        low = name.lower()
+        matched_dev = ""
+        for cand in sorted_keys:
+            if f"-{cand}-" in low or low.startswith(f"doanduy-custom-{cand}-") or low.startswith(f"doanduy-{cand}-"):
+                matched_dev = pid_to_dev[cand]
+                break
+        if not matched_dev:
+            continue
+        stem = _custom_asset_stem(name)
+        prev = stem_best.get(stem)
+        if not prev or dl > prev[1]:
+            stem_best[stem] = (matched_dev, dl)
+    return stem_best
+
+
+def _upload_download_ledger(repo: str, ledger: dict) -> None:
+    if not isinstance(ledger, dict):
+        return
+    try:
+        with tempfile.TemporaryDirectory(prefix="dd_dl_ledger_") as td:
+            p = Path(td) / REAL_DL_LEDGER_NAME
+            p.write_text(json.dumps(ledger, ensure_ascii=False, separators=(",", ":")) + "\n", encoding="utf-8")
+            res = subprocess.run(
+                ["gh", "release", "upload", "ota-manifest", str(p), "--clobber", "--repo", repo],
+                capture_output=True,
+                text=True,
+                timeout=45,
+            )
+            if res.returncode == 0:
+                print(
+                    f">> Updated ota-manifest/{REAL_DL_LEDGER_NAME} "
+                    f"(active_tags={len(ledger.get('tags') or {})}, archived_devs={len(ledger.get('archived_totals') or {})}, custom_stems={len(ledger.get('custom_stems') or {})}).",
+                    flush=True,
+                )
+            else:
+                print(f">> [WARN] Could not upload {REAL_DL_LEDGER_NAME}: {res.stderr.strip()[:200]}", flush=True)
+    except Exception as exc:
+        print(f">> [WARN] Ledger upload skipped ({exc})", flush=True)
+
+
 def build_portal_dataset(repo: str, grouped: dict[str, list[dict]]) -> tuple[dict, dict[str, dict]]:
     ordered_keys = sorted(grouped.keys(), key=lambda k: (canonical_group_spec(k)["order"], k))
     fetched: dict[str, dict] = {}
@@ -1764,6 +1935,11 @@ def build_portal_dataset(repo: str, grouped: dict[str, list[dict]]) -> tuple[dic
             gkey = futs[fut]
             fetched[gkey] = fut.result()
 
+    ledger = _fetch_download_ledger(repo)
+    relay_hits = _fetch_relay_device_hits()
+    active_tag_dev_counts: dict[str, dict[str, int]] = {}
+    all_active_tags: set[str] = set()
+
     groups_out: list[dict] = []
     devices_map: dict[str, dict] = {}
     total_files = 0
@@ -1775,6 +1951,11 @@ def build_portal_dataset(repo: str, grouped: dict[str, list[dict]]) -> tuple[dic
         rb = info["rollback_rel"]
         spec = canonical_group_spec(gkey)
         tag = str(rel.get("tag_name") or "")
+        rb_tag = str(rb.get("tag_name") or "") if rb else ""
+        if tag:
+            all_active_tags.add(tag)
+        if rb_tag:
+            all_active_tags.add(rb_tag)
         tm = TAG_RE.fullmatch(tag)
         build_date = tm.group(2) if tm else ""
         assets_by_name = {
@@ -1785,10 +1966,22 @@ def build_portal_dataset(repo: str, grouped: dict[str, list[dict]]) -> tuple[dic
             for a in ((rb or {}).get("assets") or [])
             if isinstance(a, dict) and a.get("name")
         }
+        # Denoise automated crawler/mirror baseline per release (current & rollback independently)
+        cur_base = _compute_release_baseline([
+            max(0, int(a.get("download_count") or 0))
+            for aname, a in assets_by_name.items()
+            if _is_firmware_asset_name(aname)
+        ])
+        rb_base = _compute_release_baseline([
+            cnt for aname, cnt in rb_dl_by_name.items() if _is_firmware_asset_name(aname)
+        ]) if rb_dl_by_name else 0
+
         sha_map = info["sha_map"]
         pdata = info["profiles_data"]
         profiles = pdata.get("profiles") or {}
         pdata_target = str(pdata.get("target") or "").strip()
+        # hermes_rom_lab_verifier.py (--smoke-only) repeatedly downloads sorted(profiles.keys())[0]'s primary image
+        first_pid = sorted(profiles.keys())[0] if profiles else ""
 
         group_fw_files: set[str] = set()
         groups_out.append({
@@ -1816,9 +2009,9 @@ def build_portal_dataset(repo: str, grouped: dict[str, list[dict]]) -> tuple[dic
                 if "sha256sums" in assets_by_name
                 else ""
             ),
-            "rollback_tag": str(rb.get("tag_name") or "") if rb else "",
-            "rollback_url": f"https://github.com/{repo}/releases/tag/{rb['tag_name']}" if rb else "",
-            "rollback_date": (TAG_RE.fullmatch(str(rb.get("tag_name") or "")).group(2) if (rb and TAG_RE.fullmatch(str(rb.get("tag_name") or ""))) else ""),
+            "rollback_tag": rb_tag,
+            "rollback_url": f"https://github.com/{repo}/releases/tag/{rb_tag}" if rb_tag else "",
+            "rollback_date": (TAG_RE.fullmatch(rb_tag).group(2) if (rb_tag and TAG_RE.fullmatch(rb_tag)) else ""),
         })
 
         all_prefixes = {
@@ -1853,6 +2046,21 @@ def build_portal_dataset(repo: str, grouped: dict[str, list[dict]]) -> tuple[dic
             )
             files_list: list[list] = []
             seen_names: set[str] = set()
+            dev_cur_peak = 0
+            dev_rb_peak = 0
+
+            def _denoised_file_dl(fname_: str, ftype_: str, raw_cur_: int) -> int:
+                nonlocal dev_cur_peak, dev_rb_peak
+                is_ci_smoke = (pid == first_pid and ftype_ in CI_PRIMARY_IMAGE_TYPES)
+                c_net = 0 if is_ci_smoke else max(0, max(0, int(raw_cur_)) - cur_base)
+                r_raw = rb_dl_by_name.get(fname_, 0)
+                r_net = 0 if (is_ci_smoke or not rb_dl_by_name) else max(0, r_raw - rb_base)
+                if c_net > dev_cur_peak:
+                    dev_cur_peak = c_net
+                if r_net > dev_rb_peak:
+                    dev_rb_peak = r_net
+                return c_net + r_net
+
             for im in raw_images:
                 fname = str(im.get("name") or "").strip()
                 if (
@@ -1867,7 +2075,7 @@ def build_portal_dataset(repo: str, grouped: dict[str, list[dict]]) -> tuple[dic
                 ftype = classify_file(fname, str(im.get("type") or ""))
                 fsize = int(assets_by_name[fname].get("size") or 0)
                 fsha = sha_map.get(fname) or str(im.get("sha256") or "").lower()
-                fdl = max(0, int(assets_by_name[fname].get("download_count") or 0)) + rb_dl_by_name.get(fname, 0)
+                fdl = _denoised_file_dl(fname, ftype, int(assets_by_name[fname].get("download_count") or 0))
                 files_list.append([fname, ftype, fsize, fsha, fdl])
 
             img_prefix = str(pinfo.get("image_prefix") or "").strip()
@@ -1894,11 +2102,18 @@ def build_portal_dataset(repo: str, grouped: dict[str, list[dict]]) -> tuple[dic
                     ftype = classify_file(aname)
                     fsize = int(aobj.get("size") or 0)
                     fsha = sha_map.get(aname, "")
-                    fdl = max(0, int(aobj.get("download_count") or 0)) + rb_dl_by_name.get(aname, 0)
+                    fdl = _denoised_file_dl(aname, ftype, int(aobj.get("download_count") or 0))
                     files_list.append([aname, ftype, fsize, fsha, fdl])
 
             if not files_list:
                 continue
+
+            if tag and dev_cur_peak > 0:
+                tmap = active_tag_dev_counts.setdefault(tag, {})
+                tmap[dev_key] = max(tmap.get(dev_key, 0), dev_cur_peak)
+            if rb_tag and dev_rb_peak > 0:
+                tmap = active_tag_dev_counts.setdefault(rb_tag, {})
+                tmap[dev_key] = max(tmap.get(dev_key, 0), dev_rb_peak)
 
             files_list.sort(
                 key=lambda f: (
@@ -1942,13 +2157,50 @@ def build_portal_dataset(repo: str, grouped: dict[str, list[dict]]) -> tuple[dic
             if official_sysupgrade_itb and not official_sysupgrade_bin:
                 devices_map[dev_key]["prefer_itb"] = True
             devices_map[dev_key]["families"].add(spec["family"])
-            devices_map[dev_key]["dl"] = int(devices_map[dev_key].get("dl") or 0) + sum(int(x[4]) for x in files_list)
             devices_map[dev_key]["builds"].append({
                 "g": g_idx,
                 "f": files_list,
             })
 
         groups_out[-1]["firmware_count"] = len(group_fw_files)
+
+    # Update persistent real-user download ledger monotonically (preserves history across Auto-Clean rotations)
+    ledger_tags = ledger.setdefault("tags", {})
+    ledger_arch = ledger.setdefault("archived_totals", {})
+    ledger_custom = ledger.setdefault("custom_stems", {})
+    for t, dev_counts in active_tag_dev_counts.items():
+        slot = ledger_tags.setdefault(t, {})
+        for dk, cnt in dev_counts.items():
+            if cnt > int(slot.get(dk) or 0):
+                slot[dk] = cnt
+    # Fold purged releases into archived_totals only when a healthy full set of releases is visible
+    if len(grouped) >= 10:
+        for old_tag in list(ledger_tags.keys()):
+            if old_tag not in all_active_tags:
+                for dk, cnt in (ledger_tags.pop(old_tag) or {}).items():
+                    if int(cnt or 0) > 0:
+                        ledger_arch[dk] = int(ledger_arch.get(dk) or 0) + int(cnt)
+    # Merge denoised real downloads from Custom LuCI ROMs (1 build stem = 1 user max)
+    for stem, (dk, cnt) in _fetch_custom_rom_stems(devices_map).items():
+        prev = ledger_custom.get(stem)
+        prev_cnt = int(prev.get("dl") or 0) if isinstance(prev, dict) else 0
+        if cnt > prev_cnt:
+            ledger_custom[stem] = {"dev": dk, "dl": cnt}
+    ledger["updated_at"] = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    fetched["_dl_ledger"] = ledger
+
+    # Aggregate denoised persistent GitHub real-user count per device
+    gh_real_by_dev: Counter = Counter()
+    for dk, cnt in ledger_arch.items():
+        if int(cnt or 0) > 0:
+            gh_real_by_dev[dk] += int(cnt)
+    for tmap in ledger_tags.values():
+        for dk, cnt in (tmap or {}).items():
+            if int(cnt or 0) > 0:
+                gh_real_by_dev[dk] += int(cnt)
+    for ent in ledger_custom.values():
+        if isinstance(ent, dict) and ent.get("dev") and int(ent.get("dl") or 0) > 0:
+            gh_real_by_dev[str(ent["dev"])] += int(ent["dl"])
 
     # Final case-insensitive vendor label consolidation so no duplicate brand casing ever leaks into dropdown
     vendor_canonical_seen: dict[str, str] = {}
@@ -2020,6 +2272,9 @@ def build_portal_dataset(repo: str, grouped: dict[str, list[dict]]) -> tuple[dic
             official_itb=bool(d.get("prefer_itb")),
             all_known_pids=all_known_pids,
         )
+        pdl = int(relay_hits.get(d["id"]) or 0)
+        if d["pid"] and d["pid"] != d["id"]:
+            pdl += int(relay_hits.get(d["pid"]) or 0)
         devices_out.append({
             "id": d["id"],
             "pid": d["pid"],
@@ -2032,12 +2287,13 @@ def build_portal_dataset(repo: str, grouped: dict[str, list[dict]]) -> tuple[dic
             "families": fams,
             "flash": flash_obj,
             "warnings": warn_list,
-            "dl": int(d.get("dl") or 0),
+            "dl": int(gh_real_by_dev.get(d["id"], 0)),
+            "pdl": pdl,
             "builds": d["builds"],
         })
 
     return {
-        "v": 4,
+        "v": 5,
         "repo": repo,
         "portal_url": PORTAL_URL,
         "generated_at": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
@@ -2049,7 +2305,7 @@ def build_portal_dataset(repo: str, grouped: dict[str, list[dict]]) -> tuple[dic
             "groups": len(groups_out),
             "variants": sum(len(d["builds"]) for d in devices_out),
             "files": sum(len(b["f"]) for d in devices_out for b in d["builds"]),
-            "downloads": sum(int(d.get("dl") or 0) for d in devices_out),
+            "downloads": sum(max(int(d.get("dl") or 0), int(d.get("pdl") or 0)) for d in devices_out),
         },
         "groups": groups_out,
         "devices": devices_out,
@@ -2397,7 +2653,7 @@ def sync_releases_clean(
                 kind = "title+body" if (not title_same and not body_same) else ("body" if not body_same else "title")
                 print(f"  [SYNC {kind}] {tag} -> {target_title}", flush=True)
 
-    # Update ota-manifest release title + clean directory body (NEVER touches its 54 JSON/sig assets)
+    # Update ota-manifest release title + clean directory body (NEVER touches its Duydoan-*.json/sig assets)
     chk_ota = subprocess.run(
         ["gh", "release", "view", "ota-manifest", "--repo", repo],
         stdout=subprocess.DEVNULL,
@@ -2407,7 +2663,9 @@ def sync_releases_clean(
     if chk_ota.returncode != 0:
         print(f">> Synced {updated} release(s); ota-manifest does not exist yet (skipped directory update).", flush=True)
         return
-    ota_title = "📌 [Mục Lục 26 Nhóm ROM & OTA] Tìm Kiếm Thiết Bị + Bảng Tải Nhanh"
+    if latest_meta and isinstance(latest_meta.get("_dl_ledger"), dict):
+        _upload_download_ledger(repo, latest_meta["_dl_ledger"])
+    ota_title = f"📌 [Mục Lục {len(GROUP_SPECS)} Nhóm ROM & OTA] Tìm Kiếm Thiết Bị + Bảng Tải Nhanh"
     ota_body = render_ota_directory_markdown(repo, dataset)
     if _gh_edit_release_paced(repo, "ota-manifest", ota_title, ota_body):
         print(f">> Synced {updated} release(s) and updated ota-manifest directory.", flush=True)

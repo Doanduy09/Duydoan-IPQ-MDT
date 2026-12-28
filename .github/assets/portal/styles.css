@@ -1244,9 +1244,22 @@ td a:hover { text-decoration: underline; }
 .truth-sw { background: rgba(100, 116, 139, 0.14); color: var(--text-muted); }
 
 .badge-dl { background: rgba(16, 185, 129, 0.14); color: #059669; font-weight: 700; font-variant-numeric: tabular-nums; }
+.badge-dl-top { background: rgba(245, 158, 11, 0.18); color: #b45309; border: 1px solid rgba(245, 158, 11, 0.35); }
+[data-theme="dark"] .badge-dl-top { color: #fbbf24; }
 .file-dl { font-size: 0.74rem; font-weight: 700; color: #059669; background: rgba(16, 185, 129, 0.12); padding: 1px 7px; border-radius: 999px; font-variant-numeric: tabular-nums; }
 .top-downloads { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 8px; font-size: 0.78rem; }
 .top-dl-label { font-weight: 700; color: var(--text-muted); margin-right: 2px; }
-.top-dl-chip { display: inline-flex; align-items: center; gap: 4px; padding: 3px 9px; border-radius: 999px; border: 1px solid var(--border); background: var(--surface-2); color: var(--text); font-size: 0.75rem; font-weight: 600; cursor: pointer; }
+.top-dl-chip { display: inline-flex; align-items: center; gap: 4px; padding: 3px 10px; border-radius: 999px; border: 1px solid var(--border); background: var(--surface-2); color: var(--text); font-size: 0.75rem; font-weight: 600; cursor: pointer; transition: border-color .15s ease, color .15s ease, background .15s ease; }
 .top-dl-chip:hover { border-color: var(--primary); color: var(--primary); }
 .top-dl-chip b { color: #059669; font-variant-numeric: tabular-nums; }
+.top-dl-rank { font-size: 0.78rem; }
+.top-dl-first { border-color: rgba(245, 158, 11, 0.55); background: rgba(245, 158, 11, 0.12); }
+.top-dl-first b { color: #b45309; }
+[data-theme="dark"] .top-dl-first b { color: #fbbf24; }
+.top-dl-more { display: inline-flex; align-items: center; padding: 3px 9px; border-radius: 999px; border: 1px dashed var(--border); background: transparent; color: var(--primary); font-size: 0.74rem; font-weight: 600; cursor: pointer; }
+.top-dl-more:hover { border-color: var(--primary); background: rgba(37, 99, 235, 0.08); }
+.live-stat-real b { color: #059669; }
+.live-stat-top { cursor: pointer; border-color: rgba(245, 158, 11, 0.5); background: rgba(245, 158, 11, 0.10); font-family: inherit; font-size: inherit; }
+.live-stat-top:hover { border-color: #d97706; }
+.live-stat-top b { color: #b45309; }
+[data-theme="dark"] .live-stat-top b { color: #fbbf24; }

@@ -1321,11 +1321,42 @@ function renderLiveStats(next) {
   );
   box.classList.remove("hidden");
 }
+const REAL_DL_DEDUP_KEY = "dd_real_dl_dedup_v1";
+const REAL_DL_DEDUP_MS = 24 * 60 * 60 * 1000;
+function shouldCountRealUserDownload(devId) {
+  const key = String(devId || "").trim();
+  if (!key) return true;
+  const now = Date.now();
+  try {
+    const raw = JSON.parse(localStorage.getItem(REAL_DL_DEDUP_KEY) || "{}");
+    const map = raw && typeof raw === "object" ? raw : {};
+    const last = Number(map[key] || 0);
+    if (last > 0 && now - last < REAL_DL_DEDUP_MS) return false;
+    map[key] = now;
+    const cutoff = now - 7 * REAL_DL_DEDUP_MS;
+    for (const k of Object.keys(map)) {
+      if (Number(map[k] || 0) < cutoff) delete map[k];
+    }
+    localStorage.setItem(REAL_DL_DEDUP_KEY, JSON.stringify(map));
+  } catch (_) {}
+  return true;
+}
+
+let liveDeviceHits = Object.create(null);
 function initLiveStats() {
   let liveStatsLoaded = false;
   fetch(`${BUILD_RELAY_URL}/stats`, { cache: "no-store" })
     .then((r) => (r.ok ? r.json() : null))
-    .then((d) => { if (d && d.ok) { liveStatsLoaded = true; renderLiveStats(d); } })
+    .then((d) => {
+      if (d && d.ok) {
+        liveStatsLoaded = true;
+        if (d.device_hits && typeof d.device_hits === "object") {
+          liveDeviceHits = Object.assign(Object.create(null), d.device_hits);
+        }
+        renderLiveStats(d);
+        loadTopDevices();
+      }
+    })
     .catch(() => {});
   document.addEventListener("click", (e) => {
     const a = e.target && e.target.closest ? e.target.closest("a[href]") : null;
@@ -1336,7 +1367,11 @@ function initLiveStats() {
     if (low.includes("duydoan-luci-catalog/releases/download/")) kind = "custom";
     else if (low.includes("duydoan-ipq-mdt/releases/download/")) kind = (low.includes("passwall") && !low.includes("nopasswall")) ? "pw2" : "clean";
     if (!kind) return;
-    const url = `${BUILD_RELAY_URL}/hit?type=${kind}${state.profile ? `&profile=${encodeURIComponent(state.profile)}` : ""}`;
+    const rawProf = String(state.profile || "").trim();
+    const canonicalDev = rawProf === "generic" ? "x86_64_generic" : rawProf;
+    if (!shouldCountRealUserDownload(canonicalDev || kind)) return;
+    const devParam = canonicalDev ? `&device=${encodeURIComponent(canonicalDev)}&profile=${encodeURIComponent(rawProf)}` : "";
+    const url = `${BUILD_RELAY_URL}/hit?type=${kind}${devParam}`;
     try {
       if (navigator.sendBeacon) navigator.sendBeacon(url, "");
       else fetch(url, { method: "POST", keepalive: true }).catch(() => {});
@@ -1347,8 +1382,8 @@ function initLiveStats() {
   });
 }
 
-const TOP_DEVICES_CACHE_KEY = "dd_top_devices_v1";
-const TOP_DEVICES_TTL_MS = 30 * 60 * 1000;
+const TOP_DEVICES_CACHE_KEY = "dd_top_devices_real_v2";
+const TOP_DEVICES_TTL_MS = 10 * 60 * 1000;
 function renderTopDevices(items) {
   const box = document.getElementById("top-devices");
   if (!box || !Array.isArray(items) || !items.length) return;
@@ -1356,18 +1391,19 @@ function renderTopDevices(items) {
   const rows = items.filter((it) => byPid.has(it.pid)).slice(0, 8);
   if (!rows.length) return;
   const fmt = (n) => Number(n || 0).toLocaleString("vi-VN");
+  const medals = ["🥇", "🥈", "🥉"];
   box.replaceChildren(
     el("span", {
       class: "top-devices-label",
-      text: "🏆 Tải nhiều:",
-      title: "Tổng lượt tải từ GitHub Releases (có thể bao gồm tải tự động/mirror)",
+      text: "🏆 Tải nhiều nhất:",
+      title: "Xếp hạng theo số người tải thật (đã lọc nền bot/CI kiểm thử và chống đếm trùng 24h)",
     }),
-    ...rows.map((it) => {
+    ...rows.map((it, idx) => {
       const dev = byPid.get(it.pid);
       return el("button", {
         type: "button",
         class: "top-device-chip",
-        title: `${dev.name} (${dev.pid}) · ${fmt(it.count)} lượt tải`,
+        title: `#${idx + 1} · ${dev.name} (${dev.pid}) · ${fmt(it.count)} người tải thật`,
         onclick: () => {
           const search = document.getElementById("device-search");
           if ((search && search.value) || state.deviceQuery) {
@@ -1377,7 +1413,7 @@ function renderTopDevices(items) {
           }
           if (dev.branches && dev.branches.length) applySelectedDevice(dev, true, dev.branches[0]);
         },
-      }, [document.createTextNode(`${dev.name} `), el("b", { text: fmt(it.count) })]);
+      }, [document.createTextNode(`${medals[idx] || ("#" + (idx + 1))} ${dev.name} `), el("b", { text: fmt(it.count) })]);
     }),
   );
   box.classList.remove("hidden");
@@ -1385,41 +1421,35 @@ function renderTopDevices(items) {
 async function loadTopDevices() {
   if (!state.devices.length) return;
   try {
-    const cached = JSON.parse(localStorage.getItem(TOP_DEVICES_CACHE_KEY) || "null");
-    if (cached && Date.now() - Number(cached.ts || 0) < TOP_DEVICES_TTL_MS && Array.isArray(cached.items)) {
-      renderTopDevices(cached.items);
-      return;
-    }
-  } catch (_) {}
-  try {
-    const res = await fetch(`https://api.github.com/repos/Doanduy09/Duydoan-IPQ-MDT/releases?per_page=100`, {
-      headers: { Accept: "application/vnd.github+json" },
-    });
-    if (!res.ok) return;
-    const rels = await res.json();
-    if (!Array.isArray(rels)) return;
-    const pids = state.devices.map((d) => d.pid).filter(Boolean).sort((a, b) => b.length - a.length);
-    const counts = new Map();
-    for (const r of rels) {
-      const tag = String(r && r.tag_name || "");
-      if (tag.startsWith("ib-") || tag.includes("manifest")) continue;
-      for (const a of (r && r.assets) || []) {
-        const name = String(a && a.name || "");
-        const dl = Number(a && a.download_count || 0);
-        if (dl <= 0 || !/\.(bin|itb|ubi|img\.gz|tar)$/i.test(name)) continue;
-        for (const pid of pids) {
-          if (name.includes(`-${pid}-`)) {
-            counts.set(pid, (counts.get(pid) || 0) + dl);
-            break;
-          }
-        }
+    let devicesData = null;
+    try {
+      const cached = JSON.parse(localStorage.getItem(TOP_DEVICES_CACHE_KEY) || "null");
+      if (cached && Date.now() - Number(cached.ts || 0) < TOP_DEVICES_TTL_MS && Array.isArray(cached.devs)) {
+        devicesData = cached.devs;
       }
+    } catch (_) {}
+    if (!devicesData) {
+      const res = await fetch("../data/devices.json", { cache: "no-cache" });
+      if (!res.ok) return;
+      const json = await res.json();
+      devicesData = Array.isArray(json && json.devices)
+        ? json.devices.map((d) => ({ id: d.id, pid: d.pid, dl: Number(d.dl || 0), pdl: Number(d.pdl || 0) }))
+        : [];
+      try { localStorage.setItem(TOP_DEVICES_CACHE_KEY, JSON.stringify({ ts: Date.now(), devs: devicesData })); } catch (_) {}
     }
-    const items = Array.from(counts.entries())
-      .map(([pid, count]) => ({ pid, count }))
+    const items = devicesData
+      .map((d) => {
+        const live = Math.max(0, Number(liveDeviceHits[d.id] || 0)) + (d.pid && d.pid !== d.id ? Math.max(0, Number(liveDeviceHits[d.pid] || 0)) : 0);
+        const snap = Math.max(0, Number(d.pdl || 0));
+        const gh = Math.max(0, Number(d.dl || 0));
+        const hasLive = Object.keys(liveDeviceHits).length > 0;
+        const delta = hasLive ? Math.max(0, live - snap) : 0;
+        const count = Math.max(hasLive ? live : snap, gh + delta);
+        return { pid: d.pid, count };
+      })
+      .filter((x) => x.count > 0)
       .sort((a, b) => b.count - a.count || a.pid.localeCompare(b.pid))
       .slice(0, 12);
-    try { localStorage.setItem(TOP_DEVICES_CACHE_KEY, JSON.stringify({ ts: Date.now(), items })); } catch (_) {}
     renderTopDevices(items);
   } catch (_) {}
 }
