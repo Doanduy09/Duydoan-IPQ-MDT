@@ -133,10 +133,17 @@ def publish_single_tag(
         def_threads, def_interval = "4", "0.18"
     env.setdefault("DOANDUY_ASSET_UPLOAD_THREADS", def_threads)
     env.setdefault("DOANDUY_UPLOAD_INTERVAL", def_interval)
+    raw_timeout = env.get("DOANDUY_TAG_PUBLISH_TIMEOUT", "3600")
     try:
-        rc = subprocess.run([sys.executable, publisher, "--publish-fallback", str(target_dir)], env=env, timeout=1800).returncode
+        publish_timeout = int(raw_timeout)
+    except ValueError as exc:
+        raise ValueError(f"Invalid DOANDUY_TAG_PUBLISH_TIMEOUT={raw_timeout!r}: must be a positive integer") from exc
+    if publish_timeout <= 0:
+        raise ValueError(f"DOANDUY_TAG_PUBLISH_TIMEOUT must be positive, got {publish_timeout}")
+    try:
+        rc = subprocess.run([sys.executable, publisher, "--publish-fallback", str(target_dir)], env=env, timeout=publish_timeout).returncode
     except subprocess.TimeoutExpired as exc:
-        raise RuntimeError(f"Tag publish timed out after 1800s for {aname} ({expected_tag})") from exc
+        raise RuntimeError(f"Tag publish timed out after {publish_timeout}s for {aname} ({expected_tag})") from exc
     if rc != 0:
         raise RuntimeError(f"Tag publish failed for {aname} ({expected_tag}, rc={rc})")
     return aid, aname, receipt_file, expected_tag, target_dir
