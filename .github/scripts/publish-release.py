@@ -396,8 +396,17 @@ def verify_rom_release_gate(
         profile = profiles.get(req_init)
         if not profile:
             raise RuntimeError(f"[ROM GATE] Required initramfs profile missing from profiles.json: {req_init}")
-        img_types = {str(image.get("type") or "") for image in profile.get("images", [])}
-        if not ({"initramfs", "initramfs-kernel"} & img_types):
+        images = profile.get("images", [])
+        img_types = {str(image.get("type") or "") for image in images if isinstance(image, dict)}
+        has_initramfs = (
+            bool({"initramfs", "initramfs-kernel"} & img_types)
+            or any(
+                str(image.get("filesystem") or "").strip().lower() == "initramfs"
+                for image in images
+                if isinstance(image, dict)
+            )
+        )
+        if not has_initramfs:
             raise RuntimeError(f"[ROM GATE] {req_init}: no initramfs image in profiles.json (got {sorted(img_types)})")
 
     if target_name == "qualcommbe/ipq95xx":
