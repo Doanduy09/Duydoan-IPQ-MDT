@@ -52,6 +52,7 @@ config ZTE_ZX279133_PLATFORM_COMMON
 	select PACKAGE_kmod-xfrm-interface
 	select PACKAGE_kmod-nft-xfrm
 	select PACKAGE_nftables-json
+	select PACKAGE_firewall4
 	select PACKAGE_ds-lite
 	select PACKAGE_6in4
 	select PACKAGE_6rd

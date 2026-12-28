@@ -147,7 +147,11 @@ if [ "$MODE" = "check" ]; then
             req="$req kmod-wwan kmod-mhi-bus kmod-mhi-pci-generic kmod-mhi-net kmod-mhi-wwan-ctrl kmod-mhi-wwan-mbim kmod-mtk-t7xx kmod-iosm kmod-usb-net-sierrawireless kmod-usb-serial-sierrawireless kmod-usb-serial-xr"
             ;;
         zte_npu)
-            req="$req kmod-wwan kmod-mhi-bus kmod-mhi-pci-generic kmod-mhi-net kmod-mhi-wwan-ctrl kmod-mhi-wwan-mbim kmod-mtk-t7xx kmod-iosm kmod-usb-net-sierrawireless kmod-usb-serial-sierrawireless kmod-usb-serial-xr kmod-zte-npu kmod-zte-fnoffload zte-core"
+            req="$req firewall4 kmod-wwan kmod-mhi-bus kmod-mhi-pci-generic kmod-mhi-net kmod-mhi-wwan-ctrl kmod-mhi-wwan-mbim kmod-mtk-t7xx kmod-iosm kmod-usb-net-sierrawireless kmod-usb-serial-sierrawireless kmod-usb-serial-xr kmod-zte-npu kmod-zte-fnoffload zte-core"
+            if grep -Fxq 'CONFIG_PACKAGE_firewall=y' "$CFG"; then
+                echo "::error::Legacy firewall (fw3) conflicts with firewall4 on stack=$STACK!" >&2
+                exit 1
+            fi
             ;;
         *)
             echo "::error::Unknown --stack value: $STACK" >&2
@@ -890,9 +894,11 @@ fi
 # [B4] ZTE ZX279133 / ZX279132 (ZWRT K7.3 NPU / PON / SQM)
 # ==============================================================================
 if grep -q '^CONFIG_TARGET_zte=y$' "$CFG"; then
-  sed -i '/^CONFIG_PACKAGE_bridger=/d' "$CFG"
+  sed -i '/^CONFIG_PACKAGE_bridger=/d; /^CONFIG_PACKAGE_firewall=/d; /^# CONFIG_PACKAGE_firewall is not set$/d; /^CONFIG_PACKAGE_firewall4=/d; /^# CONFIG_PACKAGE_firewall4 is not set$/d' "$CFG"
   cat << 'EOF' >> "$CFG"
 # CONFIG_PACKAGE_bridger is not set
+# CONFIG_PACKAGE_firewall is not set
+CONFIG_PACKAGE_firewall4=y
 CONFIG_PACKAGE_kmod-zte-npu=y
 CONFIG_PACKAGE_kmod-zte-fnoffload=y
 CONFIG_PACKAGE_zte-core=y
