@@ -1100,24 +1100,17 @@ function renderDeviceSelect() {
 }
 
 function buildStem(name) {
-  const extra = String(name || "").match(/^(.+?)-(?:squashfs-|initramfs-)?(?:kernel|recovery)\.(?:bin|itb|ubi|img\.gz)$/i);
-  if (extra) return extra[1];
   let s = String(name || "");
   for (const suf of [
-    "-squashfs-sysupgrade.bin", "-squashfs-sysupgrade.itb", "-squashfs-sysupgrade.img.gz",
-    "-sysupgrade.bin", "-sysupgrade.itb", "-sysupgrade.img.gz",
-    "-squashfs-combined-efi.img.gz", "-squashfs-combined.img.gz",
-    "-combined-efi.img.gz", "-combined.img.gz",
-    "-squashfs-factory.bin", "-squashfs-factory.ubi", "-factory.bin", "-factory.ubi",
-    "-initramfs.itb", "-initramfs.bin",
-    ".evidence.json", ".manifest", ".sha256sums", ".bin", ".itb", ".ubi", ".img.gz",
+    ".evidence.json", ".manifest", ".sha256sums", ".img.gz",
+    ".bin", ".itb", ".ubi", ".ubin", ".img", ".trx", ".tar",
   ]) {
     if (s.toLowerCase().endsWith(suf)) {
       s = s.slice(0, -suf.length);
       break;
     }
   }
-  return s.replace(/-(?:squashfs-)?(?:sysupgrade|combined-efi|combined|factory|initramfs(?:-kernel)?)$/i, "");
+  return s.replace(/-(?:(?:squashfs|ext4|initramfs|ubifs|erofs|f2fs|jffs2(?:-[a-z0-9]+)?|vfat)-)?(?:sysupgrade|combined-efi|combined|factory|initramfs(?:-kernel)?|kernel|recovery)$/i, "");
 }
 
 function parseSlugPackages(raw) {
@@ -1191,7 +1184,7 @@ function renderDirectDownloads() {
     const g = grouped.get(stem);
     if (a.updated_at && a.updated_at > g.updatedAt) g.updatedAt = a.updated_at;
     const n = a.name.toLowerCase();
-    if (n.endsWith(".bin") || n.endsWith(".itb") || n.endsWith(".ubi") || n.endsWith(".img.gz")) g.fw.push(a);
+    if (/\.(bin|itb|ubi|ubin|img\.gz|img|trx|tar)$/i.test(n)) g.fw.push(a);
     else if (n.endsWith(".manifest") || n.endsWith(".sha256sums") || n.endsWith(".evidence.json")) g.meta.push(a);
   }
   const builds = [...grouped.values()].filter((g) => g.fw.length > 0).sort((a, b) => (b.updatedAt || "").localeCompare(a.updatedAt || ""));
