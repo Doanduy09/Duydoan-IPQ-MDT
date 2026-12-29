@@ -548,8 +548,15 @@ let countdownTimer = null;
 function isCustomAsset(asset) {
   if (!asset?.name || !/^[a-zA-Z0-9_+.-]+$/.test(asset.name) || !(asset.size > 0)) return false;
   const base = `https://github.com/${CATALOG_REPO}/releases/download/custom-roms/`;
-  return asset.browser_download_url === base + asset.name ||
-    asset.browser_download_url === base + encodeURIComponent(asset.name);
+  const url = String(asset.browser_download_url || "");
+  if (url === base + asset.name || url === base + encodeURIComponent(asset.name)) return true;
+  if (url === `${BUILD_RELAY_URL}/public-dl/${encodeURIComponent(String(asset.run_id || ""))}/${asset.name}`) return true;
+  const relayPrefix = `${BUILD_RELAY_URL}/public-dl/`;
+  if (url.startsWith(relayPrefix)) {
+    const rest = url.slice(relayPrefix.length);
+    return /^[1-9][0-9]{4,19}\/[a-zA-Z0-9_+.-]+$/.test(rest) && rest.endsWith("/" + asset.name);
+  }
+  return Boolean((asset.storage_backend === "r2") && /^https:\/\/[^/]+\/custom-roms\/[1-9][0-9]{4,19}\/[a-zA-Z0-9_+.-]+$/.test(url));
 }
 
 async function firmwareMatcher(profile, packages, getRun) {
@@ -625,14 +632,14 @@ function renderCountdownBox(box, title, startMs, runUrl = "") {
 function renderDoneBox(box, fws, runUrl) {
   box.className = "live-result";
   box.classList.remove("hidden");
-  box.replaceChildren(
+  box.replaceChildren(...[
     el("strong", { text: "✅ ROM sẵn sàng!" }),
     ...fws.map((a) => el("a", { class: "dl-row", href: a.browser_download_url, target: "_blank", rel: "noopener noreferrer", title: a.name }, [
       el("span", { class: "dl-row-label", text: fileBadge(a.name) }),
       el("span", { class: "dl-row-size", text: fmtBytesMb(a.size) }),
     ])),
-    el("a", { class: "dl-all-link", href: runUrl, target: "_blank", rel: "noopener noreferrer", text: "Xem trên GitHub ↗" }),
-  );
+    runUrl ? el("a", { class: "dl-all-link", href: runUrl, target: "_blank", rel: "noopener noreferrer", text: "Xem trên GitHub ↗" }) : null,
+  ].filter(Boolean));
 }
 
 const TOKEN_KEY = `duydoan_gh_pat_v1:${CATALOG_REPO}`;
@@ -728,7 +735,8 @@ async function watchBuild(mode) {
     text: [profile, ibTag, packages.join(", "), net.lan_ip || "192.168.1.1", readNetwork().host, privateWifi ? "Wi-Fi: PRIVATE (đã ẩn)" : ""].filter(Boolean).join(" · "),
   }));
   let runId = "";
-  let runUrl = CUSTOM_WORKFLOW_URL;
+  let runUrl = mode === "relay" ? "" : CUSTOM_WORKFLOW_URL;
+  let isLocalBackend = false;
   let since = start;
   let matches;
   let failures = 0;
@@ -745,7 +753,7 @@ async function watchBuild(mode) {
   function finish(message) {
     stopBuildWatcher();
     const parts = [el("strong", { text: message })];
-    if (mode !== "private_relay") {
+    if (mode !== "private_relay" && runUrl) {
       parts.push(el("a", { class: "dl-all-link", href: runUrl, target: "_blank", rel: "noopener noreferrer", text: "Kiểm tra trên GitHub ↗" }));
     }
     box.replaceChildren(...parts);
@@ -793,7 +801,21 @@ async function watchBuild(mode) {
       if (mode === "relay" && data.stats) renderLiveStats(data.stats);
       runId = String(data.run_id || data.workflow_run_id || "");
       since = Number(data.since_ms || start);
-      if (runId) runUrl = `https://github.com/${CATALOG_REPO}/actions/runs/${runId}`;
+      isLocalBackend = data.storage_backend === "local" || data.storage_backend === "r2";
+      runUrl = (!isLocalBackend && runId) ? `https://github.com/${CATALOG_REPO}/actions/runs/${runId}` : "";
+      if (data.cache_hit && Array.isArray(data.assets) && data.assets.length) {
+        const hitFws = data.assets.filter((a) => isCustomAsset(a) && /\.(bin|itb|ubi|ubin|img\.gz|img|trx|tar)$/i.test(a.name));
+        if (hitFws.length) {
+          stopBuildWatcher();
+          const updated = [...(data.meta || []).filter(isCustomAsset), ...hitFws];
+          const assets = new Map(updated.map((a) => [a.name, a]));
+          state.releaseAssets = [...assets.values(), ...(state.releaseAssets || []).filter((a) => !assets.has(a.name))];
+          renderDirectDownloads();
+          renderDoneBox(box, hitFws, runUrl);
+          loadDirectReleases(hitFws[0].name);
+          return;
+        }
+      }
       renderCountdownBox(box, title, start, runUrl);
     }
   } catch (error) {
@@ -803,10 +825,12 @@ async function watchBuild(mode) {
     return;
   }
 
+  let localQueueActive = false;
   async function poll() {
     if (signal.aborted) return;
-    if (Date.now() - start >= 300000) {
-      finish("Chưa xác nhận được file ROM phù hợp sau 5 phút.");
+    const pollLimitMs = isLocalBackend && localQueueActive ? 2700000 : (mode === "relay" ? 900000 : 300000);
+    if (Date.now() - start >= pollLimitMs) {
+      finish("Chưa xác nhận được file ROM phù hợp trong thời gian chờ.");
       return;
     }
     try {
@@ -849,9 +873,11 @@ async function watchBuild(mode) {
         if (signal.aborted) return;
         const id = String(status.run_id || status.id || "");
         if (runId && id && id !== runId) throw new Error("Mã build không khớp");
+        if (status.storage_backend === "local" || status.storage_backend === "r2") isLocalBackend = true;
+        localQueueActive = status.status === "queued" || status.status === "in_progress";
         if (!runId && id) {
           runId = id;
-          runUrl = `https://github.com/${CATALOG_REPO}/actions/runs/${runId}`;
+          runUrl = isLocalBackend ? "" : `https://github.com/${CATALOG_REPO}/actions/runs/${runId}`;
           renderCountdownBox(box, title, start, runUrl);
         }
         if (status.status === "completed") {
@@ -869,7 +895,7 @@ async function watchBuild(mode) {
         finish("GitHub không trả mã lần chạy. Hãy kiểm tra Actions trước khi gửi lại.");
         return;
       }
-      if (runComplete && !files.length && runId) {
+      if (mode !== "relay" && runComplete && !files.length && runId) {
         const release = await request(`${api}/releases/tags/custom-roms`);
         if (signal.aborted) return;
         files = (release.assets || []).filter(a => matches(a) && Date.parse(a.updated_at) >= since - 1000);
@@ -1200,7 +1226,8 @@ function renderDirectDownloads() {
     const fileRows = [];
     const run = String(ev?.run_id || b.stem.match(/-run(\d+)$/)?.[1] || "");
     const info = [note("Experimental · Custom"), note(ev?.ib_tag || "Chưa rõ nhánh")];
-    if (/^\d+$/.test(run)) info.push(el("a", {href: "https://github.com/"+CATALOG_REPO+"/actions/runs/"+run, text:"Run #"+run+" ↗"}));
+    const isLocalEv = ev?.storage_backend === "local" || ev?.storage_backend === "r2" || ev?.mode === "local_debian";
+    if (/^\d+$/.test(run) && !isLocalEv) info.push(el("a", {href: "https://github.com/"+CATALOG_REPO+"/actions/runs/"+run, text:"Run #"+run+" ↗"}));
     if (ev?.custom_lan_ip) info.push(note("IP LAN tùy chỉnh"));
     if (ev?.custom_hostname) info.push(note("Hostname tùy chỉnh"));
     b.fw.sort((x, y) => Number(y.name.includes("sysupgrade")) - Number(x.name.includes("sysupgrade")));
@@ -1243,20 +1270,40 @@ function renderDirectDownloads() {
 let indexRequest = 0;
 async function loadDirectReleases(expectedFile) {
   const seq = ++indexRequest;
+  let localData = null;
+  try {
+    const lr = await fetch(`${BUILD_RELAY_URL}/public-index?t=${Date.now()}`, { cache: "no-store", signal: AbortSignal.timeout(4000) });
+    const lj = await lr.json();
+    if (lr.ok && lj && lj.schema === 2 && Array.isArray(lj.assets)) localData = lj;
+  } catch {}
   try {
     const response = await fetch(indexUrl+"?t="+Date.now(), {cache:"no-store",signal:AbortSignal.timeout(6000)});
     const data = await response.json();
     if (response.ok && data.schema === 2 && Array.isArray(data.assets)) {
-      if (seq !== indexRequest || (expectedFile && !data.assets.some(a=>a.name===expectedFile))) return;
-      const names = new Set(data.assets.map(a=>a.name));
-      state.releaseAssets = [...data.assets, ...(state.releaseAssets || []).filter(a=>!names.has(a.name) && /-run\d+-/.test(a.name) && a.updated_at > data.updated_at)];
-      state.evidenceMap = data.evidence || {};
+      const mergedMap = new Map();
+      for (const a of [...(data.assets || []), ...(localData?.assets || [])]) {
+        const prev = mergedMap.get(a.name);
+        if (!prev || String(a.updated_at || "") >= String(prev.updated_at || "")) mergedMap.set(a.name, a);
+      }
+      const mergedAssets = [...mergedMap.values()];
+      if (seq !== indexRequest || (expectedFile && !mergedAssets.some(a=>a.name===expectedFile))) return;
+      const names = new Set(mergedAssets.map(a=>a.name));
+      state.releaseAssets = [...mergedAssets, ...(state.releaseAssets || []).filter(a=>!names.has(a.name) && /-run\d+-/.test(a.name) && a.updated_at > data.updated_at)];
+      state.evidenceMap = { ...(data.evidence || {}), ...(localData?.evidence || {}) };
       state.releaseError = "";
-      ui("index-status").textContent = "Catalog · "+fmtDateVi(data.updated_at);
+      ui("index-status").textContent = "Catalog · "+fmtDateVi(localData?.updated_at > data.updated_at ? localData.updated_at : data.updated_at);
       renderDirectDownloads();
       return;
     }
   } catch {}
+  if (localData && seq === indexRequest && (!expectedFile || localData.assets.some((a) => a.name === expectedFile))) {
+    state.releaseAssets = localData.assets;
+    state.evidenceMap = localData.evidence || {};
+    state.releaseError = "";
+    ui("index-status").textContent = "Local Build · "+fmtDateVi(localData.updated_at);
+    renderDirectDownloads();
+    return;
+  }
   if (expectedFile || seq !== indexRequest) return;
   ui("index-status").textContent = "Đang dùng nguồn dự phòng, lịch sử có thể chưa cập nhật.";
   if (state.releaseAssets?.length) return;
@@ -1499,9 +1546,9 @@ function initLiveStats() {
     const a = e.target && e.target.closest ? e.target.closest("a[href]") : null;
     if (!a) return;
     const low = String(a.getAttribute("href") || "").toLowerCase();
-    if (!/\.(bin|itb|ubi|img\.gz)(\?|$)/.test(low)) return;
+    if (!/\.(bin|itb|ubi|ubin|img\.gz|img|trx|tar)(\?|$)/.test(low)) return;
     let kind = "";
-    if (low.includes("duydoan-luci-catalog/releases/download/")) kind = "custom";
+    if (low.includes("duydoan-luci-catalog/releases/download/") || low.includes("/public-dl/") || low.includes("/custom-roms/")) kind = "custom";
     else if (low.includes("duydoan-ipq-mdt/releases/download/")) kind = (low.includes("passwall") && !low.includes("nopasswall")) ? "pw2" : "clean";
     if (!kind) return;
     const rawProf = String(state.profile || "").trim();
