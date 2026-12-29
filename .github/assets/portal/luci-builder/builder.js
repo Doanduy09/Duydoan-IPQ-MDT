@@ -547,9 +547,11 @@ let countdownTimer = null;
 // builds where the same packages were requested in a different order.
 function isCustomAsset(asset) {
   if (!asset?.name || !/^[a-zA-Z0-9_+.-]+$/.test(asset.name) || !(asset.size > 0)) return false;
-  const base = `https://github.com/${CATALOG_REPO}/releases/download/custom-roms/`;
   const url = String(asset.browser_download_url || "");
-  if (url === base + asset.name || url === base + encodeURIComponent(asset.name)) return true;
+  for (const rel of ["custom-roms", "custom-roms-cdn"]) {
+    const base = `https://github.com/${CATALOG_REPO}/releases/download/${rel}/`;
+    if (url === base + asset.name || url === base + encodeURIComponent(asset.name)) return true;
+  }
   if (url === `${BUILD_RELAY_URL}/public-dl/${encodeURIComponent(String(asset.run_id || ""))}/${asset.name}`) return true;
   const relayPrefix = `${BUILD_RELAY_URL}/public-dl/`;
   if (url.startsWith(relayPrefix)) {
