@@ -236,4 +236,12 @@ endef
 
 include $(SUBTARGET).mk
 
+# The 16 MiB NOR variant has a dedicated package set. Only trim the gallery
+# in its private rootfs, before prepare_rootfs normalizes timestamps.
+ifeq ($(SUBTARGET),mt7621)
+  define Image/PrepareDeviceRootfs
+	$(if $(filter $(ROOTFS_ID/zbtlink_zbt-wg3526-16m),$*),python3 $(CURDIR)/compact-wg3526-gallery.py "$(1)")
+  endef
+endif
+
 $(eval $(call BuildImage))
