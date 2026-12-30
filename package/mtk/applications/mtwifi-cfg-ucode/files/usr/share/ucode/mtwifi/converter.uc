@@ -321,7 +321,6 @@ export function convert(uci_cfg) {
 		set_token("RTSThreshold", c.rts);
 		set_token("FragThreshold", c.frag);
 		set_token("DtimPeriod", c.dtim_period);
-		set_token("RekeyInterval", c.wpa_group_rekey);
 
 		// 802.11k/v/w
 		set_token("RRMEnable", strict_bool(c.ieee80211k));
@@ -359,9 +358,16 @@ export function convert(uci_cfg) {
 			// override to 0 if there are special cases
 		}
 
-        // RekeyMethod
-		if (authmode != "OPEN" && authmode != "OWE") {
+		// RekeyMethod / RekeyInterval (preserve secure TIME/3600 default; only explicit numeric 0 disables)
+		let raw_rekey = (c.wpa_group_rekey != null) ? trim('' + c.wpa_group_rekey) : '';
+		let has_rekey = (match(raw_rekey, /^\d+$/) != null);
+		let rekey_val = has_rekey ? int(raw_rekey) : 3600;
+		if (authmode == "OPEN" || authmode == "OWE" || (has_rekey && rekey_val == 0)) {
+			set_token("RekeyMethod", "DISABLE");
+			set_token("RekeyInterval", "3600");
+		} else {
 			set_token("RekeyMethod", "TIME");
+			set_token("RekeyInterval", '' + (rekey_val > 0 ? rekey_val : 3600));
 		}
 
 		// ACL (MAC Filter)

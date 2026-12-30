@@ -34,6 +34,70 @@ do_asus_precal_l1profile() {
 			rm -f "$tmp"
 		fi
 		;;
+	asus,tuf-ax4200)
+		local l1="/etc/wireless/l1profile.dat"
+		local b0="/etc/wireless/mediatek/mt7986-ax4200.dbdc.b0.dat"
+		local b1="/etc/wireless/mediatek/mt7986-ax4200.dbdc.b1.dat"
+		local old_b0="/etc/wireless/mediatek/mt7986-ax6000.dbdc.b0.dat"
+		local old_b1="/etc/wireless/mediatek/mt7986-ax6000.dbdc.b1.dat"
+		local rom_b0="/rom${b0}"
+		local rom_b1="/rom${b1}"
+		local tmp="${l1}.tmp.$$"
+		local orig_mode orig_owner
+
+		# Ensure board-specific AX4200 profiles exist (even if sysupgrade restored older /etc/wireless/)
+		if [ ! -f "$b0" ] && [ -f "$rom_b0" ] && [ ! -L "$b0" ]; then
+			cp -p "$rom_b0" "$b0" 2>/dev/null || return 0
+		fi
+		if [ ! -f "$b1" ] && [ -f "$rom_b1" ] && [ ! -L "$b1" ]; then
+			cp -p "$rom_b1" "$b1" 2>/dev/null || return 0
+		fi
+		[ -f "$b0" ] && [ ! -L "$b0" ] && [ -f "$b1" ] && [ ! -L "$b1" ] || return 0
+
+		# Enforce MT7976C stream counts (2T2R 2.4G / 3T3R 5G) atomically on AX4200 profiles
+		_fix_streams() {
+			local f="$1" tx="$2" rx="$3" t="${1}.tmp.$$" m o
+			[ "$(grep -c '^HT_TxStream=' "$f" 2>/dev/null)" = "1" ] || return 1
+			[ "$(grep -c '^HT_RxStream=' "$f" 2>/dev/null)" = "1" ] || return 1
+			if grep -qx "HT_TxStream=${tx}" "$f" && grep -qx "HT_RxStream=${rx}" "$f"; then
+				return 0
+			fi
+			m="$(stat -c '%a' "$f" 2>/dev/null)" || return 1
+			o="$(stat -c '%u:%g' "$f" 2>/dev/null)" || return 1
+			rm -f "$t"
+			[ ! -e "$t" ] && [ ! -L "$t" ] || return 1
+			sed -e "s/^HT_TxStream=.*/HT_TxStream=${tx}/" -e "s/^HT_RxStream=.*/HT_RxStream=${rx}/" "$f" > "$t" || {
+				rm -f "$t"; return 1
+			}
+			if [ -s "$t" ] && 			   grep -qx "HT_TxStream=${tx}" "$t" && 			   grep -qx "HT_RxStream=${rx}" "$t" && 			   [ "$(wc -l < "$t")" = "$(wc -l < "$f")" ] && 			   chmod "$m" "$t" 2>/dev/null && chown "$o" "$t" 2>/dev/null; then
+				mv -f "$t" "$f" || { rm -f "$t"; return 1; }
+			else
+				rm -f "$t"; return 1
+			fi
+		}
+		_fix_streams "$b0" 2 2 || return 0
+		_fix_streams "$b1" 3 3 || return 0
+
+		[ -f "$l1" ] && [ ! -L "$l1" ] || return 0
+		[ "$(grep -c '^INDEX0_profile_path=' "$l1" 2>/dev/null)" = "1" ] || return 0
+		grep -qxF "INDEX0_profile_path=${old_b0};${old_b1}" "$l1" 2>/dev/null || return 0
+
+		orig_mode="$(stat -c '%a' "$l1" 2>/dev/null)" || return 0
+		orig_owner="$(stat -c '%u:%g' "$l1" 2>/dev/null)" || return 0
+		[ -n "$orig_mode" ] && [ -n "$orig_owner" ] || return 0
+
+		rm -f "$tmp"
+		[ ! -e "$tmp" ] && [ ! -L "$tmp" ] || return 0
+		sed "s|^INDEX0_profile_path=${old_b0};${old_b1}$|INDEX0_profile_path=${b0};${b1}|" "$l1" > "$tmp" || {
+			rm -f "$tmp"
+			return 0
+		}
+		if [ -s "$tmp" ] && 		   grep -qxF "INDEX0_profile_path=${b0};${b1}" "$tmp" && 		   [ "$(wc -l < "$tmp")" = "$(wc -l < "$l1")" ] && 		   chmod "$orig_mode" "$tmp" 2>/dev/null && 		   chown "$orig_owner" "$tmp" 2>/dev/null; then
+			mv -f "$tmp" "$l1" || rm -f "$tmp"
+		else
+			rm -f "$tmp"
+		fi
+		;;
 	esac
 }
 

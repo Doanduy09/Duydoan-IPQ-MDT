@@ -135,6 +135,8 @@ define Package/wifi-dats/install
 			$(INSTALL_DATA) ./files/mt7986-ax7800/* $(1)/etc/wireless/mediatek/; \
 		else \
 			$(INSTALL_DATA) ./files/mt7986/* $(1)/etc/wireless/mediatek/; \
+			$(INSTALL_DATA) ./files/mt7986-ax4200/mt7986-ax4200.dbdc.b0.dat $(1)/etc/wireless/mediatek/; \
+			$(INSTALL_DATA) ./files/mt7986-ax4200/mt7986-ax4200.dbdc.b1.dat $(1)/etc/wireless/mediatek/; \
 		fi ; \
 	fi
 
