@@ -1,0 +1,40 @@
+do_asus_precal_l1profile() {
+	[ "$FAILSAFE" = "true" ] && return 0
+	[ "${INITRAMFS:-0}" = "1" ] && return 0
+
+	. /lib/functions.sh
+
+	case "$(board_name)" in
+	asus,tuf-ax6000)
+		local l1="/etc/wireless/l1profile.dat"
+		local tmp="${l1}.tmp.$$"
+		local orig_mode orig_owner
+
+		[ -f "$l1" ] && [ ! -L "$l1" ] || return 0
+		[ "$(grep -c '^INDEX0_EEPROM_size=' "$l1" 2>/dev/null)" = "1" ] || return 0
+		grep -q '^INDEX0_EEPROM_size=0x5000$' "$l1" 2>/dev/null || return 0
+
+		orig_mode="$(stat -c '%a' "$l1" 2>/dev/null)" || return 0
+		orig_owner="$(stat -c '%u:%g' "$l1" 2>/dev/null)" || return 0
+		[ -n "$orig_mode" ] && [ -n "$orig_owner" ] || return 0
+
+		rm -f "$tmp"
+		[ ! -e "$tmp" ] && [ ! -L "$tmp" ] || return 0
+		sed 's/^INDEX0_EEPROM_size=0x5000$/INDEX0_EEPROM_size=0x63820/' "$l1" > "$tmp" || {
+			rm -f "$tmp"
+			return 0
+		}
+		if [ -s "$tmp" ] && \
+		   [ "$(grep -c '^INDEX0_EEPROM_size=0x63820$' "$tmp" 2>/dev/null)" = "1" ] && \
+		   [ "$(wc -l < "$tmp")" = "$(wc -l < "$l1")" ] && \
+		   chmod "$orig_mode" "$tmp" 2>/dev/null && \
+		   chown "$orig_owner" "$tmp" 2>/dev/null; then
+			mv -f "$tmp" "$l1" || rm -f "$tmp"
+		else
+			rm -f "$tmp"
+		fi
+		;;
+	esac
+}
+
+boot_hook_add preinit_main do_asus_precal_l1profile
