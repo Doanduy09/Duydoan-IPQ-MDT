@@ -7,8 +7,8 @@ echo "=========================================================="
 echo ">> [1/4] Embedding DoanDuy Modem Suite & atinout..."
 echo "=========================================================="
 # 1. Embed DoanDuy Modem, Auto-Mesh & SmartHome Suite directly into package/
-DEFAULT_MODEM_SHA="5f70cf7319313cb9d814bd258e1fc8cf76a8c6cf"
-DEFAULT_MODEM_VERSION="2.9.0-r257"
+DEFAULT_MODEM_SHA="05e3b3ad60d4d949a25f2ed2e37b4b3b47edff0f"
+DEFAULT_MODEM_VERSION="2.9.0-r258"
 modem_sha="${DOANDUY_MODEM_REVISION:-}"
 target_modem_version=""
 if [[ -z "$modem_sha" && "${DOANDUY_MODEM_PIN_ONLY:-0}" != "1" ]]; then
