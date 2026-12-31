@@ -1,0 +1,217 @@
+#!/bin/sh
+# [VERIFIED-GOLDEN: athena-led-async-collector | 2026-11-27 | DO NOT MODIFY UNLESS TARGETED]
+# Non-blocking background collector for 5G Data/Signal, Vietnam Weather, and Custom URL.
+# Writes atomically to /tmp/athena_led_live.cache so C matrix driver never stalls on I/O.
+
+export PATH=/usr/sbin:/usr/bin:/sbin:/bin
+export TZ='ICT-7'
+
+CACHE_FILE="/tmp/athena_led_live.cache"
+
+city_coords() {
+	case "$1" in
+		HaNoi)     echo "21.0285 105.8542" ;;
+		DaNang)    echo "16.0544 108.2022" ;;
+		CanTho)    echo "10.0452 105.7469" ;;
+		HaiPhong)  echo "20.8449 106.6881" ;;
+		NhaTrang)  echo "12.2388 109.1967" ;;
+		DaLat)     echo "11.9404 108.4583" ;;
+		Hue)       echo "16.4637 107.5909" ;;
+		VungTau)   echo "10.3460 107.0843" ;;
+		*)         echo "10.8231 106.6297" ;; # HoChiMinh default
+	esac
+}
+
+calc_wan_data_total() {
+	local total_b=0 def_if iface rx tx mb gb_i gb_d
+	# Prioritize 5G/LTE cellular interfaces first so Multi-WAN wired 'wan' (metric 0) does not mask 5G SIM bytes
+	for iface in /sys/class/net/wwan* /sys/class/net/rmnet* /sys/class/net/ccmni* /sys/class/net/mhi* /sys/class/net/usb*; do
+		[ -f "$iface/statistics/rx_bytes" ] || continue
+		rx=$(cat "$iface/statistics/rx_bytes" 2>/dev/null || echo 0)
+		tx=$(cat "$iface/statistics/tx_bytes" 2>/dev/null || echo 0)
+		if [ $((rx + tx)) -gt 0 ]; then
+			total_b=$((rx + tx))
+			break
+		fi
+	done
+	if [ "$total_b" -eq 0 ]; then
+		def_if=$(awk 'NR>1 && $2=="00000000" && $4 ~ /[13579bdfBDF]$/ {m=$7+0; if(!found || m<best){best=m; iface=$1; found=1}} END{if(found) print iface}' /proc/net/route 2>/dev/null || true)
+		if [ -n "$def_if" ] && [ -f "/sys/class/net/${def_if}/statistics/rx_bytes" ]; then
+			rx=$(cat "/sys/class/net/${def_if}/statistics/rx_bytes" 2>/dev/null || echo 0)
+			tx=$(cat "/sys/class/net/${def_if}/statistics/tx_bytes" 2>/dev/null || echo 0)
+			total_b=$((rx + tx))
+		fi
+	fi
+	mb=$((total_b / 1048576))
+	if [ "$mb" -ge 1024 ]; then
+		gb_i=$((mb / 1024))
+		gb_d=$(( (mb % 1024) * 10 / 1024 ))
+		echo "${gb_i}.${gb_d}GB"
+	else
+		echo "${mb}MB"
+	fi
+}
+
+collect_modem_5g() {
+	local data_str carrier="" rsrp="" rat="" band="" model=""
+	data_str=$(calc_wan_data_total)
+
+	# Read non-intrusively from existing DoanDuy 5G caches (ZERO AT port contention, NEVER source /tmp as root)
+	for meta_f in /tmp/duydoan5g_modem_meta /tmp/duydoan5g_modem_meta_*; do
+		[ -f "$meta_f" ] && [ ! -L "$meta_f" ] || continue
+		model=$(sed -n "s/^META_MODEL=['\"]\{0,1\}\([A-Za-z0-9_. +\/-]*\)['\"]\{0,1\}$/\1/p" "$meta_f" 2>/dev/null | head -n 1)
+		[ -n "$model" ] && break
+	done
+	if [ -z "$model" ] && [ -f /tmp/duydoan5g_rf_status.cache ]; then
+		model=$(awk -F"'" '/^RF_MODEL=/{print $2; exit}' /tmp/duydoan5g_rf_status.cache 2>/dev/null || true)
+	fi
+	if [ -f /tmp/duydoan5g_signal_cache_json ]; then
+		carrier=$(jsonfilter -i /tmp/duydoan5g_signal_cache_json -e '@.operator' 2>/dev/null | tr -cd 'A-Za-z0-9 ')
+		rat=$(jsonfilter -i /tmp/duydoan5g_signal_cache_json -e '@.rat' 2>/dev/null | tr -cd 'A-Za-z0-9 ')
+		band=$(jsonfilter -i /tmp/duydoan5g_signal_cache_json -e '@.band' 2>/dev/null | sed 's/ //g' | tr -cd 'A-Za-z0-9+')
+		rsrp=$(jsonfilter -i /tmp/duydoan5g_signal_cache_json -e '@.rsrp' 2>/dev/null | tr -cd '0-9-')
+	fi
+	[ -z "$carrier" ] && [ -s /tmp/master_carrier_name ] && carrier=$(cat /tmp/master_carrier_name 2>/dev/null | tr -cd 'A-Za-z0-9 ')
+	[ -z "$carrier" ] && [ -s /tmp/carrier_name ] && carrier=$(cat /tmp/carrier_name 2>/dev/null | tr -cd 'A-Za-z0-9 ')
+	if [ -z "$rsrp" ] && [ -f /tmp/rf_signal_stats.json ]; then
+		rsrp=$(jsonfilter -i /tmp/rf_signal_stats.json -e '@.rsrp' 2>/dev/null | tr -cd '0-9-')
+	fi
+
+	local label="${carrier:-${rat%% *}}"
+	[ -z "$label" ] && label="${model:-5G}"
+	[ -n "$band" ] && label="${label} ${band}"
+
+	if [ -n "$rsrp" ]; then
+		echo "${label} ${rsrp}DB | ${data_str}"
+	elif [ -n "$model" ]; then
+		echo "${label} | DATA ${data_str}"
+	else
+		echo "DATA ${data_str}"
+	fi
+}
+
+collect_brain_status() {
+	local out="" now_s cu wan_cnt=0
+	now_s=$(date +%s)
+	if [ -s /tmp/athena_brain_alert ]; then
+		out=$(head -c 120 /tmp/athena_brain_alert 2>/dev/null | tr '\r\n\t' '   ')
+	elif [ -r /tmp/doanduy_rf_circuit.until ]; then
+		cu=$(cat /tmp/doanduy_rf_circuit.until 2>/dev/null || echo 0)
+		[ "${cu:-0}" -gt "$now_s" ] 2>/dev/null && out="RF LOCKED"
+	fi
+	if [ -z "$out" ] && [ -r /var/run/doanduy_mwan/bal_list ]; then
+		wan_cnt=$(grep -c '[A-Za-z0-9]' /var/run/doanduy_mwan/bal_list 2>/dev/null || echo 0)
+		if [ "$wan_cnt" -ge 2 ]; then
+			out="${wan_cnt} WAN OK"
+		elif [ "$wan_cnt" -eq 1 ]; then
+			out="1 WAN"
+		else
+			out="MAT MANG"
+		fi
+	elif [ -z "$out" ]; then
+		if ip -4 route show default 2>/dev/null | grep -q .; then
+			out="1 WAN OK"
+		else
+			out="MAT MANG"
+		fi
+	fi
+	[ -n "$out" ] && printf '%s\n' "$out" > /tmp/athena_brain.txt
+}
+
+collect_weather_vn() {
+	local city="$1" coords lat lon raw temp pop uv
+	coords=$(city_coords "$city")
+	lat="${coords%% *}"
+	lon="${coords#* }"
+
+	raw=$(timeout 4 wget -4 -qO- "https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&current=temperature_2m,uv_index&hourly=precipitation_probability&forecast_days=1&timezone=Asia%2FHo_Chi_Minh" 2>/dev/null || true)
+	[ -n "$raw" ] || return 1
+
+	temp=$(printf '%s' "$raw" | jsonfilter -e '@.current.temperature_2m' 2>/dev/null | awk '{printf "%.0f", $1}')
+	uv=$(printf '%s' "$raw" | jsonfilter -e '@.current.uv_index' 2>/dev/null | awk '{printf "%.0f", $1}')
+	local hr
+	hr=$(date +%H | sed 's/^0//')
+	[ -z "$hr" ] && hr=0
+	pop=$(printf '%s' "$raw" | jsonfilter -e "@.hourly.precipitation_probability[$hr]" 2>/dev/null | tr -cd '0-9')
+
+	[ -n "$temp" ] || return 1
+	echo "${temp}℃ | MUA ${pop:-0}% | UV ${uv:-0}"
+}
+
+collect_custom_url() {
+	local url="$1" out=""
+	[ -n "$url" ] || return 1
+	case "$url" in
+		file://*)
+			local fpath="${url#file://}"
+			[ -f "$fpath" ] && out=$(head -c 240 "$fpath" 2>/dev/null | tr '\r\n\t' '   ')
+			;;
+		/*)
+			[ -f "$url" ] && out=$(head -c 240 "$url" 2>/dev/null | tr '\r\n\t' '   ')
+			;;
+		http://*|https://*)
+			out=$(timeout 4 wget -qO- "$url" 2>/dev/null | head -c 240 | tr '\r\n\t' '   ')
+			;;
+	esac
+	[ -n "$out" ] || return 1
+	printf '%s\n' "$out"
+}
+
+update_once() {
+	local opts city url m5g="" wvn="" utxt="" prev_w=""
+	opts=$(uci -q get athena_led.config.option || echo "")
+	city=$(uci -q get athena_led.config.city || echo "HoChiMinh")
+	url=$(uci -q get athena_led.config.url || echo "")
+
+	[ -f "$CACHE_FILE" ] && prev_w=$(sed -n 's/^WEATHER=//p' "$CACHE_FILE" 2>/dev/null | head -n 1)
+
+	m5g=$(collect_modem_5g)
+
+	case " ${opts} " in
+		*" weatherVN "*)
+			local now_s last_w=0
+			now_s=$(date +%s)
+			[ -f /tmp/athena_led_weather.ts ] && last_w=$(cat /tmp/athena_led_weather.ts 2>/dev/null || echo 0)
+			if [ -z "$prev_w" ] || [ $((now_s - last_w)) -ge 600 ] || [ "${1:-}" = "force" ]; then
+				wvn=$(collect_weather_vn "$city" || true)
+				if [ -n "$wvn" ]; then
+					echo "$now_s" > /tmp/athena_led_weather.ts
+				else
+					wvn="$prev_w"
+				fi
+			else
+				wvn="$prev_w"
+			fi
+			;;
+	esac
+
+	collect_brain_status
+	[ -z "$url" ] && url="file:///tmp/athena_brain.txt"
+
+	case " ${opts} " in
+		*" getByUrl "*)
+			utxt=$(collect_custom_url "$url" || true)
+			;;
+	esac
+
+	{
+		[ -n "$m5g" ] && printf 'MODEM5G=%s\n' "$m5g"
+		[ -n "$wvn" ] && printf 'WEATHER=%s\n' "$wvn"
+		[ -n "$utxt" ] && printf 'URLTEXT=%s\n' "$utxt"
+	} > "${CACHE_FILE}.tmp"
+	mv -f "${CACHE_FILE}.tmp" "$CACHE_FILE" 2>/dev/null || true
+}
+
+case "${1:-once}" in
+	daemon)
+		update_once force
+		while true; do
+			sleep 20
+			update_once
+		done
+		;;
+	force|once|*)
+		update_once force
+		;;
+esac
+# [/VERIFIED-GOLDEN]

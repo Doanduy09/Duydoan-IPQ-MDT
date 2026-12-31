@@ -1,0 +1,49 @@
+name: "Báo lỗi ROM / Nạp Firmware (Bug / Brick Report)"
+description: Báo lỗi boot, Wi-Fi, mạng, hoặc nạp sai ảnh trên Duydoan-IPQ-MDT
+title: "[Bug] <Model>: <Mô tả ngắn>"
+labels: ["bug"]
+body:
+  - type: input
+    id: model
+    attributes:
+      label: Tên Router & Revision phần cứng
+      placeholder: "Ví dụ: Viettel NR3053 (512MB RAM / U-BootMod) hoặc JDC AX6600"
+    validations:
+      required: true
+  - type: dropdown
+    id: branch
+    attributes:
+      label: Nhánh & Biến thể đã nạp
+      options:
+        - "master (SNAPSHOT K6.18 - Không PassWall)"
+        - "master-passwall (SNAPSHOT K6.18 - Có PassWall 2)"
+        - "filogic-wed-25.12 (K6.12 mt_wifi + HNAT/WED)"
+        - "qualcomm-nss-25.12 (K6.12 Full-NSS 12.5)"
+        - "qualcommbe-wifi7 (Wi-Fi 7 K6.18 PPE + ath12k)"
+        - "rockchip (ARMv8 K6.18)"
+    validations:
+      required: true
+  - type: input
+    id: release_tag
+    attributes:
+      label: Release Tag & Tên File Firmware đã nạp
+      placeholder: "Ví dụ: Duydoan-6.12-Filogic-MT7981-... / ...-viettel_nr3053-squashfs-sysupgrade.itb"
+    validations:
+      required: true
+  - type: dropdown
+    id: flash_method
+    attributes:
+      label: Cách nạp & Trạng thái Keep settings
+      options:
+        - "Sysupgrade - KHÔNG tích Keep settings"
+        - "Sysupgrade - CÓ tích Keep settings"
+        - "Cài mới qua U-Boot / TFTP / Factory"
+    validations:
+      required: true
+  - type: textarea
+    id: details
+    attributes:
+      label: Mô tả triệu chứng & Log (`logread` / UART / ảnh chụp)
+      description: Tuyệt đối KHÔNG dán thông tin nhạy cảm (mật khẩu PPPoE, Wi-Fi key, mã PIN SIM, token Telegram).
+    validations:
+      required: true

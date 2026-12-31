@@ -1,0 +1,925 @@
+# SPDX-License-Identifier: MIT
+# [VERIFIED-GOLDEN: upstream-sync-trial-gate-v4-26groups | 2026-12-19 | DO NOT MODIFY UNLESS TARGETED]
+name: "[2-System] 02 - Sync Upstream ImmortalWrt (SNAPSHOT K6.18)"
+run-name: "[2-System] Sync Upstream ImmortalWrt (master -> SNAPSHOT K6.18)"
+
+on:
+  workflow_dispatch:
+    inputs:
+      force_build:
+        description: 'Kích hoạt build lại tất cả 6 nhánh sau khi đồng bộ'
+        required: false
+        default: false
+        type: boolean
+      skip_auto_build:
+        description: 'Chỉ chạy thử + đồng bộ code (orchestrator tự điều phối build)'
+        required: false
+        default: false
+        type: boolean
+      update_feeds_lock:
+        description: 'Cập nhật lại SHA feeds.lock và chạy trial compile ngay cả khi core chưa có commit mới'
+        required: false
+        default: false
+        type: boolean
+      defer_promote:
+        description: 'Pure Option D: giữ refs/sync-trials/... để Phase 2 build full 100% target xanh rồi mới CAS promote'
+        required: false
+        default: true
+        type: boolean
+
+concurrency:
+  group: repo-branch-mutation
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  prepare_candidates:
+    permissions:
+      contents: write
+    name: "Prepare & Preflight [${{ matrix.branch }}]"
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - branch: master
+            upstream_ref: master
+            trial_id: mediatek-filogic
+            trial_config: mediatek_filogic_all.config
+            trial_profile: viettel_nr3053
+          - branch: master-passwall
+            upstream_ref: master
+            trial_id: mediatek-filogic
+            trial_config: mediatek_filogic_all.config
+            trial_profile: viettel_nr3053
+          - branch: rockchip
+            upstream_ref: master
+            trial_id: rockchip-armv8
+            trial_config: rockchip_armv8_all.config
+            trial_profile: friendlyarm_nanopi-r5s
+    steps:
+      - name: Checkout Source Branch ${{ matrix.branch }}
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2 (Node 24)
+        with:
+          ref: ${{ matrix.branch }}
+          fetch-depth: 0
+
+      - name: Install Host Build Prerequisites (Trial Env Match)
+        run: |
+          set -euo pipefail
+          if [ -s /etc/apt/sources.list.d/ubuntu.sources ] || [ -s /etc/apt/sources.list.d/ubuntu.list ] || grep -qE '^[[:space:]]*deb[[:space:]]' /etc/apt/sources.list 2>/dev/null; then
+            sudo find /etc/apt/sources.list.d -maxdepth 1 -type f ! -name 'ubuntu.sources' ! -name 'ubuntu.list' -delete || true
+          fi
+          for attempt in 1 2 3; do
+            if sudo DEBIAN_FRONTEND=noninteractive apt-get -o Acquire::Retries=5 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30 update -qq && sudo DEBIAN_FRONTEND=noninteractive apt-get -o Acquire::Retries=5 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30 install -y -qq --no-install-recommends \
+              build-essential ca-certificates clang flex bison g++ gawk gettext git \
+              libncurses-dev libssl-dev perl python3-setuptools rsync swig \
+              unzip zlib1g-dev file wget zstd >/dev/null; then
+              exit 0
+            fi
+            sudo rm -rf /var/lib/apt/lists/* || true
+            sleep 10
+          done
+          exit 1
+
+      - name: Trial Merge, Feed SHA Lock & Defconfig Preflight
+        id: prep
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TG_BOT_TOKEN: ${{ secrets.TG_BOT_TOKEN }}
+          TG_CHAT_ID: ${{ secrets.TG_CHAT_ID }}
+          UPDATE_FEEDS_LOCK: ${{ inputs.update_feeds_lock }}
+        run: |
+          set -euo pipefail
+          BRANCH="${{ matrix.branch }}"
+          UP_REF="${{ matrix.upstream_ref }}"
+          TRIAL_ID="${{ matrix.trial_id }}"
+          TRIAL_CONFIG="${{ matrix.trial_config }}"
+          TRIAL_PROFILE="${{ matrix.trial_profile }}"
+
+          git config user.name "Doanduy09-Bot"
+          git config user.email "doanduy09@gmail.com"
+          git config pull.rebase false
+          git checkout -B "$BRANCH" "origin/$BRANCH"
+          PRE_MERGE_SHA=$(git rev-parse HEAD)
+
+          send_tg() {
+            local text="$1"
+            [ -n "${TG_BOT_TOKEN:-}" ] && [ -n "${TG_CHAT_ID:-}" ] || return 0
+            python3 - "$TG_BOT_TOKEN" "$TG_CHAT_ID" "$text" << 'PYTG' || true
+          import json, sys, urllib.request
+          req = urllib.request.Request(
+              f"https://api.telegram.org/bot{sys.argv[1]}/sendMessage",
+              data=json.dumps({"chat_id": sys.argv[2], "text": sys.argv[3], "parse_mode": "HTML", "disable_web_page_preview": True}).encode("utf-8"),
+              headers={"Content-Type": "application/json"},
+          )
+          urllib.request.urlopen(req, timeout=10)
+          PYTG
+          }
+
+          write_meta() {
+            local status="$1" csha="$2" usha="$3" reason="$4" tref="${5:-}"
+            mkdir -p "${RUNNER_TEMP}/trial_meta"
+            python3 - "$BRANCH" "$status" "$csha" "$PRE_MERGE_SHA" "$usha" "$reason" "$TRIAL_ID" "$TRIAL_CONFIG" "$TRIAL_PROFILE" "$tref" > "${RUNNER_TEMP}/trial_meta/${BRANCH}.json" << 'PYM'
+          import json, sys
+          print(json.dumps({
+              "branch": sys.argv[1],
+              "status": sys.argv[2],
+              "candidate_sha": sys.argv[3],
+              "pre_merge_sha": sys.argv[4],
+              "upstream_sha": sys.argv[5],
+              "reason": sys.argv[6],
+              "trial_id": sys.argv[7],
+              "trial_config": sys.argv[8],
+              "trial_profile": sys.argv[9],
+              "trial_ref": sys.argv[10],
+          }))
+          PYM
+          }
+
+          git remote add upstream https://github.com/immortalwrt/immortalwrt.git 2>/dev/null || git remote set-url upstream https://github.com/immortalwrt/immortalwrt.git
+          git fetch upstream "$UP_REF"
+          UPSTREAM_SHA=$(git rev-parse "upstream/$UP_REF")
+          CORE_CHANGED=1
+          if git merge-base --is-ancestor "upstream/$UP_REF" HEAD; then
+            CORE_CHANGED=0
+          fi
+
+          if [ "$CORE_CHANGED" -eq 0 ] && [ "$UPDATE_FEEDS_LOCK" != "true" ]; then
+            echo ">> [ALREADY UP-TO-DATE] Nhánh $BRANCH đã đồng bộ hoàn toàn với immortalwrt:$UP_REF."
+            write_meta "up_to_date" "$PRE_MERGE_SHA" "$UPSTREAM_SHA" "already_synced"
+            exit 0
+          fi
+
+          if [ "$CORE_CHANGED" -eq 1 ]; then
+            PROTECTED_PATHS=(
+              "mediatek_filogic_all.config"
+              "mediatek_mt7622.config"
+              "qualcommax_ipq50xx.config"
+              "ipq40xx_generic.config"
+              "ramips_mt7621.config"
+              "x86_64.config"
+              "rockchip_armv8_all.config"
+              "feeds.conf.default"
+              "feeds.lock"
+              "include/feeds.mk"
+              "scripts/ci-prepare.sh"
+              "include/version.mk"
+              "package/base-files/files/etc/banner"
+              "package/base-files/files/bin/config_generate"
+              "package/base-files/files/etc/uci-defaults/99-custom-init.sh"
+              "package/base-files/files/etc/uci-defaults/zzz-doanduy-branding.sh"
+              "package/base-files/files/usr/bin/ati"
+              "package/base-files/files/bin/ati"
+              "package/athena-led"
+              "package/luci-app-athena-led"
+              "package/utils/atinout"
+              "target/linux/mediatek/dts/mt7981b-wirelesstag-zx7981pd.dtsi"
+              "target/linux/mediatek/dts/mt7981b-wirelesstag-zx7981pd.dts"
+              "target/linux/mediatek/dts/mt7981b-wirelesstag-zx7981pd-stock.dts"
+              "target/linux/mediatek/dts/mt7981b-wirelesstag-zx7981pd-ubootmod.dts"
+              "target/linux/mediatek/dts/mt7981b-viettel-nr3053.dts"
+              "target/linux/mediatek/dts/mt7981b-viettel-32x6.dts"
+              "target/linux/mediatek/dts/mt7981b-sdmc-mt3053.dts"
+              "target/linux/mediatek/dts/mt7981b-openfi-6c.dts"
+              "target/linux/ramips/dts/mt7621_viettel_vap-120wd.dts"
+              ".github/assets"
+              ".github/workflows"
+              ".github/scripts"
+              ".github/ISSUE_TEMPLATE"
+              "files"
+              "docs/VIETTEL_AND_XIAOMI_DEVICES.md"
+              "README.md"
+              "LICENSE"
+              "NOTICE"
+              "SECURITY.md"
+              "package/luci-app-turboacc"
+              "package/luci-app-openfi"
+            )
+            if [ "$BRANCH" = "rockchip" ]; then
+              PROTECTED_PATHS+=(
+                "package/kernel/aic8800/patches/900-fix-cfg80211-cip-key-type.patch"
+                "target/linux/rockchip/image/armv8.mk"
+                "target/linux/rockchip/armv8/base-files/etc/board.d/01_leds"
+                "target/linux/rockchip/armv8/base-files/etc/board.d/02_network"
+                "target/linux/rockchip/armv8/base-files/etc/board.d/05_compat-version"
+                "target/linux/rockchip/armv8/base-files/etc/init.d/phy-leds"
+                "target/linux/rockchip/armv8/base-files/etc/hotplug.d/net/40-net-smp-affinity"
+                "target/linux/rockchip/files/arch/arm64/boot/dts/rockchip/rk3328-rock-pi-e-v3.dts"
+                "target/linux/rockchip/files/arch/arm64/boot/dts/rockchip/rk3588-cyber3588-aib.dts"
+                "target/linux/rockchip/files/arch/arm64/boot/dts/rockchip/rk3568-mmbox-anas3035.dts"
+                "target/linux/rockchip/patches-6.18/101-arm64-dts-rockchip-Add-HINLINK-H28K.patch"
+                "target/linux/rockchip/patches-6.18/121-arm64-dts-rockchip-add-led-aliases-for-HINLINK.patch"
+                "package/boot/uboot-rockchip/Makefile"
+                "package/boot/uboot-rockchip/patches/001-01-v2027.01-arm64-dts-rockchip-Add-watchdog-node-for-RK3528.patch"
+                "package/boot/uboot-rockchip/patches/001-02-v2027.01-arm64-dts-rockchip-Add-USB-nodes-for-RK3528.patch"
+                "package/boot/uboot-rockchip/patches/001-03-v2027.01-arm64-dts-rockchip-Enable-USB-2.0-ports-on-NanoPi-Zero2.patch"
+                "package/boot/uboot-rockchip/patches/002-01-v2027.04-dt-bindings-arm-rockchip-Add-FriendlyElec-NanoPi-R28S.patch"
+                "package/boot/uboot-rockchip/patches/002-02-v2027.04-arm64-dts-rockchip-Split-out-the-common-NanoPi-RK3528-parts.patch"
+                "package/boot/uboot-rockchip/patches/002-03-v2027.04-arm64-dts-rockchip-Add-devicetree-for-the-FriendlyElec-NanoPi-R28S.patch"
+                "package/boot/uboot-rockchip/patches/002-04-v2027.04-rockchip-rk3528-Split-out-common-NanoPi-u-boot.dtsi.patch"
+                "package/boot/uboot-rockchip/patches/002-05-v2027.04-board-rockchip-Add-common-NanoPi-RK3528-board-target.patch"
+                "package/boot/uboot-rockchip/patches/002-06-v2027.04-board-rockchip-Add-FriendlyElec-NanoPi-R28S.patch"
+                "package/boot/uboot-rockchip/patches/101-nanopc-t4-fix-memory-unstability.patch"
+                "package/boot/uboot-rockchip/patches/104-nanopc-t4-fix-memory-unstability.patch"
+                "package/boot/uboot-rockchip/patches/106-board-rockchip-add-HINLINK-H66K-H68K.patch"
+                "package/boot/uboot-rockchip/patches/107-board-rockchip-add-HINLINK-H28K.patch"
+                "package/boot/uboot-rockchip/src/arch/arm/dts/rk3568-graperain-g3568-v2-u-boot.dtsi"
+                "target/linux/rockchip/armv8/base-files/etc/uci-defaults/99-cyber3588-aib-lan-ports"
+                "target/linux/rockchip/armv8/base-files/lib/upgrade/platform.sh"
+              )
+            fi
+
+            git merge --no-commit --no-ff "upstream/$UP_REF" || echo ">> Bảo lưu cấu hình Doanduy khi hợp nhất $UP_REF..."
+            if [ ! -f "$(git rev-parse --git-path MERGE_HEAD)" ]; then
+              write_meta "failed" "$PRE_MERGE_SHA" "$UPSTREAM_SHA" "merge_init_failed"
+              send_tg "⚠️ <b>[Trial Update THẤT BẠI]</b> Nhánh <code>$BRANCH</code> không khởi tạo được merge -> <b>Giữ nguyên mặc định GitHub</b>."
+              exit 1
+            fi
+            for pf in "${PROTECTED_PATHS[@]}"; do
+              if git cat-file -e "${PRE_MERGE_SHA}:${pf}" 2>/dev/null; then
+                git rm -rf --ignore-unmatch -- "$pf" >/dev/null 2>&1 || true
+                git checkout "$PRE_MERGE_SHA" -- "$pf"
+              fi
+            done
+            git rm -f --ignore-unmatch \
+              package/base-files/files/etc/init.d/all \
+              package/base-files/files/etc/init.d/all.enc \
+              files/etc/init.d/all \
+              files/etc/init.d/all.enc \
+              package/base-files/files/etc/init.d/pcie_5g_dialer \
+              package/base-files/files/etc/uci-defaults/patch_hnat.lua \
+              package/base-files/files/etc/uci-defaults/99-qmodem-pcie \
+              package/base-files/files/etc/uci-defaults/99-default-theme-argon \
+              files/etc/uci-defaults/30_luci-theme-argon \
+              package/base-files/files/usr/bin/modem_autodial.sh \
+              package/base-files/files/usr/bin/logall \
+              package/base-files/files/lib/netifd/proto/duydoan5g.sh \
+              package/base-files/files/www/luci-static/resources/protocol/duydoan5g.js 2>/dev/null || true
+
+            # Accept upstream include/{image.mk,kernel-defaults.mk,target.mk} on conflict; ci-prepare.sh idempotently re-injects all disk/branding hooks
+            for inc_mk in include/image.mk include/kernel-defaults.mk include/target.mk; do
+              if git diff --name-only --diff-filter=U | grep -Fxq "$inc_mk"; then
+                git checkout --theirs -- "$inc_mk" && git add -- "$inc_mk"
+              fi
+            done
+            UNMERGED=$(git diff --name-only --diff-filter=U || true)
+            if [ -n "$UNMERGED" ]; then
+              git merge --abort || true
+              write_meta "failed" "$PRE_MERGE_SHA" "$UPSTREAM_SHA" "merge_conflict"
+              send_tg "⚠️ <b>[Trial Update THẤT BẠI - Conflict]</b> Nhánh <code>$BRANCH</code> conflict -> <b>Giữ nguyên mặc định GitHub</b>."
+              exit 1
+            fi
+            if ! git diff --cached --quiet "$PRE_MERGE_SHA" -- .github scripts/ci-prepare.sh; then
+              git merge --abort || true
+              write_meta "failed" "$PRE_MERGE_SHA" "$UPSTREAM_SHA" "invariant_mutated"
+              exit 1
+            fi
+          fi
+
+          # Refresh feeds.lock from live upstream feed refs
+          python3 - << 'PYFEEDLOCK'
+          import re, subprocess
+          lines = ["# Auto-locked feed commits (name sha40 url branch_or_HEAD)\n"]
+          with open("feeds.conf.default", "r", encoding="utf-8") as f:
+              for raw in f:
+                  s = raw.strip()
+                  if not s or s.startswith("#"):
+                      continue
+                  parts = s.split()
+                  if len(parts) < 3 or not parts[0].startswith("src-git"):
+                      continue
+                  fname, spec = parts[1], parts[2]
+                  if ";" in spec:
+                      url, br = spec.split(";", 1)
+                      ref = f"refs/heads/{br}"
+                  else:
+                      url, br, ref = spec, "HEAD", "HEAD"
+                  out = subprocess.check_output(["git", "ls-remote", url, ref], text=True).strip()
+                  sha = out.splitlines()[0].split()[0]
+                  assert re.fullmatch(r"[0-9a-f]{40}", sha), f"Bad sha for {fname}: {sha}"
+                  lines.append(f"{fname}\t{sha}\t{url}\t{br}\n")
+          with open("feeds.lock", "w", encoding="utf-8", newline="\n") as f:
+              f.writelines(lines)
+          PYFEEDLOCK
+
+          git add -A
+          if [ "$CORE_CHANGED" -eq 0 ] && git diff --cached --quiet; then
+            echo ">> [ALREADY UP-TO-DATE] Nhánh $BRANCH và feeds.lock đều đã mới nhất."
+            write_meta "up_to_date" "$PRE_MERGE_SHA" "$UPSTREAM_SHA" "already_synced"
+            exit 0
+          fi
+
+          git commit -m "sync($BRANCH): merge upstream immortalwrt:$UP_REF (${UPSTREAM_SHA:0:8}) & lock feeds [skip ci]"
+          CANDIDATE_SHA=$(git rev-parse HEAD)
+
+          if ! git merge-base --is-ancestor "$PRE_MERGE_SHA" "$CANDIDATE_SHA" || ! git diff --quiet "$PRE_MERGE_SHA" "$CANDIDATE_SHA" -- .github scripts/ci-prepare.sh; then
+            write_meta "failed" "$PRE_MERGE_SHA" "$UPSTREAM_SHA" "candidate_invariant_failed"
+            exit 1
+          fi
+
+          echo ">> [PREFLIGHT] Verifying ci-prepare + defconfig in isolated worktree for $CANDIDATE_SHA..."
+          TRIAL_DIR=$(mktemp -d /tmp/dd_sync_trial.XXXXXX)
+          git worktree add --detach "$TRIAL_DIR" "$CANDIDATE_SHA"
+          cleanup_trial() { git worktree remove --force "$TRIAL_DIR" 2>/dev/null || rm -rf "$TRIAL_DIR" 2>/dev/null || true; }
+          trap cleanup_trial EXIT
+
+          trial_ok=1
+          (
+            cd "$TRIAL_DIR"
+            chmod +x scripts/ci-prepare.sh .github/scripts/*.sh
+            bash -n scripts/ci-prepare.sh
+            bash -n .github/scripts/inject-common-kmods.sh
+            ./scripts/ci-prepare.sh
+            for link in package/feeds/video/qt5base package/feeds/luci/luci-app-fwknopd; do
+              [ -L "$link" ] && unlink "$link"
+            done
+            rm -f tmp/.packageinfo tmp/.config-package.in
+            [ -f package/luci-app-doanduy-modem/Makefile ]
+            for cfg in *.config; do
+              [ -f "$cfg" ] || continue
+              case "$cfg" in
+                mediatek_filogic_*wed.config) cfg_stack="wed" ;;
+                mediatek_filogic_*.config|mediatek_mt7622*.config|qualcommax_ipq50xx*.config) cfg_stack="filogic" ;;
+                airoha_en7523*.config) cfg_stack="airoha_ppe" ;;
+                ipq40xx_*.config) cfg_stack="legacy_sw" ;;
+                qualcomm_*_nss.config) cfg_stack="nss" ;;
+                qualcommbe_*.config) cfg_stack="ppe" ;;
+                rockchip_*.config) cfg_stack="rockchip" ;;
+                x86_*.config) cfg_stack="x86" ;;
+                *) cfg_stack="lean" ;;
+              esac
+              rm -f .config .config.old
+              cp "$cfg" .config
+              echo "CONFIG_PACKAGE_luci-app-doanduy-modem=y" >> .config
+              bash .github/scripts/inject-common-kmods.sh .config --skip-flash-guard
+              make defconfig >/tmp/defconfig_trial.log 2>&1
+              bash .github/scripts/inject-common-kmods.sh .config --check --stack "$cfg_stack"
+              grep -q '^CONFIG_TARGET_.*=y$' .config
+              grep -q '^CONFIG_PACKAGE_luci-app-doanduy-modem=y$' .config
+            done
+          ) || trial_ok=0
+          cleanup_trial
+          trap - EXIT
+
+          if [ "$trial_ok" -ne 1 ]; then
+            write_meta "failed" "$PRE_MERGE_SHA" "$UPSTREAM_SHA" "preflight_defconfig_failed"
+            send_tg "⚠️ <b>[Trial Preflight THẤT BẠI]</b> Nhánh <code>$BRANCH</code> lỗi ở feeds/defconfig -> <b>Giữ nguyên mặc định GitHub</b>."
+            exit 1
+          fi
+
+          # Push candidate to hidden staging ref (does NOT advance refs/heads/$BRANCH and does NOT trigger on:push)
+          TRIAL_REF="refs/sync-trials/$BRANCH/run-$GITHUB_RUN_ID-a${GITHUB_RUN_ATTEMPT:-1}"
+          git push --force-with-lease="$TRIAL_REF:" origin "$CANDIDATE_SHA:$TRIAL_REF"
+          write_meta "pending_compile" "$CANDIDATE_SHA" "$UPSTREAM_SHA" "awaiting_trial_compile" "$TRIAL_REF"
+
+      - name: Upload Candidate Trial Meta & Logs
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: sync-trial-meta-${{ matrix.branch }}
+          path: |
+            ${{ runner.temp }}/trial_meta/${{ matrix.branch }}.json
+            /tmp/defconfig_trial.log
+          if-no-files-found: ignore
+          retention-days: 7
+
+  collect_trial_matrix:
+    permissions:
+      actions: read
+    name: "Build Trial Compile Matrix"
+    needs: [prepare_candidates]
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      has_trials: ${{ steps.mk.outputs.has_trials }}
+      matrix: ${{ steps.mk.outputs.matrix }}
+      meta_json: ${{ steps.mk.outputs.meta_json }}
+    steps:
+      - name: Download Candidate Trial Metadata & Assemble Compile Matrix
+        id: mk
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          RUN_ID: ${{ github.run_id }}
+        run: |
+          mkdir -p /tmp/tmeta
+          gh run download "$RUN_ID" -R "$REPO" -p "sync-trial-meta-*" -D /tmp/tmeta || true
+          python3 - << 'PYMAT'
+          import glob, json, os
+
+          metas = []
+          for fp in sorted(glob.glob("/tmp/tmeta/**/*.json", recursive=True)):
+              with open(fp, "r", encoding="utf-8") as f:
+                  metas.append(json.load(f))
+
+          pending = [m for m in metas if m.get("status") == "pending_compile"]
+          out_path = os.environ["GITHUB_OUTPUT"]
+          with open(out_path, "a", encoding="utf-8") as out:
+              out.write(f"has_trials={'true' if pending else 'false'}\n")
+              out.write(f"matrix={json.dumps({'include': pending})}\n")
+              out.write(f"meta_json={json.dumps(metas)}\n")
+          print("Candidate summary:", [(m.get("branch"), m.get("status")) for m in metas])
+          PYMAT
+
+  trial_compile:
+    permissions:
+      contents: read
+      actions: read
+    name: "Trial Compile [${{ matrix.branch }}]"
+    needs: [collect_trial_matrix]
+    if: ${{ needs.collect_trial_matrix.outputs.has_trials == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJson(needs.collect_trial_matrix.outputs.matrix) }}
+    steps:
+      - name: Checkout Candidate Staging Ref (${{ matrix.branch }})
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2 (Node 24)
+        with:
+          ref: ${{ matrix.candidate_sha }}
+          fetch-depth: 1
+
+      - name: Verify Exact Candidate SHA
+        run: |
+          [ "$(git rev-parse HEAD)" = "${{ matrix.candidate_sha }}" ]
+
+      - name: Prepare Runner SSD Workspace & Toolchain Packages
+        run: |
+          set -euo pipefail
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup \
+            /usr/local/share/powershell /opt/google /opt/microsoft /usr/share/swift /usr/local/sqlpackage /opt/hostedtoolcache/CodeQL
+          sudo docker system prune -af --volumes || true
+          sudo mkdir -p /mnt/build_wrt/.ccache /mnt/build_wrt/build_dir /mnt/build_wrt/staging_dir /mnt/build_wrt/dl
+          sudo chown -R "$USER:$USER" /mnt/build_wrt
+          for d in .ccache build_dir staging_dir dl; do
+            rm -rf "$GITHUB_WORKSPACE/$d"
+            ln -sfn "/mnt/build_wrt/$d" "$GITHUB_WORKSPACE/$d"
+          done
+          df -h / /mnt/build_wrt && free -h
+          AVAIL_GB=$(df -BG --output=avail /mnt/build_wrt | tail -n1 | tr -dc '0-9')
+          if [ "${AVAIL_GB:-0}" -lt 15 ]; then
+            echo "::error::Insufficient disk space on /mnt/build_wrt (${AVAIL_GB}GB < 15GB)"
+            exit 1
+          fi
+          if [ -s /etc/apt/sources.list.d/ubuntu.sources ] || [ -s /etc/apt/sources.list.d/ubuntu.list ] || grep -qE '^[[:space:]]*deb[[:space:]]' /etc/apt/sources.list 2>/dev/null; then
+            sudo find /etc/apt/sources.list.d -maxdepth 1 -type f ! -name 'ubuntu.sources' ! -name 'ubuntu.list' -delete || true
+          fi
+          for attempt in 1 2 3; do
+            if sudo DEBIAN_FRONTEND=noninteractive apt-get -o Acquire::Retries=5 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30 update -qq && sudo DEBIAN_FRONTEND=noninteractive apt-get -o Acquire::Retries=5 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30 install -y -qq --no-install-recommends \
+              autoconf automake autopoint bc binutils bison build-essential bzip2 ca-certificates \
+              ccache clang cmake cpio curl device-tree-compiler dos2unix file flex gawk gettext \
+              gcc-multilib g++-multilib genisoimage git gperf help2man intltool jq \
+              libbpf-dev libc6-dev-i386 libclang-dev libdw-dev libelf-dev libglib2.0-dev \
+              libgmp3-dev libltdl-dev libmpc-dev libmpfr-dev libncurses-dev libreadline-dev \
+              libssl-dev libtool lld llvm ninja-build p7zip p7zip-full patch perl pkgconf \
+              python3 python3-cryptography python3-dev python3-docutils python3-packaging \
+              python3-pip python3-ply python3-pyelftools python3-setuptools qemu-utils re2c \
+              rsync squashfs-tools subversion swig texinfo u-boot-tools unzip wget xmlto xxd xz-utils \
+              zlib1g-dev zstd >/dev/null; then
+              exit 0
+            fi
+            sudo rm -rf /var/lib/apt/lists/* || true
+            sleep 10
+          done
+          exit 1
+
+      - name: Compute Read-Only 3-Tier Cache Keys (${{ matrix.branch }})
+        id: cache-keys
+        run: |
+          pw_flag="false"
+          if [ "${{ matrix.branch }}" = "master-passwall" ] || [ "${{ matrix.branch }}" = "rockchip" ]; then
+            pw_flag="true"
+          fi
+          python3 .github/scripts/ci-cache-helper.py compute-keys \
+            --branch "${{ matrix.branch }}" --matrix-id "${{ matrix.trial_id }}" --passwall "$pw_flag"
+
+      - name: Restore Read-Only Pure ccache from Production Branch
+        id: cache-restore
+        uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5
+        with:
+          path: /mnt/build_wrt/.ccache
+          key: ${{ steps.cache-keys.outputs.ccache_key }}
+          restore-keys: |
+            ${{ steps.cache-keys.outputs.ccache_abi_prefix }}
+            ${{ steps.cache-keys.outputs.ccache_sibling_prefix }}
+            ${{ steps.cache-keys.outputs.ccache_family_prefix }}
+
+      - name: Restore Shared Source Tarball Cache (dl)
+        id: dl-cache-restore
+        uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5
+        with:
+          path: /mnt/build_wrt/dl_cache_stage
+          key: ${{ steps.cache-keys.outputs.dl_key }}
+          restore-keys: |
+            ${{ steps.cache-keys.outputs.dl_prefix }}
+
+      - name: Hydrate Cached Source Tarballs into dl/
+        if: steps.dl-cache-restore.outputs.cache-matched-key != ''
+        run: |
+          python3 .github/scripts/ci-cache-helper.py restore-dl-stage \
+            --stage-dir /mnt/build_wrt/dl_cache_stage --dl-dir /mnt/build_wrt/dl
+          rm -rf /mnt/build_wrt/dl_cache_stage
+
+      - name: Prepare Feeds, Build Host & Single Representative Device Config
+        run: |
+          set -euo pipefail
+          chmod +x scripts/ci-prepare.sh .github/scripts/*.sh
+          bash .github/scripts/prepare-build-host.sh --mirrors-only
+          ./scripts/ci-prepare.sh
+          for link in package/feeds/video/qt5base package/feeds/luci/luci-app-fwknopd; do
+            [ -L "$link" ] && unlink "$link"
+          done
+          rm -f tmp/.packageinfo tmp/.config-package.in
+
+          cp "${{ matrix.trial_config }}" .config
+          echo "CONFIG_CCACHE=y" >> .config
+          echo "CONFIG_PACKAGE_luci-app-doanduy-modem=y" >> .config
+          echo "CONFIG_PACKAGE_default-settings=y" >> .config
+          echo "CONFIG_LUCI_LANG_vi=y" >> .config
+          echo "# CONFIG_LUCI_LANG_zh_Hans is not set" >> .config
+          if [ "${{ matrix.branch }}" = "master-passwall" ] || [ "${{ matrix.branch }}" = "rockchip" ]; then
+            sed -i '/CONFIG_TARGET_ROOTFS_INITRAMFS/d; /luci-app-passwall/d; /CONFIG_PACKAGE_xray-core/d; /CONFIG_PACKAGE_haproxy/d' .config
+            cat << 'PWEOF' >> .config
+          # CONFIG_TARGET_ROOTFS_INITRAMFS is not set
+          # CONFIG_PACKAGE_luci-app-passwall is not set
+          CONFIG_PACKAGE_luci-app-passwall2=y
+          CONFIG_PACKAGE_luci-i18n-passwall2-vi=y
+          CONFIG_PACKAGE_luci-app-passwall2_Basic_Core_SingBox=y
+          # CONFIG_PACKAGE_luci-app-passwall2_Basic_Core_All is not set
+          # CONFIG_PACKAGE_luci-app-passwall2_Basic_Core_Xray is not set
+          CONFIG_PACKAGE_luci-app-passwall2_Nftables_Transparent_Proxy=y
+          # CONFIG_PACKAGE_luci-app-passwall2_Iptables_Transparent_Proxy is not set
+          # CONFIG_PACKAGE_luci-app-passwall2_INCLUDE_Haproxy is not set
+          # CONFIG_PACKAGE_luci-app-passwall2_INCLUDE_Shadowsocks_Rust_Client is not set
+          # CONFIG_PACKAGE_luci-app-passwall2_INCLUDE_Shadowsocks_Rust_Server is not set
+          # CONFIG_PACKAGE_luci-app-passwall2_INCLUDE_ShadowsocksR_Libev_Client is not set
+          # CONFIG_PACKAGE_luci-app-passwall2_INCLUDE_ShadowsocksR_Libev_Server is not set
+          # CONFIG_PACKAGE_luci-app-passwall2_INCLUDE_Simple_Obfs is not set
+          # CONFIG_PACKAGE_luci-app-passwall2_INCLUDE_V2ray_Plugin is not set
+          # CONFIG_PACKAGE_xray-core is not set
+          # CONFIG_PACKAGE_v2ray-plugin is not set
+          # CONFIG_PACKAGE_shadowsocks-rust-sslocal is not set
+          # CONFIG_PACKAGE_shadowsocks-rust-ssserver is not set
+          # CONFIG_PACKAGE_shadowsocksr-libev-ssr-local is not set
+          # CONFIG_PACKAGE_shadowsocksr-libev-ssr-redir is not set
+          # CONFIG_PACKAGE_simple-obfs-client is not set
+          # CONFIG_PACKAGE_haproxy is not set
+          CONFIG_PACKAGE_sing-box=y
+          CONFIG_SING_BOX_BUILD_QUIC=y
+          CONFIG_SING_BOX_BUILD_UTLS=y
+          CONFIG_SING_BOX_BUILD_WIREGUARD=y
+          CONFIG_SING_BOX_BUILD_GVISOR=y
+          CONFIG_SING_BOX_BUILD_CLASH_API=y
+          # CONFIG_SING_BOX_BUILD_TAILSCALE is not set
+          # CONFIG_SING_BOX_BUILD_ACME is not set
+          CONFIG_PACKAGE_chinadns-ng=y
+          CONFIG_PACKAGE_geoview=y
+          CONFIG_PACKAGE_v2ray-geoip=y
+          CONFIG_PACKAGE_v2ray-geosite=y
+          PWEOF
+          else
+            sed -i '/luci-app-passwall/d' .config
+            echo "# CONFIG_PACKAGE_luci-app-passwall is not set" >> .config
+            echo "# CONFIG_PACKAGE_luci-app-passwall2 is not set" >> .config
+          fi
+          bash .github/scripts/prepare-build-host.sh
+          [ -f .github/scripts/prepare-rust.sh ] && bash .github/scripts/prepare-rust.sh || true
+          bash .github/scripts/inject-common-kmods.sh .config --skip-flash-guard
+          if grep -q '^define Package/input-support$' package/system/hardware-support/Makefile; then
+            sed -i '/^CONFIG_PACKAGE_input-support=/d; /^# CONFIG_PACKAGE_input-support is not set$/d' .config
+            echo 'CONFIG_PACKAGE_input-support=y' >> .config
+          fi
+
+          # Compile ONLY one representative device profile to keep sync gate fast yet compile-real
+          PROF="${{ matrix.trial_profile }}"
+          sed -i '/^CONFIG_TARGET_DEVICE_/d; /^CONFIG_TARGET_ALL_PROFILES=/d' .config
+          if [ "${{ matrix.branch }}" = "rockchip" ]; then
+            echo "CONFIG_TARGET_DEVICE_rockchip_armv8_DEVICE_${PROF}=y" >> .config
+          else
+            echo "CONFIG_TARGET_DEVICE_mediatek_filogic_DEVICE_${PROF}=y" >> .config
+          fi
+          make defconfig
+          trial_stack="filogic"
+          [ "${{ matrix.branch }}" = "rockchip" ] && trial_stack="rockchip"
+          bash .github/scripts/inject-common-kmods.sh .config --check --stack "$trial_stack"
+          grep -qE "^CONFIG_TARGET_DEVICE_.*_DEVICE_${PROF}=y$" .config
+          grep -q '^CONFIG_PACKAGE_luci-app-doanduy-modem=y$' .config
+          if grep -q '^CONFIG_USE_LLVM_BUILD=y$' .config; then
+            echo "::error::LLVM build-from-source unexpectedly enabled in trial compile!" >&2
+            exit 1
+          fi
+
+      - name: Restore Precompiled Toolchain from Release Cache
+        id: tc-cache
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: python3 .github/scripts/ci-cache-helper.py restore-toolchain
+
+      - name: Preflight IB Curated Package Downloads (master)
+        if: matrix.branch == 'master'
+        run: |
+          set -euo pipefail
+          cp .config .config.trial_base
+          mosdns_bak=""
+          cleanup_ib_gate() {
+            rm -rf package/kiddin9-luci
+            if [ -n "${mosdns_bak:-}" ] && [ -d "$mosdns_bak" ]; then
+              rm -rf feeds/packages/net/mosdns
+              mv "$mosdns_bak" feeds/packages/net/mosdns
+            fi
+            if [ -f .config.trial_base ]; then
+              mv .config.trial_base .config
+              rm -rf tmp/.packageinfo tmp/info
+              make defconfig >/dev/null
+            fi
+          }
+          trap cleanup_ib_gate EXIT
+
+          python3 - <<'PYEOF'
+          import shutil, subprocess, tempfile
+          from pathlib import Path
+          repo = "kiddin9/op-packages"
+          commit = "40c91b983cd4a1fb02dedbbb604a2099e79c6eeb"
+          picks = [
+              "luci-app-wolplus", "luci-app-iperf3-server", "luci-theme-design",
+              "luci-app-xray", "luci-app-v2raya-nextgen", "luci-app-hijpass", "luci-app-open-box",
+              "nikki", "luci-app-nikki", "momo", "luci-app-momo",
+              "meow", "luci-app-meow", "clashoo", "luci-app-clashoo",
+              "luci-app-ssr-plus", "mihomo", "luci-app-fchomo",
+              "geo2txt", "luci-app-mosdns", "luci-app-socat", "lucky", "luci-app-lucky",
+              "luci-app-filetransfer", "luci-app-fileassistant",
+              "luci-app-alpha-config", "luci-theme-alpha", "luci-theme-kucat",
+          ]
+          dest_root = Path("package/kiddin9-luci")
+          safe_picks = []
+          for name in picks:
+              collision = False
+              for root in ("feeds", "package"):
+                  if any((e / "Makefile").is_file() for e in Path(root).rglob(name)):
+                      collision = True
+                      break
+              if not collision:
+                  safe_picks.append(name)
+          if safe_picks:
+              dest_root.mkdir(parents=True, exist_ok=True)
+              with tempfile.TemporaryDirectory() as td:
+                  src = Path(td) / "op-packages"
+                  subprocess.run(["git", "clone", "--filter=blob:none", "--no-checkout", f"https://github.com/{repo}.git", str(src)], check=True)
+                  subprocess.run(["git", "-C", str(src), "fetch", "--depth", "1", "origin", commit], check=True)
+                  subprocess.run(["git", "-C", str(src), "sparse-checkout", "init", "--cone"], check=True)
+                  subprocess.run(["git", "-C", str(src), "sparse-checkout", "set", *safe_picks], check=True)
+                  subprocess.run(["git", "-C", str(src), "checkout", commit], check=True)
+                  for name in safe_picks:
+                      src_dir = src / name
+                      if (src_dir / "Makefile").is_file():
+                          shutil.copytree(src_dir, dest_root / name, symlinks=True)
+          PYEOF
+          rm -rf tmp/.packageinfo tmp/info
+          for pkg in luci-compat luci-app-statistics luci-app-nlbwmon luci-app-vnstat2 luci-app-iperf3-server luci-app-wolplus luci-app-timewol luci-app-sqm luci-app-upnp luci-app-ddns luci-app-wol luci-app-ttyd luci-app-zerotier luci-theme-design luci-app-adblock luci-app-banip luci-app-mwan3 luci-app-ksmbd luci-app-diskman luci-proto-wireguard luci-app-adguardhome luci-app-homeproxy luci-app-passwall luci-app-openclash luci-app-xray luci-app-v2raya-nextgen luci-app-hijpass luci-app-open-box luci-app-nikki luci-app-momo luci-app-meow luci-app-clashoo luci-app-ssr-plus luci-app-fchomo luci-app-smartdns luci-app-adblock-fast luci-app-tailscale-community luci-app-frpc luci-app-frps luci-app-cloudflared luci-app-eqos luci-app-watchcat luci-app-usteer luci-app-dawn luci-app-aria2 luci-app-transmission luci-app-samba4 luci-app-hd-idle luci-app-filebrowser luci-app-openlist luci-app-arpbind luci-app-autoreboot luci-app-ramfree luci-app-netdata luci-theme-material luci-app-mosdns luci-app-socat luci-app-lucky luci-app-filetransfer luci-app-fileassistant luci-theme-alpha luci-theme-kucat; do
+            if ! grep -qx "CONFIG_PACKAGE_${pkg}=y" .config; then
+              sed -i -E "/^(CONFIG_PACKAGE_${pkg}=|# CONFIG_PACKAGE_${pkg} is not set)/d" .config
+              echo "CONFIG_PACKAGE_${pkg}=m" >> .config
+            fi
+          done
+          sed -i -E '/^(CONFIG_PACKAGE_luci-app-passwall_INCLUDE_Shadowsocks_Rust_|# CONFIG_PACKAGE_luci-app-passwall_INCLUDE_Shadowsocks_Rust_|CONFIG_PACKAGE_shadowsocks-rust-|# CONFIG_PACKAGE_shadowsocks-rust-)/d' .config
+          cat << 'PW1EOF' >> .config
+          # CONFIG_PACKAGE_luci-app-passwall_INCLUDE_Shadowsocks_Rust_Client is not set
+          # CONFIG_PACKAGE_luci-app-passwall_INCLUDE_Shadowsocks_Rust_Server is not set
+          # CONFIG_PACKAGE_shadowsocks-rust-sslocal is not set
+          # CONFIG_PACKAGE_shadowsocks-rust-ssserver is not set
+          PW1EOF
+          make defconfig
+          if [ ! -x staging_dir/host/bin/zstd ]; then
+            CCACHE_DISABLE=1 make tools/zstd/compile -j"$(nproc)" -l"$(($(nproc) + 2))"
+          fi
+          make package/download -j8 V=s
+          echo ">> [IB DOWNLOAD GATE PASSED] All curated ImageBuilder =m package sources verified."
+
+      - name: Compile Representative Firmware (${{ matrix.trial_profile }})
+        env:
+          CCACHE_DIR: /mnt/build_wrt/.ccache
+          CCACHE_COMPILERCHECK: content
+          CCACHE_NOHASHDIR: "true"
+          CCACHE_MAXSIZE: 600M
+          CCACHE_COMPRESS: 1
+          CMAKE_POLICY_VERSION_MINIMUM: "3.5"
+          DOANDUY_CI_PRUNE_HOST_BUILD: "1"
+        run: |
+          set -euo pipefail
+          ccache -M "$CCACHE_MAXSIZE" || true
+          if [ "${{ steps.tc-cache.outputs.toolchain_hit }}" != "true" ]; then
+            CCACHE_DISABLE=1 make tools/install -j"$(nproc)" -l"$(($(nproc) + 2))" BUILD_LOG=1
+            CCACHE_DISABLE=1 make toolchain/install -j"$(nproc)" -l"$(($(nproc) + 2))" BUILD_LOG=1
+          fi
+          make -j"$(nproc)" -l"$(($(nproc) + 2))" BUILD_LOG=1
+          imgs=$(find bin/targets -type f \( -name "*${{ matrix.trial_profile }}*" -o -name "*.itb" -o -name "*.img.gz" -o -name "*.bin" -o -name "*.ubi" \) | head -n 5 || true)
+          if [ -z "$imgs" ]; then
+            echo "::error::Trial compile produced no firmware images for ${{ matrix.trial_profile }}" >&2
+            exit 1
+          fi
+          echo ">> [TRIAL COMPILE PASSED] Sample image(s):"
+          echo "$imgs"
+
+      - name: Upload Trial Failure Logs (7d Retention)
+        if: failure()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: trial-failure-${{ matrix.branch }}-${{ matrix.trial_profile }}
+          path: |
+            logs/
+            .config
+          if-no-files-found: ignore
+          retention-days: 7
+
+  promote_verified:
+    permissions:
+      contents: write
+      actions: read
+    name: "Promote Verified Trial Branches & Cleanup Staging Refs"
+    needs: [prepare_candidates, collect_trial_matrix, trial_compile]
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Detect Cancelled Workflow State
+        id: cancel_chk
+        if: ${{ cancelled() }}
+        run: echo "cancelled=true" >> "$GITHUB_OUTPUT"
+
+      - name: Checkout Master Repo Context
+        if: ${{ always() }}
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2 (Node 24)
+        with:
+          ref: master
+          fetch-depth: 1
+
+      - name: Promote Passed Candidates & Guard Failed Branches
+        id: promote
+        if: ${{ always() }}
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TG_BOT_TOKEN: ${{ secrets.TG_BOT_TOKEN }}
+          TG_CHAT_ID: ${{ secrets.TG_CHAT_ID }}
+          REPO: ${{ github.repository }}
+          RUN_ID: ${{ github.run_id }}
+          RUN_ATTEMPT: ${{ github.run_attempt }}
+          PREP_RESULT: ${{ needs.prepare_candidates.result }}
+          META_JSON: ${{ needs.collect_trial_matrix.outputs.meta_json }}
+          WORKFLOW_CANCELLED: ${{ steps.cancel_chk.outputs.cancelled == 'true' }}
+          DEFER_PROMOTE: ${{ inputs.defer_promote != false && inputs.force_build != true }}
+        run: |
+          python3 - << 'PYPROMO'
+          import json, os, subprocess, sys, urllib.request
+
+          repo = os.environ["REPO"]
+          run_id = os.environ["RUN_ID"]
+          run_attempt = os.environ.get("RUN_ATTEMPT", "1") or "1"
+          tg_tok = os.environ.get("TG_BOT_TOKEN", "")
+          tg_chat = os.environ.get("TG_CHAT_ID", "")
+          prep_res = os.environ.get("PREP_RESULT", "")
+          wf_cancelled = os.environ.get("WORKFLOW_CANCELLED", "false").lower() == "true"
+          defer_promote = os.environ.get("DEFER_PROMOTE", "true").lower() == "true"
+          metas = json.loads(os.environ.get("META_JSON") or "[]")
+          deferred_candidates = {}
+
+          def send_tg(msg):
+              if not tg_tok or not tg_chat:
+                  return
+              try:
+                  req = urllib.request.Request(
+                      f"https://api.telegram.org/bot{tg_tok}/sendMessage",
+                      data=json.dumps({"chat_id": tg_chat, "text": msg, "parse_mode": "HTML", "disable_web_page_preview": True}).encode("utf-8"),
+                      headers={"Content-Type": "application/json"},
+                  )
+                  urllib.request.urlopen(req, timeout=10)
+              except Exception:
+                  pass
+
+          jobs_raw = subprocess.check_output(["gh", "api", "--paginate", f"repos/{repo}/actions/runs/{run_id}/jobs?per_page=100"], text=True).strip()
+          jobs = []
+          dec, idx = json.JSONDecoder(), 0
+          while idx < len(jobs_raw):
+              while idx < len(jobs_raw) and jobs_raw[idx].isspace():
+                  idx += 1
+              if idx >= len(jobs_raw):
+                  break
+              obj, idx = dec.raw_decode(jobs_raw, idx)
+              jobs.extend(obj.get("jobs", []))
+
+          compile_conc_by_branch = {}
+          for j in jobs:
+              name = str(j.get("name") or "")
+              if name.startswith("Trial Compile [") and name.endswith("]"):
+                  br = name[len("Trial Compile ["):-1]
+                  compile_conc_by_branch[br] = j.get("conclusion") or j.get("status")
+
+          had_error = (prep_res != "success") or wf_cancelled
+          summary_lines = ["### Trial-Before-Push Compile Gate Summary"]
+          cleaned_branches = set()
+          for m in metas:
+              br = m.get("branch", "")
+              st = m.get("status", "")
+              csha = m.get("candidate_sha", "")
+              psha = m.get("pre_merge_sha", "")
+              usha = m.get("upstream_sha", "")
+              if st == "up_to_date":
+                  summary_lines.append(f"- `{br}`: `up_to_date` (`{psha[:8]}`)")
+                  continue
+              if st != "pending_compile":
+                  had_error = True
+                  summary_lines.append(f"- `{br}`: `FAILED` (`{m.get('reason')}`), kept `{psha[:8]}`")
+                  continue
+              c_conc = compile_conc_by_branch.get(br, "missing")
+              try:
+                  if not wf_cancelled and c_conc == "success":
+                      tref = str(m.get("trial_ref") or f"refs/sync-trials/{br}/run-{run_id}-a{run_attempt}")
+                      if defer_promote:
+                          deferred_candidates[br] = {
+                              "base_sha": psha,
+                              "candidate_sha": csha,
+                              "trial_ref": tref,
+                              "upstream_sha": usha,
+                          }
+                          cleaned_branches.add(br)
+                          summary_lines.append(f"- `{br}`: **STAGED FOR PHASE 2** (`{csha[:8]}` awaits full-branch build before CAS promote)")
+                          send_tg(f"🧪 <b>[Pure Option D — Chờ Build Full]</b> Nhánh <code>{br}</code> đã qua kiểm tra sơ bộ (<code>{csha[:8]}</code>) -> chuyển vào Phase 2, <b>chưa đổi nhánh chính</b>!")
+                      else:
+                          ls_out = subprocess.check_output(["git", "ls-remote", "--refs", "origin", tref], text=True).strip()
+                          live_sha = ls_out.split()[0] if ls_out else ""
+                          if live_sha != csha:
+                              raise subprocess.CalledProcessError(1, "verify_trial_sha", stderr=f"expected {csha}, got {live_sha}")
+                          subprocess.run(["git", "fetch", "origin", csha], check=True)
+                          subprocess.run(["git", "push", "origin", f"{csha}:refs/heads/{br}"], check=True)
+                          summary_lines.append(f"- `{br}`: **PROMOTED** (`{csha[:8]}` compiled `{m.get('trial_profile')}` OK)")
+                          send_tg(f"✅ <b>[Trial Compile ĐẠT]</b> Nhánh <code>{br}</code> đã biên dịch thật <code>{m.get('trial_profile')}</code> thành công (upstream <code>{usha[:8]}</code>) -> <b>Đã đẩy nhánh chính</b>!")
+                  else:
+                      had_error = True
+                      why_blk = "workflow_cancelled" if wf_cancelled else f"trial_compile={c_conc}"
+                      summary_lines.append(f"- `{br}`: **BLOCKED** (`{why_blk}`), kept default `{psha[:8]}`")
+                      if not wf_cancelled:
+                          send_tg(f"⚠️ <b>[Trial Compile THẤT BẠI]</b> Nhánh <code>{br}</code> lỗi build thử <code>{m.get('trial_profile')}</code> (<code>{c_conc}</code>) -> <b>Giữ nguyên code mặc định GitHub</b> (<code>{psha[:8]}</code>)!")
+              except subprocess.CalledProcessError as exc:
+                  had_error = True
+                  summary_lines.append(f"- `{br}`: **PUSH REJECTED** (`{exc}`), kept `{psha[:8]}`")
+                  send_tg(f"⚠️ <b>[Trial Promote XUNG ĐỘT PUSH]</b> Nhánh <code>{br}</code> bị từ chối non-fast-forward -> đã giữ nguyên nhánh và tiếp tục nhánh kế tiếp.")
+              finally:
+                  if br not in deferred_candidates:
+                      cleaned_branches.add(br)
+                      _tref = str(m.get("trial_ref") or f"refs/sync-trials/{br}/run-{run_id}-a{run_attempt}")
+                      if csha:
+                          subprocess.run(["git", "push", f"--force-with-lease={_tref}:{csha}", "origin", f":{_tref}"], check=False)
+
+          with open("sync-candidates.json", "w", encoding="utf-8") as cf:
+              json.dump(deferred_candidates, cf, indent=2, sort_keys=True)
+              cf.write("\n")
+
+          # Always sweep any dangling refs/sync-trials/* even if prepare_candidates was cancelled before collect_trial_matrix
+          for br in ("master", "master-passwall", "rockchip"):
+              if br not in cleaned_branches and br not in deferred_candidates and run_id:
+                  for _sref in (f"refs/sync-trials/{br}/run-{run_id}-a{run_attempt}", f"refs/sync-trials/{br}/run-{run_id}"):
+                      _ls = subprocess.run(["git", "ls-remote", "--refs", "origin", _sref], capture_output=True, text=True)
+                      _ssha = _ls.stdout.split()[0] if _ls.returncode == 0 and _ls.stdout.strip() else ""
+                      if _ssha:
+                          subprocess.run(["git", "push", f"--force-with-lease={_sref}:{_ssha}", "origin", f":{_sref}"], check=False)
+
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as sf:
+              sf.write("\n".join(summary_lines) + "\n")
+          if had_error:
+              sys.exit(1)
+          PYPROMO
+
+      - name: Upload Deferred Candidates JSON (Pure Option D)
+        if: ${{ always() }}
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: sync-candidates-json
+          path: sync-candidates.json
+          if-no-files-found: ignore
+          retention-days: 3
+
+  dispatch_builds:
+    name: "Trigger All Builds (After Trial Compile & Promote)"
+    permissions:
+      actions: write
+      contents: read
+    needs: [promote_verified]
+    if: ${{ success() && inputs.force_build == true && inputs.skip_auto_build != true }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Dispatch Slot-Packed Orchestrator (18/20 Runner Cap)
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          # Delegate to nightly-orchestrator.yml (run_sync=false) instead of bursting 28 jobs past GitHub's 20-runner cap
+          gh api -X POST "repos/${{ github.repository }}/actions/workflows/nightly-orchestrator.yml/dispatches" -H "Accept: application/vnd.github+json" --input - << 'J' >/dev/null
+          {"ref":"master","return_run_details":true,"inputs":{"run_sync":"false","force_all":"true"}}
+          J
+# [/VERIFIED-GOLDEN]

@@ -1,0 +1,112 @@
+# SPDX-License-Identifier: MIT
+name: "[1-Build] 12 - ZLT X28 & X28 PRO 5G CPE (MT6890 | OpenWrt 23.05 + QEMU Boot Gate)"
+run-name: "[1-Build] ZLT X28 / X28 PRO 5G CPE · MT6890 (OpenWrt 23.05.5 + QEMU Verified)"
+
+on:
+  workflow_dispatch:
+    inputs:
+      release:
+        description: "Phát hành lên GitHub Releases & cập nhật Portal"
+        required: false
+        default: true
+        type: boolean
+
+concurrency:
+  group: duydoan-wrt-zlt-x28-5g
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+  actions: write
+
+jobs:
+  build_zlt_x28:
+    name: "Build ZLT X28 / X28 PRO Userspace + QEMU Boot Gate"
+    runs-on: ubuntu-22.04
+    timeout-minutes: 90
+    env:
+      UPSTREAM_REPO: https://github.com/mralinp/zlt-x28-openwrt.git
+      UPSTREAM_PIN: 6a0e08a437d687cdacf59195f2d655d0de3b7393
+    steps:
+      - name: Checkout Duydoan helper scripts (.github only)
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          sparse-checkout: .github
+
+      - name: Install Host Tools & QEMU
+        env:
+          DEBIAN_FRONTEND: noninteractive
+        run: |
+          set -euo pipefail
+          sudo apt-get -qq update
+          sudo apt-get -qq install -y --no-install-recommends \
+            build-essential libncurses-dev zlib1g-dev gawk git gettext libssl-dev \
+            xsltproc rsync wget unzip python3 python3-distutils file xz-utils zstd \
+            qemu-system-arm lua5.1 ca-certificates
+
+      - name: Clone mralinp/zlt-x28-openwrt (Pinned)
+        run: |
+          set -euo pipefail
+          SRC="$RUNNER_TEMP/zlt-x28"
+          rm -rf "$SRC"
+          git clone --depth 1 --branch main "$UPSTREAM_REPO" "$SRC"
+          ACTUAL="$(git -C "$SRC" rev-parse HEAD)"
+          echo "SRC=$SRC" >> "$GITHUB_ENV"
+          echo "X28_SHA=$ACTUAL" >> "$GITHUB_ENV"
+          echo ">> zlt-x28-openwrt HEAD: $ACTUAL (pin: $UPSTREAM_PIN)"
+
+      - name: Run Upstream Selftests
+        run: |
+          set -euo pipefail
+          cd "$SRC"
+          python3 scripts/release.py selftest
+          python3 tools/firmware/inventory.py selftest
+          sh package/x28-leds/files/x28-leds selftest
+          sh package/x28-mipc/files/x28-apn selftest
+          sh package/x28-mipc/files/x28-modem-status selftest
+          sh tests/test_wifi.sh
+          sh tests/test_modem.sh
+          sh tests/test_sysupgrade.sh
+
+      - name: Build OpenWrt 23.05.5 Userspace & Verify in QEMU
+        run: |
+          set -euo pipefail
+          cd "$SRC"
+          tools/build/userspace.sh out
+          python3 -u tools/build/qemu_boot_test.py out/*-generic-kernel.bin out/*-generic-ext4-rootfs.img.gz
+
+      - name: Package Hybrid Kit, Stage & Publish
+        if: inputs.release != false && github.ref == 'refs/heads/master'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          KIT="$RUNNER_TEMP/x28-kit/zlt-x28-hybrid-kit"
+          rm -rf "$RUNNER_TEMP/x28-kit" "$RUNNER_TEMP/x28-stage"
+          mkdir -p "$KIT/prebuilt"
+          cp -a "$SRC/out"/*rootfs.tar.gz "$SRC/out"/*.manifest "$SRC/out"/sha256sums "$KIT/prebuilt/"
+          cp -a "$SRC/package" "$SRC/tools" "$SRC/docs" "$SRC/LICENSE" "$SRC/README.md" "$KIT/"
+          cat <<'EOF' > "$KIT/README-VI.md"
+          # ZLT X28 & ZLT X28 PRO 5G CPE (MT6890) — Gói OpenWrt 23.05.5 (Đã kiểm thử QEMU)
+          - Kernel gốc MT6890 4.19.205 và modem blob là tài sản độc quyền của hãng nên không phát hành công khai.
+          - Gói này chứa rootfs OpenWrt 23.05.5 đã kiểm chứng khởi động thực tế qua QEMU (`procd`, `netifd`, `fw3`, `ubus`, `LuCI`), kèm toàn bộ gói `x28-*` (khóa băng tần/cell 5G, SMS `x28-telephony`, WireGuard, PassWall2).
+          - Dùng ứng dụng chính chủ [mralinp/x28-flasher](https://github.com/mralinp/x28-flasher) kết hợp bản sao lưu của chính thiết bị để lắp ráp & nạp an toàn.
+          EOF
+          KIT_TAR="$RUNNER_TEMP/openwrt-mt6890-generic-zlt_x28-hybrid-kit.tar.gz"
+          tar -C "$RUNNER_TEMP/x28-kit" --numeric-owner --owner=0 --group=0 -czpf "$KIT_TAR" zlt-x28-hybrid-kit
+          python3 "$GITHUB_WORKSPACE/.github/scripts/stage-extra-release.py" \
+            --stage-dir "$RUNNER_TEMP/x28-stage" \
+            --target "mt6890/generic" \
+            --source-sha "$X28_SHA" \
+            --version-number "OpenWrt-23.05.5-X28" \
+            --extra-file "$KIT_TAR" \
+            --extra-profile "zlt_x28" \
+            --fallback-profile "zlt_x28:Tozed / ZLT:X28 & X28 PRO 5G CPE (MT6890)"
+          TS="$(TZ=Asia/Ho_Chi_Minh date +%Y.%m.%d-%H%M)"
+          DAY="$(TZ=Asia/Ho_Chi_Minh date +%Y.%m.%d)"
+          TAG="Duydoan-5GCPE-ZLT-X28-${TS}-r${{ github.run_number }}-a${{ github.run_attempt }}"
+          gh release create "$TAG" "$RUNNER_TEMP/x28-stage"/* --repo "$GH_REPO" \
+            --title "[5G CPE · MT6890] ZLT X28 & X28 PRO (OpenWrt 23.05.5 Hybrid Kit · QEMU PASS) (${DAY})" \
+            --notes "Build sạch từ \`mralinp/zlt-x28-openwrt\` @ \`${X28_SHA:0:8}\` (đã qua selftests + QEMU ARM boot test). Kết hợp cùng \`x28-flasher\` và backup gốc để nạp."
+          gh workflow run firmware-finder-pages.yml --repo "$GH_REPO" --ref master -f sync_releases=true || true

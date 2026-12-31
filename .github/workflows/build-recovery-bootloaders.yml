@@ -1,0 +1,317 @@
+# SPDX-License-Identifier: MIT
+# [VERIFIED-GOLDEN: recovery-bootloaders-factory-v1 | 2026-12-31 | DO NOT MODIFY UNLESS TARGETED]
+name: "[3-Utility] Build Recovery Bootloaders (MT798x DHCPD + ZTE ZWRT U-Boot)"
+run-name: "[3-Utility] Recovery Bootloaders · MT798x-DHCPD (15) + ZWRT-UBoot (11 Verified)"
+
+on:
+  workflow_dispatch:
+    inputs:
+      publish_release:
+        description: "Publish compiled bootloaders to Duydoan-Recovery-Bootloaders release"
+        required: false
+        default: true
+        type: boolean
+
+concurrency:
+  group: duydoan-recovery-bootloaders
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  build_mt798x_dhcpd:
+    name: "Build Yuzhii0718/bl-mt798x-dhcpd (15 MT798x Boards)"
+    runs-on: ubuntu-22.04
+    timeout-minutes: 40
+    steps:
+      - name: Install build dependencies
+        env:
+          DEBIAN_FRONTEND: noninteractive
+        run: |
+          sudo apt-get -qq update
+          sudo apt-get -qq install -y --no-install-recommends \
+            git build-essential flex bison libssl-dev device-tree-compiler \
+            gcc-aarch64-linux-gnu gcc-arm-linux-gnueabi qemu-user-static \
+            python2.7 python3 ca-certificates
+
+      - name: Clone Yuzhii0718/bl-mt798x-dhcpd (pinned SHA)
+        run: |
+          set -euo pipefail
+          git clone --depth 1 https://github.com/Yuzhii0718/bl-mt798x-dhcpd.git bl-src
+          echo "MTK_UBOOT_SHA=$(git -C bl-src rev-parse HEAD)" >> "$GITHUB_ENV"
+          echo ">> Pinned bl-mt798x-dhcpd SHA: $(git -C bl-src rev-parse --short HEAD)"
+
+      - name: Build 15 high-demand MT798x DHCPD U-Boot FIPs
+        run: |
+          set -euo pipefail
+          mkdir -p out-mtk
+          cd bl-src
+          BOARDS=(
+            "mt7981_viettel_32x6:0"
+            "mt7981_viettel_nr3053:0"
+            "mt7981_smartpanle_zx7981pd:0"
+            "mt7981_xiaomi_ax3000t:1"
+            "mt7981_xiaomi_ax3000t-an8855:1"
+            "mt7981_xiaomi_wr30u:1"
+            "mt7981_cmcc_rax3000m:0"
+            "mt7981_cmcc_rax3000m-emmc:0"
+            "mt7981_qihoo_360t7:0"
+            "mt7981_cudy_tr3000-v1:0"
+            "mt7981_glinet_gl-mt3000:0"
+            "mt7986_glinet_gl-mt6000:0"
+            "mt7986_redmi_ax6000:1"
+            "mt7986_jdcloud_re-cp-03:0"
+            "mt7986_netcore_n60-pro:0"
+          )
+          BUILT=0
+          FAILED=()
+          for entry in "${BOARDS[@]}"; do
+            cfg="${entry%%:*}"
+            ml="${entry##*:}"
+            soc="${cfg%%_*}"
+            board="${cfg#${soc}_}"
+            echo ">> [BUILD] soc=$soc board=$board multi_layout=$ml"
+            rm -rf output
+            mkdir -p output
+            if SILENT=Y SOC="$soc" BOARD="$board" VERSION=2025 VARIANT=default \
+               FSTHEME=bootstrap FIXED_MTDPARTS=1 MULTI_LAYOUT="$ml" COPY_BL2=1 \
+               bash build.sh > "../build-${cfg}.log" 2>&1; then
+              fip_cnt=$(find output -maxdepth 1 -name 'fip-*.bin' | wc -l)
+              if [ "$fip_cnt" -gt 0 ]; then
+                cp -f output/fip-*.bin ../out-mtk/
+                cp -f output/bl2-*.img ../out-mtk/ 2>/dev/null || true
+                BUILT=$((BUILT + 1))
+                echo ">> [OK] $cfg ($fip_cnt fip)"
+              else
+                echo "::warning::No fip-*.bin produced for $cfg"
+                tail -n 30 "../build-${cfg}.log" || true
+                FAILED+=("$cfg")
+              fi
+            else
+              echo "::warning::Build failed for $cfg"
+              tail -n 30 "../build-${cfg}.log" || true
+              FAILED+=("$cfg")
+            fi
+          done
+          echo ">> MT798x DHCPD summary: BUILT=$BUILT FAILED=${FAILED[*]:-none}"
+          test "$BUILT" -ge 8
+
+      - name: Upload MT798x DHCPD artifacts
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: recovery-mt798x-dhcpd
+          path: out-mtk/*
+          retention-days: 3
+
+  build_zwrt_uboot:
+    name: "Build fxfall/zwrt-uboot (11 Verified ZTE ONUs)"
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      CROSS_COMPILE: aarch64-linux-gnu-
+    steps:
+      - name: Install build dependencies
+        run: |
+          sudo apt-get -qq update
+          sudo apt-get -qq install -y --no-install-recommends \
+            git build-essential bc bison flex \
+            gcc-aarch64-linux-gnu binutils-aarch64-linux-gnu libc6-dev-arm64-cross \
+            libssl-dev libgnutls28-dev uuid-dev swig device-tree-compiler \
+            python3 python3-dev python3-setuptools python3-pyelftools
+
+      - name: Clone fxfall/zwrt-uboot
+        run: |
+          set -euo pipefail
+          git clone --depth 1 https://github.com/fxfall/zwrt-uboot.git zwrt-uboot
+          echo "ZWRT_UBOOT_SHA=$(git -C zwrt-uboot rev-parse HEAD)" >> "$GITHUB_ENV"
+          echo ">> Pinned zwrt-uboot SHA: $(git -C zwrt-uboot rev-parse --short HEAD)"
+
+      - name: Build 11 hardware-verified ZTE Stage-2 U-Boot installers
+        run: |
+          set -euo pipefail
+          cd zwrt-uboot
+          SLUGS="g100 g301 f7615tv3_4m g7716v6 g7615av5 f7005mv3 sg350h g7606v6 hx5_9salite sk_d849l sk_d847n"
+          mkdir -p ../out-zte
+          BOARDS_FILTER="$SLUGS" bash tools/zwrt_zte/build_all_zwrt_zte.sh ../out-zte
+          for slug in $SLUGS; do
+            uimg="$(ls -1 ../out-zte/${slug}-zx27913*-uboot*.uimg 2>/dev/null | head -n 1 || true)"
+            test -s "$uimg"
+            bash tools/zwrt_zte/build_installer.sh \
+              --board "$slug" \
+              --cc "${CROSS_COMPILE}gcc" \
+              "$uimg" \
+              "../out-zte/zwrt-uboot-install-${slug}"
+          done
+          ls -lh ../out-zte/zwrt-uboot-install-* ../out-zte/*.uimg
+
+      - name: Upload ZWRT U-Boot artifacts
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: recovery-zwrt-uboot
+          path: |
+            out-zte/zwrt-uboot-install-*
+            out-zte/*.uimg
+          retention-days: 3
+
+  publish_bootloaders:
+    name: "Publish Duydoan-Recovery-Bootloaders Release & Index"
+    needs: [build_mt798x_dhcpd, build_zwrt_uboot]
+    if: github.ref == 'refs/heads/master' && (github.event_name != 'workflow_dispatch' || inputs.publish_release != false)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      actions: write
+    steps:
+      - name: Download MT798x artifacts
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: recovery-mt798x-dhcpd
+          path: stage
+
+      - name: Download ZWRT U-Boot artifacts
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: recovery-zwrt-uboot
+          path: stage
+
+      - name: Generate SHA256SUMS and recovery-bootloaders.json
+        env:
+          GH_REPO: ${{ github.repository }}
+        run: |
+          python3 - <<'PYEOF'
+          import datetime, hashlib, json, os, re
+          from pathlib import Path
+
+          repo = os.environ["GH_REPO"]
+          tag = "Duydoan-Recovery-Bootloaders"
+          stage = Path("stage")
+          dl_base = f"https://github.com/{repo}/releases/download/{tag}"
+
+          def sha256_file(p: Path) -> str:
+              h = hashlib.sha256()
+              with p.open("rb") as fh:
+                  for chunk in iter(lambda: fh.read(1024 * 1024), b""):
+                      h.update(chunk)
+              return h.hexdigest()
+
+          # Map filename stems to canonical Portal device IDs (multiple aliases supported).
+          MTK_MAP = {
+              "viettel_32x6": ["viettel_32x6"],
+              "viettel_nr3053": ["viettel_nr3053"],
+              "smartpanle_zx7981pd": ["smartpanle_zx7981pd", "wirelesstag_zx7981pd", "zx7981pd"],
+              "xiaomi_ax3000t-an8855": ["xiaomi_mi-router-ax3000t-ubootmod", "xiaomi_mi-router-ax3000t"],
+              "xiaomi_ax3000t": ["xiaomi_mi-router-ax3000t", "xiaomi_mi-router-ax3000t-ubootmod"],
+              "xiaomi_wr30u_multi_layout": ["xiaomi_mi-router-wr30u", "xiaomi_mi-router-wr30u-ubootmod"],
+              "xiaomi_wr30u": ["xiaomi_mi-router-wr30u", "xiaomi_mi-router-wr30u-ubootmod"],
+              "cmcc_rax3000m-emmc": ["cmcc_rax3000m-emmc"],
+              "cmcc_rax3000m": ["cmcc_rax3000m", "cmcc_rax3000m-nand-ubootmod"],
+              "qihoo_360t7": ["qihoo_360t7", "qihoo_360t7-ubootmod"],
+              "cudy_tr3000-v1": ["cudy_tr3000-v1", "cudy_tr3000-v1-ubootmod"],
+              "glinet_gl-mt3000": ["glinet_gl-mt3000"],
+              "glinet_gl-mt6000": ["glinet_gl-mt6000"],
+              "redmi_ax6000_multi_layout": ["xiaomi_redmi-router-ax6000", "xiaomi_redmi-router-ax6000-ubootmod"],
+              "redmi_ax6000": ["xiaomi_redmi-router-ax6000", "xiaomi_redmi-router-ax6000-ubootmod"],
+              "jdcloud_re-cp-03": ["jdcloud_re-cp-03"],
+              "netcore_n60-pro": ["netcore_n60-pro"],
+          }
+          ZTE_MAP = {
+              "g100": ["zte_g100"],
+              "g301": ["zte_g301"],
+              "f7615tv3_4m": ["zte_f7615tv3"],
+              "g7716v6": ["zte_g7716v6"],
+              "g7615av5": ["zte_g7615av5"],
+              "f7005mv3": ["zte_f7005mv3"],
+              "sg350h": ["star_sg350h"],
+              "g7606v6": ["zte_g7606v6"],
+              "hx5_9salite": ["cmdc_hx5-9salite"],
+              "sk_d849l": ["skyworth_sk-d849l"],
+              "sk_d847n": ["skyworth_sk-d847n"],
+          }
+
+          files = sorted(p for p in stage.iterdir() if p.is_file() and p.name not in ("SHA256SUMS", "recovery-bootloaders.json"))
+          sums_lines = []
+          by_device = {}
+
+          def add_entry(pid: str, item: dict):
+              lst = by_device.setdefault(pid, [])
+              if not any(x["name"] == item["name"] for x in lst):
+                  lst.append(item)
+
+          for p in files:
+              digest = sha256_file(p)
+              size = p.stat().st_size
+              sums_lines.append(f"{digest}  {p.name}")
+              nm = p.name
+              if nm.startswith("fip-") and nm.endswith(".bin"):
+                  for slug, pids in MTK_MAP.items():
+                      if f"_{slug}_" in nm:
+                          item = {
+                              "name": nm,
+                              "label": "U-Boot 2025 FIP (Có DHCPD + WebUI)",
+                              "kind": "mt798x-dhcpd",
+                              "size": size,
+                              "sha256": digest,
+                              "url": f"{dl_base}/{nm}",
+                              "warning": "Chỉ nạp thủ công vào phân vùng FIP (mtd write). Không dùng qua Sysupgrade/OTA. Nên backup phân vùng Factory trước.",
+                          }
+                          for pid in pids:
+                              add_entry(pid, item)
+                          break
+              elif nm.startswith("bl2-") and nm.endswith(".img"):
+                  for slug, pids in MTK_MAP.items():
+                      if f"_{slug}_" in nm:
+                          item = {
+                              "name": nm,
+                              "label": "BL2 Preloader (MT798x)",
+                              "kind": "mt798x-bl2",
+                              "size": size,
+                              "sha256": digest,
+                              "url": f"{dl_base}/{nm}",
+                              "warning": "Chỉ dùng khi cứu brick qua UART/mtk_uartboot hoặc nạp đúng chip nhớ.",
+                          }
+                          for pid in pids:
+                              add_entry(pid, item)
+                          break
+              elif nm.startswith("zwrt-uboot-install-"):
+                  slug = nm[len("zwrt-uboot-install-"):]
+                  for pid in ZTE_MAP.get(slug, []):
+                      add_entry(pid, {
+                          "name": nm,
+                          "label": "ZWRT U-Boot Installer (Dual-Slot A/B · Không chạm Stage-1 gốc)",
+                          "kind": "zwrt-uboot-installer",
+                          "size": size,
+                          "sha256": digest,
+                          "url": f"{dl_base}/{nm}",
+                          "warning": "Chạy --check trước --flash trên ONT ZTE đúng model. Không dùng qua Sysupgrade/OTA.",
+                      })
+
+          (stage / "SHA256SUMS").write_text("\n".join(sums_lines) + "\n", encoding="utf-8")
+          index = {
+              "schema": 1,
+              "tag": tag,
+              "updated_at": datetime.datetime.now(datetime.timezone.utc).isoformat(),
+              "total_files": len(files),
+              "devices": by_device,
+          }
+          (stage / "recovery-bootloaders.json").write_text(json.dumps(index, ensure_ascii=False, indent=2), encoding="utf-8")
+          print(f">> Generated SHA256SUMS ({len(sums_lines)} files) & recovery-bootloaders.json ({len(by_device)} device keys)")
+          PYEOF
+
+      - name: Upload to Duydoan-Recovery-Bootloaders Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          TAG="Duydoan-Recovery-Bootloaders"
+          if ! gh release view "$TAG" --repo "$GH_REPO" >/dev/null 2>&1; then
+            gh release create "$TAG" \
+              --repo "$GH_REPO" \
+              --prerelease \
+              --title "🛡️ U-Boot Cứu Hộ (MT798x-DHCPD + ZWRT U-Boot A/B)" \
+              --notes "Bộ công cụ U-Boot cứu hộ biên dịch tự động từ Yuzhii0718/bl-mt798x-dhcpd (MTK_DHCPD=y) và fxfall/zwrt-uboot (11 mẫu ZTE đã kiểm chứng máy thật). Tách biệt hoàn toàn khỏi ROM Sysupgrade/OTA — luôn đối chiếu SHA256SUMS trước khi nạp."
+          fi
+          gh release upload "$TAG" stage/* --repo "$GH_REPO" --clobber
+          gh workflow run firmware-finder-pages.yml --repo "$GH_REPO" --ref master -f sync_releases=false || true

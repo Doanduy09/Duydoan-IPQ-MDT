@@ -1,0 +1,169 @@
+# SPDX-License-Identifier: MIT
+name: "[1-Build] 13 - MediaTek Filogic Extra Routers (Padavanonly K6.6 mt_wifi + NMBM | 15 Boards)"
+run-name: "[1-Build] Padavanonly Filogic Extra · 15 Retail MT7981/MT7986 (K6.6 mt_wifi)"
+
+on:
+  workflow_dispatch:
+    inputs:
+      release:
+        description: "Phát hành lên GitHub Releases & cập nhật Portal"
+        required: false
+        default: true
+        type: boolean
+
+concurrency:
+  group: duydoan-wrt-padavanonly-extra
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+  actions: write
+
+jobs:
+  build_padavanonly:
+    name: "Build 15 Extra Retail MT7981/MT7986 Boards (K6.6 mt_wifi)"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    env:
+      UPSTREAM_REPO: https://github.com/padavanonly/immortalwrt-mt798x-mtwifi.git
+      UPSTREAM_BRANCH: openwrt-24.10-6.6
+      UPSTREAM_PIN: c377f2a9263b499a6656a290481e19a9824629ea
+    steps:
+      - name: Checkout Duydoan helper scripts (.github only)
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          sparse-checkout: .github
+
+      - name: Free Disk & Install Build Dependencies
+        env:
+          DEBIAN_FRONTEND: noninteractive
+        run: |
+          set -euo pipefail
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/lib/android /usr/local/share/boost /opt/hostedtoolcache/CodeQL /usr/local/share/powershell /usr/share/chromium || true
+          sudo docker image prune --all --force || true
+          sudo apt-get -qq update
+          sudo apt-get -qq install -y --no-install-recommends \
+            build-essential clang flex bison g++ gawk gcc-multilib g++-multilib \
+            gettext git libncurses-dev libssl-dev python3-setuptools rsync swig \
+            unzip zlib1g-dev file wget curl jq ccache libelf-dev libdw-dev bc \
+            device-tree-compiler ca-certificates
+          mkdir -p "$RUNNER_TEMP/pad-work"
+          echo "WORK_DIR=$RUNNER_TEMP/pad-work" >> "$GITHUB_ENV"
+
+      - name: Clone padavanonly/immortalwrt-mt798x-mtwifi (Pinned)
+        run: |
+          set -euo pipefail
+          SRC="$WORK_DIR/src"
+          rm -rf "$SRC"
+          git clone --depth 1 --branch "$UPSTREAM_BRANCH" "$UPSTREAM_REPO" "$SRC"
+          ACTUAL="$(git -C "$SRC" rev-parse HEAD)"
+          echo "SRC=$SRC" >> "$GITHUB_ENV"
+          echo "PAD_SHA=$ACTUAL" >> "$GITHUB_ENV"
+          echo ">> padavanonly HEAD: $ACTUAL (pin: $UPSTREAM_PIN)"
+
+      - name: Restore dl & ccache
+        uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5
+        with:
+          path: |
+            ${{ env.WORK_DIR }}/src/dl
+            ${{ env.WORK_DIR }}/ccache
+          key: ccache-v2-padavanonly-extra-${{ env.PAD_SHA }}-${{ github.run_id }}
+          restore-keys: |
+            ccache-v2-padavanonly-extra-
+            dl-v2-padavanonly-
+
+      - name: Update Feeds, Configure 15 Retail Boards & Compile
+        env:
+          CCACHE_DIR: ${{ env.WORK_DIR }}/ccache
+          FORCE_UNSAFE_CONFIGURE: "1"
+        run: |
+          set -euo pipefail
+          mkdir -p "$CCACHE_DIR"
+          cd "$SRC"
+          ./scripts/feeds update -a
+          ./scripts/feeds install -a
+          cat <<'EOF' > .config
+          CONFIG_TARGET_mediatek=y
+          CONFIG_TARGET_mediatek_filogic=y
+          CONFIG_TARGET_MULTI_PROFILE=y
+          CONFIG_TARGET_PER_DEVICE_ROOTFS=y
+          CONFIG_TARGET_ROOTFS_SQUASHFS=y
+          CONFIG_JSON_OVERVIEW_IMAGE_INFO=y
+          CONFIG_CCACHE=y
+          CONFIG_PACKAGE_luci=y
+          CONFIG_PACKAGE_luci-theme-argon=y
+          CONFIG_LUCI_LANG_vi=y
+          CONFIG_PACKAGE_kmod-mediatek_hnat=y
+          CONFIG_PACKAGE_mtk-smp=y
+          CONFIG_TARGET_DEVICE_mediatek_filogic_DEVICE_netcore_n30-pro=y
+          CONFIG_TARGET_DEVICE_mediatek_filogic_DEVICE_philips_hy3000=y
+          CONFIG_TARGET_DEVICE_mediatek_filogic_DEVICE_imou_lc-hx3001=y
+          CONFIG_TARGET_DEVICE_mediatek_filogic_DEVICE_ruijie_ew-6000gx-pro=y
+          CONFIG_TARGET_DEVICE_mediatek_filogic_DEVICE_ruijie_ew-6000gx-pro-ubootmod=y
+          CONFIG_TARGET_DEVICE_mediatek_filogic_DEVICE_tplink_wma301=y
+          CONFIG_TARGET_DEVICE_mediatek_filogic_DEVICE_tplink_wma301-ubootmod=y
+          CONFIG_TARGET_DEVICE_mediatek_filogic_DEVICE_umi_uax3000e=y
+          CONFIG_TARGET_DEVICE_mediatek_filogic_DEVICE_zbtlink_zbt-z8103ax-c-nmbm=y
+          CONFIG_TARGET_DEVICE_mediatek_filogic_DEVICE_zbtlink_zbt-z8103ax-c-ubootmod=y
+          CONFIG_TARGET_DEVICE_mediatek_filogic_DEVICE_yvr_x6=y
+          CONFIG_TARGET_DEVICE_mediatek_filogic_DEVICE_bt_r320=y
+          CONFIG_TARGET_DEVICE_mediatek_filogic_DEVICE_bt_rb300=y
+          CONFIG_TARGET_DEVICE_mediatek_filogic_DEVICE_cudy_tr3000-v1-256mb=y
+          CONFIG_TARGET_DEVICE_mediatek_filogic_DEVICE_h3c_magic-nx30-pro-nmbm=y
+          EOF
+          make defconfig
+          grep -Fxq 'CONFIG_PACKAGE_kmod-mediatek_hnat=y' .config || { echo "::error::kmod-mediatek_hnat=y dropped by defconfig!" >&2; exit 1; }
+          ! grep -Eq '^CONFIG_PACKAGE_kmod-warp=(y|m)$' .config || { echo "::error::kmod-warp=(y|m) unexpectedly enabled alongside mt76!" >&2; exit 1; }
+          for p in netcore_n30-pro philips_hy3000 imou_lc-hx3001 ruijie_ew-6000gx-pro ruijie_ew-6000gx-pro-ubootmod tplink_wma301 tplink_wma301-ubootmod umi_uax3000e zbtlink_zbt-z8103ax-c-nmbm zbtlink_zbt-z8103ax-c-ubootmod yvr_x6 bt_r320 bt_rb300 cudy_tr3000-v1-256mb h3c_magic-nx30-pro-nmbm; do
+            grep -Fxq "CONFIG_TARGET_DEVICE_mediatek_filogic_DEVICE_${p}=y" .config || { echo "::error::Missing Padavanonly profile ${p} after defconfig!" >&2; exit 1; }
+          done
+          make download -j8 || make download -j1 V=s
+          make -j"$(nproc)" || make -j1 V=s
+          KCFG="$(ls -1 "$SRC"/build_dir/target-*/linux-mediatek_filogic/linux-6.6*/.config | head -n 1)"
+          grep -Eq '^CONFIG_NET_MEDIATEK_HNAT=(y|m)$' "$KCFG" || { echo "::error::CONFIG_NET_MEDIATEK_HNAT not enabled in kernel .config ($KCFG)!" >&2; exit 1; }
+
+      - name: Save dl & ccache
+        if: always() && env.WORK_DIR != ''
+        uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5
+        with:
+          path: |
+            ${{ env.WORK_DIR }}/src/dl
+            ${{ env.WORK_DIR }}/ccache
+          key: ccache-v2-padavanonly-extra-${{ env.PAD_SHA }}-${{ github.run_id }}
+
+      - name: Stage Release Payload & Publish
+        if: inputs.release != false && github.ref == 'refs/heads/master'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          STAGE="$WORK_DIR/release-stage"
+          python3 "$GITHUB_WORKSPACE/.github/scripts/stage-extra-release.py" \
+            --bin-dir "$SRC/bin/targets/mediatek/filogic" \
+            --stage-dir "$STAGE" \
+            --target "mediatek/filogic" \
+            --source-sha "$PAD_SHA" \
+            --version-number "Padavanonly-24.10-K6.6" \
+            --asset-prefix "Doanduy-Padavanonly-K6.6"
+          python3 - "$STAGE/profiles.json" <<'PYEOF'
+          import json, sys
+          expected = {
+              "netcore_n30-pro", "philips_hy3000", "imou_lc-hx3001",
+              "ruijie_ew-6000gx-pro", "ruijie_ew-6000gx-pro-ubootmod",
+              "tplink_wma301", "tplink_wma301-ubootmod", "umi_uax3000e",
+              "zbtlink_zbt-z8103ax-c-nmbm", "zbtlink_zbt-z8103ax-c-ubootmod",
+              "yvr_x6", "bt_r320", "bt_rb300", "cudy_tr3000-v1-256mb", "h3c_magic-nx30-pro-nmbm",
+          }
+          got = set(json.load(open(sys.argv[1], encoding="utf-8")).get("profiles", {}).keys())
+          missing = sorted(expected - got)
+          assert not missing, f"Missing staged Padavanonly profiles: {missing}"
+          print(f">> Verified all {len(expected)} Padavanonly profiles in profiles.json")
+          PYEOF
+          TS="$(TZ=Asia/Ho_Chi_Minh date +%Y.%m.%d-%H%M)"
+          DAY="$(TZ=Asia/Ho_Chi_Minh date +%Y.%m.%d)"
+          TAG="Duydoan-MTWifi-Padavanonly-Extra-${TS}-r${{ github.run_number }}-a${{ github.run_attempt }}"
+          gh release create "$TAG" "$STAGE"/* --repo "$GH_REPO" \
+            --title "[K6.6 · mt_wifi NMBM] Padavanonly Filogic Extra (15 Retail MT7981/86) (${DAY})" \
+            --notes "Build cô lập từ \`padavanonly/immortalwrt-mt798x-mtwifi@openwrt-24.10-6.6\` (\`${PAD_SHA:0:8}\`). Chỉ chứa 15 model bán lẻ chưa có trên nhánh \`filogic-wed-25.12\`."
+          gh workflow run firmware-finder-pages.yml --repo "$GH_REPO" --ref master -f sync_releases=true || true
