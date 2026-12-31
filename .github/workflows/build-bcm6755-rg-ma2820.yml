@@ -60,6 +60,16 @@ jobs:
           echo "UBIREADER_EXTRACT_IMAGES=/tmp/ubi-venv/bin/ubireader_extract_images" >> "$GITHUB_ENV"
           /tmp/ubi-venv/bin/ubireader_extract_images --version 2>&1 | head -n 1 || true
 
+      - name: Checkout In-Repo bcm6755 DTS & Target Files
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2 (Node 24)
+        with:
+          path: _repo_bcm6755
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            target/linux/bcm6755
+            scripts/bcm6755-cfe-kernel.py
+
       - name: Checkout googlesky/RG-MA2820-OpenWrt-Community (Pinned) & OpenWrt Submodule
         run: |
           set -euo pipefail
@@ -130,6 +140,11 @@ jobs:
           ccache -M 4G
           cd "$SRC_DIR"
           ./tools/apply-openwrt-overlay.sh
+          cp -a "$GITHUB_WORKSPACE/_repo_bcm6755/target/linux/bcm6755/." "$SRC_DIR/openwrt/target/linux/bcm6755/"
+          rm -rf "$SRC_DIR/openwrt/target/linux/bcm6755/rgos41-userspace-patches"
+          cp -f "$GITHUB_WORKSPACE/_repo_bcm6755/scripts/bcm6755-cfe-kernel.py" "$SRC_DIR/openwrt/scripts/bcm6755-cfe-kernel.py"
+          chmod +x "$SRC_DIR/openwrt/scripts/bcm6755-cfe-kernel.py" "$SRC_DIR/openwrt/target/linux/bcm6755/base-files/etc/board.d/02_network"
+          test -s "$SRC_DIR/openwrt/target/linux/bcm6755/dts/bcm947622-ruijie-rg-ma2820t.dts"
           cd openwrt
           echo "CONFIG_CCACHE=y" >> .config
           ./scripts/feeds update -a
