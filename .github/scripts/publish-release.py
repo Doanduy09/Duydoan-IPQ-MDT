@@ -382,6 +382,7 @@ def verify_rom_release_gate(
 
     required_profiles = [p.strip() for p in os.environ.get("REQUIRED_DEVICE_PROFILE", "").split(",") if p.strip()]
     required_kernel_profiles = [p.strip() for p in os.environ.get("REQUIRED_KERNEL_ONLY_PROFILE", "").split(",") if p.strip()]
+    required_kernel_set = set(required_kernel_profiles)
     if not required_profiles and not required_kernel_profiles:
         raise RuntimeError("[ROM GATE] Both REQUIRED_DEVICE_PROFILE and REQUIRED_KERNEL_ONLY_PROFILE are empty; refusing unguarded release")
     overlap_req = sorted(set(required_profiles) & set(required_kernel_profiles))
@@ -620,9 +621,12 @@ def verify_rom_release_gate(
             None,
         )
         need_sq_audit = (
-            profile_id == "jdcloud_re-cs-02"
-            or stack == "ppe"
-            or (stack == "nss" and (prepare_only or profile_id in {"jdcloud_re-cs-02", "xiaomi_ax3600"} or nss_audited == 0))
+            profile_id not in required_kernel_set
+            and (
+                profile_id == "jdcloud_re-cs-02"
+                or stack == "ppe"
+                or (stack == "nss" and (prepare_only or profile_id in {"jdcloud_re-cs-02", "xiaomi_ax3600"} or nss_audited == 0))
+            )
         )
         if need_sq_audit:
             if not sysupg_tar:
