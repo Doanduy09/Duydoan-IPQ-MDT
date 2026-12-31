@@ -54,6 +54,8 @@ ACTIVE_CACHE_PREFIXES = sorted(
         "ccache-v2-rockchip-rockchip-armv8-",
         "ccache-v2-zte-zwrt-zte-zx279133-",
         "ccache-v2-zte-zwrt-zte-zx279132-",
+        "ccache-v2-bcm6755-rg-ma2820-",
+        "dl-v2-bcm6755-rg-ma2820-",
         "dl-v2-shared-",
     ],
     key=len,

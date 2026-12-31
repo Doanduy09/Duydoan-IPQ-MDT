@@ -65,7 +65,7 @@
 
   const WORKFLOWS_CATALOG = [
     {
-      tier: "Tầng 1 · Build ROM Firmware (7 Workflows)",
+      tier: "Tầng 1 · Build ROM Firmware (8 Workflows)",
       items: [
         { name: "[1-Build] 01 - Filogic 25.12 (MT7981 + MT7986 | K6.12 HNAT/WED)", file: "build-filogic-wed-25.12.yml", branch: "filogic-wed-25.12", desc: "MediaTek MT7981/MT7986 dùng mt_wifi + HNAT/WED (Thuần & PassWall2)" },
         { name: "[1-Build] 02 - Qualcomm NSS 25.12 (IPQ60xx + IPQ807x | K6.12 Full-NSS)", file: "build-qualcomm-nss-25.12.yml", branch: "qualcomm-nss-25.12", desc: "Qualcomm IPQ60xx/IPQ807x tăng tốc phần cứng Full-NSS 12.5" },
@@ -73,7 +73,8 @@
         { name: "[1-Build] 04 - Master No-PassWall (Filogic + MT7622 + IPQ50xx + MT7621 + IPQ40xx + x86 | K6.18)", file: "build-master.yml", branch: "master", desc: "Bản Thuần Kernel 6.18 cho Filogic, MT7622 (E8450/AX6S), IPQ50xx, MT7621, IPQ40xx, x86-64" },
         { name: "[1-Build] 05 - Master PassWall2 (Filogic + MT7622 + IPQ50xx + MT7621 + IPQ40xx + x86 | K6.18)", file: "build-master-passwall.yml", branch: "master-passwall", desc: "Bản PassWall 2 Sing-Box Kernel 6.18 cho Filogic, MT7622, IPQ50xx, MT7621, IPQ40xx, x86-64" },
         { name: "[1-Build] 06 - Rockchip ARMv8 (71 Boards | K6.18)", file: "build-rockchip.yml", branch: "rockchip", desc: "71 bo mạch NanoPi R2S..R6S/R28S/R76S, Orange Pi 5+, Radxa, HINLINK" },
-        { name: "[1-Build] 07 - ZTE ONT & Router ZWRT (ZX279133 + ZX279132 | K7.3 NPU/PON)", file: "build-zte-zwrt.yml", branch: "zte-zwrt", desc: "39 thiết bị ZTE/Skyworth/Star/CMCC ONT & Router (F7005/F7015/F7615/G7615/G7715/SR1010/SR7420) nền fxfall/ZWRT K7.3" },
+        { name: "[1-Build] 07 - ZTE ONT & Router ZWRT (ZX279133 + ZX279132 | K7.3 NPU/PON)", file: "build-zte-zwrt.yml", branch: "zte-zwrt", desc: "68 thiết bị ZTE/Skyworth/Star/CMCC ONT & Router (57 ZX279133 + 11 ZX279132) nền fxfall/ZWRT K7.3" },
+        { name: "[1-Build] 08 - Ruijie RG-MA2820(T) Hybrid OpenWrt (Broadcom BCM6755)", file: "build-bcm6755-rg-ma2820.yml", branch: "master", desc: "Broadcom BCM6755 / BCM947622: CFE RAM-Recovery K6.18 + Bộ đóng gói Hybrid 10 giây (RGOS 4.1.52)" },
       ],
     },
     {
@@ -304,7 +305,7 @@
     return normText(s).replace(/[^\p{L}\p{N}]+/gu, "");
   }
 
-  const PRIMARY_FILE_TYPES = new Set(["sysupgrade", "factory", "sdcard", "combined-efi", "combined", "kernel", "rootfs"]);
+  const PRIMARY_FILE_TYPES = new Set(["sysupgrade", "factory", "kit", "sdcard", "combined-efi", "combined", "kernel", "rootfs"]);
 
   function formatFlashTemplate(tpl, stockFile, upgFile) {
     return String(tpl || "")
@@ -453,6 +454,7 @@
       "combined-efi": "UEFI (x86)",
       combined: "BIOS (x86)",
       recovery: "Recovery",
+      kit: "Hybrid Repack Kit",
       initramfs: "Initramfs (RAM)",
       kernel: "Kernel",
       fip: "U-Boot FIP",

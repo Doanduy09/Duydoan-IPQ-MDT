@@ -423,11 +423,23 @@ GROUP_SPECS: dict[str, dict] = {
         "passwall": True,
         "title_base": "[K7.3 · ZTE ZWRT] ZX279132 11 ONT (G100/G301/G7615/G7615A/HX5-FM1Pro) · PassWall2",
     },
+    "Duydoan-Broadcom-BCM6755": {
+        "order": 32,
+        "family": "broadcom-hybrid",
+        "family_label": "Broadcom Wi-Fi 6 Hybrid (BCM6755)",
+        "short_label": "Hybrid · BCM6755",
+        "branch": "master",
+        "kernel": "6.18 / 4.1.52",
+        "accel": "Broadcom BCM6755 wl.ko Wi-Fi 6 + A/B Rollback + N-Node Wired Roaming",
+        "passwall": False,
+        "title_base": "[Hybrid · BCM6755] Ruijie RG-MA2820(T) Wi-Fi 6 (CFE RAM-Recovery + 10s Donor Repack Kit)",
+    },
 }
 
 # Friendly search aliases for popular devices (matched case-insensitively)
 DEVICE_ALIASES: dict[str, list[str]] = {
     "airoha_en7523-ax3000-router": ["EN7523", "Airoha EN7523", "EN7529", "AX3000 EN7523"],
+    "ruijie_rg-ma2820t": ["RG-MA2820", "RG-MA2820T", "MA2820", "MA2820T", "Ruijie MA2820", "BCM6755", "BCM47622"],
     "zte_g7716v6": ["G7716V6", "ZXHN G7716V6", "Wi-Fi 7", "QCN9224", "FTTR", "ZWRT"],
     "zte_g100l-17n5": ["G100L-17N5", "MT7993", "Wi-Fi 7", "ZX279051", "ZWRT"],
     "zte_g7615tv2": ["G7615TV2", "ZXHN G7615TV2", "ZWRT"],
@@ -656,6 +668,7 @@ FILE_TYPE_PRIORITY = {
     "combined-efi": 1,
     "combined": 2,
     "factory": 3,
+    "kit": 3,
     "sdcard": 4,
     "recovery": 5,
     "initramfs": 6,
@@ -707,10 +720,12 @@ def classify_file(name: str, img_type: str = "") -> str:
         return "sdcard"
     if t == "firmware":
         return "initramfs" if "initramfs" in low else "factory"
-    if t in ("sysupgrade", "factory", "combined-efi", "combined", "recovery", "initramfs", "kernel", "rootfs"):
+    if t in ("sysupgrade", "factory", "kit", "combined-efi", "combined", "recovery", "initramfs", "kernel", "rootfs"):
         if "initramfs" in low and t == "kernel":
             return "initramfs"
         return t
+    if "hybrid-kit" in low:
+        return "kit"
     if "sysupgrade" in low:
         return "sysupgrade"
     if "combined-efi" in low:
@@ -1308,6 +1323,11 @@ FLASH_PROFILES: dict[str, dict[str, str]] = {
         "stock": "Dùng BalenaEtcher / Rufus ghi tệp ảnh thẻ nhớ {stock_file} ra thẻ MicroSD, gạt công tắc DIP Boot Switch trên mạch sang chế độ SD Boot để khởi động; từ bootmenu U-Boot có thể chọn cài sang SPI-NAND / eMMC.",
         "upgrade": "Trong LuCI → Hệ thống → Sao lưu / Nạp Firmware, chọn tệp {upg_file} khớp với môi trường lưu trữ đang boot.",
     },
+    "ruijie_rg_ma2820t_hybrid": {
+        "badge": "Broadcom BCM6755 Hybrid · 10s Donor Repack Kit",
+        "stock": "Do Broadcom BCM6755 giữ driver Wi-Fi 6 (wl.ko) từ RGOS 4.1.52 gốc: (1) Sao lưu mtd0-rootfs.raw qua UART/CFE RAM-recovery ({stock_file}) hoặc dùng đúng bản stock AP_RGOS 11.9(4). (2) Giải nén {upg_file} trên Linux/WSL rồi chạy './repack-from-stock.sh mtd0-rootfs.raw' (~10 giây, không cần compile) để xuất web.bin và A/B system.squashfs.",
+        "upgrade": "Khi đã chạy hệ A/B Hybrid trên RG-MA2820(T), dùng lệnh rg-ma2820-system-upgrade với tệp *-system.squashfs mới tạo từ Hybrid Repack Kit ({upg_file}). Giữ nguyên phân vùng data MTD gốc để bảo toàn hiệu chuẩn Wi-Fi.",
+    },
     "bananapi_initramfs": {
         "badge": "DIP Boot Switch · U-Boot Initramfs → LuCI",
         "stock": "Kiểm tra công tắc DIP Boot Switch trên mạch, nạp tệp tạm {stock_file} qua U-Boot TFTP/Menu để khởi động vào OpenWrt RAM (http://192.168.1.1), sau đó BẮT BUỘC vào LuCI nạp tiếp tệp {upg_file} để lưu vĩnh viễn.",
@@ -1551,6 +1571,9 @@ def build_flash_and_warnings(
     elif pid == "zyxel_nr7101":
         profile = "zyxel_nr7101"
         critical = "Zyxel NR7101 (CPE 5G ngoài trời cấp nguồn PoE, MT7621 Dual-Slot): khởi động qua ảnh Recovery/Initramfs trước rồi nạp Sysupgrade trong LuCI."
+    elif pid == "ruijie_rg-ma2820t":
+        profile = "ruijie_rg_ma2820t_hybrid"
+        critical = "Bản Hybrid Broadcom BCM6755 (googlesky/RG-MA2820-OpenWrt-Community): CHỈ dùng stock donor AP_RGOS 11.9(4) đúng của RG-MA2820(T) để repack — TUYỆT ĐỐI KHÔNG dùng firmware RG-MA2820B R5.2.9 (lệch kích thước filestruct). Nên boot thử RAM trước và giữ cáp UART 3.3V khi chuyển đổi lần đầu."
     elif pid == "linksys_e8450-ubi":
         profile = "linksys_e8450_ubi"
         critical = "Bản UBI (.itb) BẮT BUỘC máy Linksys E8450 / Belkin RT3200 đã chạy UBI Installer (>= v1.1.0) trước — KHÔNG nạp trực tiếp từ firmware gốc của hãng!"
@@ -1830,7 +1853,7 @@ def _is_firmware_asset_name(name: str) -> bool:
     low = str(name or "").lower()
     if not low or ORPHAN_RAM_BL2_RE.search(low):
         return False
-    return low.endswith((".bin", ".itb", ".ubi", ".img.gz"))
+    return low.endswith((".bin", ".itb", ".ubi", ".img.gz", ".lz", "-hybrid-kit.tar.gz", ".squashfs"))
 
 
 def _compute_release_baseline(counts: list[int]) -> int:
@@ -1904,8 +1927,9 @@ def _custom_asset_stem(name: str) -> str:
         "-squashfs-combined-efi.img.gz", "-squashfs-combined.img.gz",
         "-combined-efi.img.gz", "-combined.img.gz",
         "-squashfs-factory.bin", "-squashfs-factory.ubi", "-factory.bin", "-factory.ubi",
-        "-initramfs-kernel.bin", "-initramfs.itb", "-initramfs.bin",
-        ".bin", ".itb", ".ubi", ".img.gz",
+        "-initramfs-kernel.bin", "-initramfs-kernel.lz", "-initramfs.itb", "-initramfs.bin",
+        "-hybrid-kit.tar.gz", "-system.squashfs", "-recovery.squashfs",
+        ".bin", ".itb", ".ubi", ".img.gz", ".lz",
     ):
         if s.lower().endswith(suf):
             s = s[:-len(suf)]

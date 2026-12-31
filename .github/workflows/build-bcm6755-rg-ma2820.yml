@@ -1,0 +1,418 @@
+# SPDX-License-Identifier: MIT
+name: "[1-Build] 08 - Ruijie RG-MA2820(T) Hybrid OpenWrt (Broadcom BCM6755 | K6.18 Recovery + RGOS 4.1.52 Kit)"
+run-name: "[1-Build] Ruijie RG-MA2820(T) · Broadcom BCM6755 (CFE RAM-Recovery + Hybrid Repack Kit)"
+
+on:
+  workflow_dispatch:
+    inputs:
+      release:
+        description: "Phát hành lên GitHub Releases & cập nhật Portal"
+        required: false
+        default: true
+        type: boolean
+      stock_url:
+        description: "URL riêng tư tới file stock AP_RGOS 11.9(4) (.w hoặc mtd0-rootfs.raw) để xuất sẵn web.bin (tùy chọn)"
+        required: false
+        default: ""
+        type: string
+
+concurrency:
+  group: duydoan-wrt-bcm6755-rg-ma2820
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+  actions: write
+
+jobs:
+  build_rg_ma2820:
+    name: "Build Ruijie RG-MA2820(T) (BCM6755 CFE Recovery + 10s Hybrid Kit)"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    env:
+      COMMUNITY_REPO: https://github.com/googlesky/RG-MA2820-OpenWrt-Community.git
+      COMMUNITY_PIN: eff922eb
+      OPENWRT_SUBMODULE_SHA: 928cd26bd938b8ac46b79e14f5f9f4b1d772abe8
+      RELEASE_PREFIX: Duydoan-Broadcom-BCM6755
+    steps:
+      - name: Free Disk, Choose Build Root & Install Dependencies
+        env:
+          DEBIAN_FRONTEND: noninteractive
+        run: |
+          set -euo pipefail
+          # Choose /mnt if >= 30 GiB free, otherwise RUNNER_TEMP
+          mnt_avail_kb=$(df -Pk /mnt 2>/dev/null | awk 'NR==2{print $4}' || echo 0)
+          if [ "${mnt_avail_kb:-0}" -ge 31457280 ]; then
+            BUILD_ROOT="/mnt/build_rg"
+          else
+            BUILD_ROOT="${RUNNER_TEMP}/build_rg"
+          fi
+          sudo mkdir -p "$BUILD_ROOT"
+          sudo chown -R "$(id -u):$(id -g)" "$BUILD_ROOT"
+          echo "BUILD_ROOT=$BUILD_ROOT" >> "$GITHUB_ENV"
+          echo ">> Using BUILD_ROOT=$BUILD_ROOT ($(df -h "$BUILD_ROOT" | awk 'NR==2{print $4}') free)"
+
+          sudo apt-get -qq update
+          sudo apt-get -qq install -y --no-install-recommends \
+            build-essential clang flex bison g++ gawk gcc-multilib g++-multilib \
+            gettext git libncurses-dev libssl-dev python3-setuptools rsync swig \
+            unzip zlib1g-dev file wget curl jq ccache squashfs-tools mtd-utils \
+            cpio gzip xz-utils dropbear-bin python3-pip python3-venv \
+            time libelf-dev libdw-dev bc ca-certificates
+
+          python3 -m venv /tmp/ubi-venv
+          /tmp/ubi-venv/bin/pip install --quiet --no-cache-dir ubi-reader
+          echo "UBIREADER_EXTRACT_IMAGES=/tmp/ubi-venv/bin/ubireader_extract_images" >> "$GITHUB_ENV"
+          /tmp/ubi-venv/bin/ubireader_extract_images --version 2>&1 | head -n 1 || true
+
+      - name: Checkout googlesky/RG-MA2820-OpenWrt-Community (Pinned) & OpenWrt Submodule
+        run: |
+          set -euo pipefail
+          SRC_DIR="$BUILD_ROOT/rg-ma2820"
+          rm -rf "$SRC_DIR"
+          git clone --depth 1 --branch main "$COMMUNITY_REPO" "$SRC_DIR"
+          cd "$SRC_DIR"
+          ACTUAL_SHA="$(git rev-parse HEAD)"
+          echo "COMMUNITY_FULL_SHA=$ACTUAL_SHA" >> "$GITHUB_ENV"
+          echo ">> Upstream HEAD: $ACTUAL_SHA (expected prefix: $COMMUNITY_PIN)"
+          if [[ "$ACTUAL_SHA" != "${COMMUNITY_PIN}"* ]]; then
+            echo "::warning::Upstream main moved past $COMMUNITY_PIN -> $ACTUAL_SHA; attempting exact fetch"
+            git fetch --depth 1 origin "$COMMUNITY_PIN" || true
+            git checkout --detach "$COMMUNITY_PIN" || true
+            ACTUAL_SHA="$(git rev-parse HEAD)"
+            echo "COMMUNITY_FULL_SHA=$ACTUAL_SHA" >> "$GITHUB_ENV"
+          fi
+          echo "SRC_DIR=$SRC_DIR" >> "$GITHUB_ENV"
+
+          # Shallow-fetch pinned OpenWrt submodule commit
+          SUB_SHA="$(git ls-tree HEAD openwrt | awk '{print $3}')"
+          SUB_SHA="${SUB_SHA:-$OPENWRT_SUBMODULE_SHA}"
+          echo ">> Fetching openwrt submodule commit: $SUB_SHA"
+          rm -rf openwrt
+          git init openwrt
+          git -C openwrt remote add origin https://github.com/openwrt/openwrt.git
+          if ! git -C openwrt fetch --depth 1 origin "$SUB_SHA"; then
+            echo "::warning::Shallow fetch by SHA failed; falling back to unshallow filter fetch"
+            git -C openwrt fetch --filter=blob:none origin "$SUB_SHA"
+          fi
+          git -C openwrt checkout --detach FETCH_HEAD
+          echo "OPENWRT_ACTUAL_SHA=$(git -C openwrt rev-parse HEAD)" >> "$GITHUB_ENV"
+
+      - name: Run Upstream Source & Translation Gates (16 Tests + Vietnamese PO)
+        run: |
+          set -euo pipefail
+          cd "$SRC_DIR"
+          msgfmt --check --check-format -o /dev/null luci-app-rg-ma2820/po/vi/rg-ma2820.po
+          ./tools/run-source-tests.sh
+
+      - name: Restore ccache & dl Caches (bcm6755-rg-ma2820)
+        id: cache-ccache
+        uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5
+        with:
+          path: ${{ env.BUILD_ROOT }}/ccache
+          key: ccache-v2-bcm6755-rg-ma2820-${{ env.COMMUNITY_FULL_SHA }}-${{ github.run_id }}
+          restore-keys: |
+            ccache-v2-bcm6755-rg-ma2820-${{ env.COMMUNITY_FULL_SHA }}-
+            ccache-v2-bcm6755-rg-ma2820-
+
+      - name: Restore OpenWrt dl Cache
+        id: cache-dl
+        uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5
+        with:
+          path: ${{ env.BUILD_ROOT }}/rg-ma2820/openwrt/dl
+          key: dl-v2-bcm6755-rg-ma2820-${{ env.OPENWRT_ACTUAL_SHA }}-${{ github.run_id }}
+          restore-keys: |
+            dl-v2-bcm6755-rg-ma2820-${{ env.OPENWRT_ACTUAL_SHA }}-
+            dl-v2-bcm6755-rg-ma2820-
+
+      - name: Apply Isolated bcm6755 Overlay, Defconfig & Compile
+        env:
+          CCACHE_DIR: ${{ env.BUILD_ROOT }}/ccache
+          FORCE_UNSAFE_CONFIGURE: "1"
+        run: |
+          set -euo pipefail
+          mkdir -p "$CCACHE_DIR"
+          ccache -M 4G
+          cd "$SRC_DIR"
+          ./tools/apply-openwrt-overlay.sh
+          cd openwrt
+          echo "CONFIG_CCACHE=y" >> .config
+          ./scripts/feeds update -a
+          ./scripts/feeds install -a
+          make defconfig
+          grep -q '^CONFIG_TARGET_bcm6755=y' .config
+          grep -q '^CONFIG_TARGET_bcm6755_generic_DEVICE_ruijie_rg-ma2820t=y' .config
+          make download -j"$(nproc)"
+          find dl -size -1024c -exec ls -l {} + || true
+          make -j"$(nproc)" || make -j1 V=s
+
+      - name: Save ccache & dl Caches
+        if: always() && env.BUILD_ROOT != ''
+        uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5
+        with:
+          path: ${{ env.BUILD_ROOT }}/ccache
+          key: ccache-v2-bcm6755-rg-ma2820-${{ env.COMMUNITY_FULL_SHA }}-${{ github.run_id }}
+
+      - name: Save OpenWrt dl Cache
+        if: always() && env.BUILD_ROOT != ''
+        uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5
+        with:
+          path: ${{ env.BUILD_ROOT }}/rg-ma2820/openwrt/dl
+          key: dl-v2-bcm6755-rg-ma2820-${{ env.OPENWRT_ACTUAL_SHA }}-${{ github.run_id }}
+
+      - name: Verify CFE Image, UBI 128-LEB Pre-Donor Gate & Build 10s Hybrid Repack Kit
+        run: |
+          set -euo pipefail
+          cd "$SRC_DIR"
+          STAGE="$BUILD_ROOT/release-stage"
+          rm -rf "$STAGE"
+          mkdir -p "$STAGE"
+
+          CFE_SRC="openwrt/bin/targets/bcm6755/generic/openwrt-bcm6755-generic-ruijie_rg-ma2820t-initramfs-kernel.lz"
+          CFE_DST="$STAGE/openwrt-bcm6755-generic-ruijie_rg-ma2820t-initramfs-kernel.lz"
+          test -s "$CFE_SRC"
+          python3 - "$CFE_SRC" <<'PYEOF'
+          import pathlib, struct, sys
+          data = pathlib.Path(sys.argv[1]).read_bytes()
+          load_addr, entry_addr, payload_len, magic, flags = struct.unpack("<III4sI", data[:20])
+          assert magic == b"BRCM", f"Invalid CFE magic: {magic!r}"
+          assert payload_len + 20 == len(data), f"Length mismatch: {payload_len} + 20 != {len(data)}"
+          print(f">> [OK] CFE header verified: load={hex(load_addr)} entry={hex(entry_addr)} payload={payload_len}B")
+          PYEOF
+          cp -f "$CFE_SRC" "$CFE_DST"
+
+          RUNTIME_ROOT="$SRC_DIR/openwrt/build_dir/target-arm_cortex-a7_musl_eabi/root-bcm6755"
+          for req in sbin/init sbin/rpcd usr/sbin/uhttpd www/cgi-bin/luci; do
+            test -e "$RUNTIME_ROOT/$req"
+          done
+          echo "RUNTIME_ROOT=$RUNTIME_ROOT" >> "$GITHUB_ENV"
+
+          # Pre-donor UBI 128-LEB budget check (LEB_SIZE=126976, 128 LEBs = 16,252,928 bytes)
+          mksquashfs "$RUNTIME_ROOT" /tmp/test-userspace.squashfs \
+            -noappend -all-root -comp xz -b 131072 -no-xattrs -no-exports \
+            -wildcards -e 'lib/modules' -processors 1 -no-progress >/dev/null
+          US_SIZE=$(stat -c%s /tmp/test-userspace.squashfs)
+          rm -f /tmp/test-userspace.squashfs
+          echo ">> Pre-donor root-bcm6755 XZ SquashFS size: $US_SIZE bytes (gate <= 9,500,000 bytes)"
+          test "$US_SIZE" -le 9500000
+
+          # Stage 10-second Hybrid Repack Kit (zero OpenWrt recompilation required on owner PC)
+          KIT_ROOT="$BUILD_ROOT/kit-stage/rg-ma2820-hybrid-kit"
+          rm -rf "$BUILD_ROOT/kit-stage"
+          mkdir -p "$KIT_ROOT/prebuilt"
+          cp -a community-overlay hybrid-overlay persistent-overlay tools src docs LICENSE NOTICE "$KIT_ROOT/"
+          ./tools/build-led-traffic.sh "$KIT_ROOT/prebuilt/led-traffic"
+          cp -f "$SRC_DIR/openwrt/staging_dir/host/bin/ubinize" "$KIT_ROOT/prebuilt/ubinize-linux-x86_64"
+          chmod 0755 "$KIT_ROOT/prebuilt/led-traffic" "$KIT_ROOT/prebuilt/ubinize-linux-x86_64"
+
+          # Patch kit build-led-traffic.sh to reuse prebuilt binary when cross-compiler is absent
+          python3 - "$KIT_ROOT/tools/build-led-traffic.sh" <<'PYEOF'
+          import pathlib, sys
+          p = pathlib.Path(sys.argv[1])
+          txt = p.read_text(encoding="utf-8")
+          needle = 'project_dir=$(cd "$(dirname "$0")/.." && pwd)\n'
+          assert needle in txt, "needle missing in build-led-traffic.sh"
+          shim = (
+              needle
+              + 'if [ -x "$project_dir/prebuilt/led-traffic" ] && [ -z "${RG_MA2820_CC:-}" ]; then\n'
+              + '\tinstall -m 0755 "$project_dir/prebuilt/led-traffic" "$1"\n'
+              + '\texit 0\n'
+              + 'fi\n'
+          )
+          p.write_text(txt.replace(needle, shim, 1), encoding="utf-8", newline="\n")
+          PYEOF
+          bash -n "$KIT_ROOT/tools/build-led-traffic.sh"
+
+          tar -C "$RUNTIME_ROOT" --numeric-owner --owner=0 --group=0 -czpf "$KIT_ROOT/prebuilt/root-bcm6755.tar.gz" .
+
+          cat <<'EOF' > "$KIT_ROOT/repack-from-stock.sh"
+          #!/usr/bin/env bash
+          set -euo pipefail
+          if [ "$#" -lt 1 ] || [ "$#" -gt 3 ]; then
+            echo "Usage: $0 <mtd0-rootfs.raw|AP_RGOS_11.9.4.w> [version] [output_dir]" >&2
+            exit 2
+          fi
+          STOCK_IMG=$(realpath "$1")
+          VER=${2:-r38-duydoan}
+          OUT_DIR=${3:-./output-rg-ma2820t}
+          KIT_DIR=$(cd "$(dirname "$0")" && pwd)
+          for cmd in bash python3 rsync unsquashfs mksquashfs; do
+            command -v "$cmd" >/dev/null || { echo "Missing required tool: $cmd" >&2; exit 1; }
+          done
+          export UBIREADER_EXTRACT_IMAGES="${UBIREADER_EXTRACT_IMAGES:-$(command -v ubireader_extract_images || true)}"
+          [ -n "$UBIREADER_EXTRACT_IMAGES" ] && [ -x "$UBIREADER_EXTRACT_IMAGES" ] || {
+            echo "Missing ubireader_extract_images (pip install ubi-reader)" >&2
+            exit 1
+          }
+          if command -v ubinize >/dev/null; then
+            export UBINIZE="${UBINIZE:-$(command -v ubinize)}"
+          else
+            export UBINIZE="${UBINIZE:-$KIT_DIR/prebuilt/ubinize-linux-x86_64}"
+          fi
+          TMP_RT=$(mktemp -d "${TMPDIR:-/tmp}/rg-ma2820-rt.XXXXXXXX")
+          trap 'rm -rf -- "$TMP_RT"' EXIT
+          tar -C "$TMP_RT" --numeric-owner -xzpf "$KIT_DIR/prebuilt/root-bcm6755.tar.gz"
+          "$KIT_DIR/tools/build-community-from-stock.sh" "$VER" "$OUT_DIR" "$STOCK_IMG" "$TMP_RT"
+          EOF
+          chmod 0755 "$KIT_ROOT/repack-from-stock.sh"
+          bash -n "$KIT_ROOT/repack-from-stock.sh"
+
+          cat <<'EOF' > "$KIT_ROOT/README-VI.md"
+          # Ruijie RG-MA2820(T) — Bộ đóng gói Hybrid OpenWrt (10 giây, không cần compile)
+
+          Broadcom BCM6755 yêu cầu driver Wi-Fi 6 (`wl.ko`) và Ethernet từ kernel RGOS 4.1.52 gốc của chính thiết bị.
+          Gói này đã biên dịch sẵn toàn bộ OpenWrt userspace (`root-bcm6755`), `led-traffic` và `ubinize`.
+
+          ## Cách tạo file `*-web.bin` và A/B `*-system.squashfs`
+          1. Sao lưu `mtd0-rootfs.raw` từ RG-MA2820(T) (hoặc dùng đúng firmware stock `AP_RGOS 11.9(4)` — **KHÔNG** dùng `RG-MA2820B R5.2.9`).
+          2. Trên Linux / WSL (Ubuntu/Debian):
+             ```bash
+             sudo apt install -y squashfs-tools rsync python3 python3-pip cpio
+             pip install --user ubi-reader
+             export PATH="$HOME/.local/bin:$PATH"
+             ./repack-from-stock.sh /duong-dan/mtd0-rootfs.raw r38-duydoan ./output-rg-ma2820t
+             python3 tools/rg-web-image.py inspect ./output-rg-ma2820t/RG-MA2820T-OpenWrt-Community-r38-duydoan-web.bin
+             ```
+          3. Kiểm tra `SHA256SUMS`, ưu tiên boot thử RAM qua UART/CFE trước khi nạp lên Flash.
+          EOF
+
+          KIT_TAR="$STAGE/openwrt-bcm6755-generic-ruijie_rg-ma2820t-hybrid-kit.tar.gz"
+          tar -C "$BUILD_ROOT/kit-stage" --numeric-owner --owner=0 --group=0 -czpf "$KIT_TAR" rg-ma2820-hybrid-kit
+          ls -lh "$STAGE"
+
+      - name: Optional Private Stock Donor Build (RG_MA2820_STOCK_URL)
+        env:
+          STOCK_URL: ${{ inputs.stock_url || secrets.RG_MA2820_STOCK_URL }}
+        run: |
+          set -euo pipefail
+          if [ -z "${STOCK_URL:-}" ]; then
+            echo ">> No stock_url / RG_MA2820_STOCK_URL configured; skipping proprietary donor web.bin assembly."
+            exit 0
+          fi
+          STAGE="$BUILD_ROOT/release-stage"
+          DONOR="/tmp/private-donor.img"
+          DONOR_OUT="/tmp/donor-out"
+          rm -rf "$DONOR" "$DONOR_OUT"
+          trap 'shred -u "$DONOR" 2>/dev/null || rm -f "$DONOR"; rm -rf "$DONOR_OUT"' EXIT
+          curl -fsSL --retry 2 --max-time 300 -o "$DONOR" "$STOCK_URL"
+          cd "$SRC_DIR"
+          UBINIZE="$SRC_DIR/openwrt/staging_dir/host/bin/ubinize" \
+            UBIREADER_EXTRACT_IMAGES="/tmp/ubi-venv/bin/ubireader_extract_images" \
+            ./tools/build-community-from-stock.sh r38-duydoan "$DONOR_OUT" "$DONOR" "$RUNTIME_ROOT"
+          SYS_SQ="$DONOR_OUT/rg-ma2820t-community-r38-duydoan-system.squashfs"
+          REC_SQ="$DONOR_OUT/rg-ma2820t-community-r38-duydoan-recovery.squashfs"
+          WEB_BIN="$DONOR_OUT/RG-MA2820T-OpenWrt-Community-r38-duydoan-web.bin"
+          # Exact LEB limits: SYSTEM_LEBS=128 (16,252,928 B), RECOVERY_LEBS=256 (32,505,856 B)
+          test "$(stat -c%s "$SYS_SQ")" -le 16252928
+          test "$(stat -c%s "$REC_SQ")" -le 32505856
+          ./tools/audit-community-images.sh "$SYS_SQ" "$REC_SQ"
+          python3 ./tools/rg-web-image.py inspect "$WEB_BIN"
+          cp -f "$WEB_BIN" "$STAGE/openwrt-bcm6755-generic-ruijie_rg-ma2820t-squashfs-factory.bin"
+          cp -f "$SYS_SQ" "$STAGE/openwrt-bcm6755-generic-ruijie_rg-ma2820t-squashfs-sysupgrade.bin"
+          cp -f "$REC_SQ" "$STAGE/openwrt-bcm6755-generic-ruijie_rg-ma2820t-recovery.squashfs"
+          ls -lh "$STAGE"
+
+      - name: Generate profiles.json & sha256sums
+        run: |
+          set -euo pipefail
+          STAGE="$BUILD_ROOT/release-stage"
+          python3 - "$STAGE" "$COMMUNITY_FULL_SHA" "$OPENWRT_ACTUAL_SHA" <<'PYEOF'
+          import datetime, hashlib, json, pathlib, sys
+
+          stage = pathlib.Path(sys.argv[1])
+          comm_sha = sys.argv[2]
+          owrt_sha = sys.argv[3]
+
+          def sha256_file(p: pathlib.Path) -> str:
+              h = hashlib.sha256()
+              with p.open("rb") as fh:
+                  for chunk in iter(lambda: fh.read(1024 * 1024), b""):
+                      h.update(chunk)
+              return h.hexdigest()
+
+          def img_type(name: str) -> str:
+              low = name.lower()
+              if "hybrid-kit" in low:
+                  return "kit"
+              if "initramfs" in low:
+                  return "initramfs"
+              if "factory" in low:
+                  return "factory"
+              if "sysupgrade" in low:
+                  return "sysupgrade"
+              if "recovery" in low:
+                  return "recovery"
+              return "other"
+
+          files = sorted(p for p in stage.iterdir() if p.is_file() and p.name not in ("profiles.json", "sha256sums"))
+          images = []
+          sums = []
+          for p in files:
+              digest = sha256_file(p)
+              sums.append(f"{digest} *{p.name}")
+              images.append({"name": p.name, "type": img_type(p.name), "sha256": digest})
+
+          profiles = {
+              "metadata_version": 1,
+              "source_date_epoch": int(datetime.datetime.now(datetime.timezone.utc).timestamp()),
+              "target": "bcm6755/generic",
+              "version_code": f"community-{comm_sha[:8]}",
+              "version_number": "K6.18-RGOS4.1.52",
+              "source_commit": comm_sha,
+              "openwrt_commit": owrt_sha,
+              "profiles": {
+                  "ruijie_rg-ma2820t": {
+                      "image_prefix": "openwrt-bcm6755-generic-ruijie_rg-ma2820t",
+                      "supported_devices": ["ruijie,rg-ma2820t"],
+                      "titles": [
+                          {
+                              "vendor": "Ruijie",
+                              "model": "RG-MA2820(T)",
+                              "variant": "Hybrid Wi-Fi 6 Cluster",
+                          }
+                      ],
+                      "images": images,
+                  }
+              },
+          }
+          (stage / "sha256sums").write_text("\n".join(sums) + "\n", encoding="utf-8", newline="\n")
+          (stage / "profiles.json").write_text(json.dumps(profiles, ensure_ascii=False, indent=2) + "\n", encoding="utf-8", newline="\n")
+          print(f">> Generated profiles.json ({len(images)} images) & sha256sums")
+          PYEOF
+          cat "$STAGE/sha256sums"
+
+      - name: Upload Actions Artifact Backup
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: bcm6755-rg-ma2820t-r${{ github.run_number }}
+          path: ${{ env.BUILD_ROOT }}/release-stage/*
+          retention-days: 7
+
+      - name: Publish GitHub Release & Trigger Portal Refresh
+        if: inputs.release != false && github.ref == 'refs/heads/master'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          STAGE="$BUILD_ROOT/release-stage"
+          TS="$(TZ=Asia/Ho_Chi_Minh date +%Y.%m.%d-%H%M)"
+          DAY="$(TZ=Asia/Ho_Chi_Minh date +%Y.%m.%d)"
+          TAG="${RELEASE_PREFIX}-${TS}-r${{ github.run_number }}-a${{ github.run_attempt }}"
+          TITLE="[K6.18 + RGOS 4.1.52 · Broadcom BCM6755] Ruijie RG-MA2820(T) Wi-Fi 6 Hybrid Cluster (${DAY})"
+          cat <<EOF > /tmp/rg_notes.md
+          ## Ruijie RG-MA2820(T) — Broadcom BCM6755 / BCM947622 (Hybrid OpenWrt)
+          - **Nguồn upstream**: [googlesky/RG-MA2820-OpenWrt-Community](https://github.com/googlesky/RG-MA2820-OpenWrt-Community) @ \`${COMMUNITY_FULL_SHA:0:8}\` (OpenWrt \`${OPENWRT_ACTUAL_SHA:0:8}\`)
+          - **Cô lập hoàn toàn**: Bản vá tương thích kernel 4.1.52 (\`ubus\` & \`netifd SIOCBRADDBR\`) chỉ chạy trong nhánh build riêng này, không ảnh hưởng 779 router khác trên \`master\`.
+          - **Tệp đính kèm**:
+            - \`*-hybrid-kit.tar.gz\`: Bộ đóng gói **10 giây** đã biên dịch sẵn \`root-bcm6755\` + \`led-traffic\` + \`ubinize\` (chạy \`./repack-from-stock.sh mtd0-rootfs.raw\` trên Linux/WSL).
+            - \`*-initramfs-kernel.lz\`: Ảnh CFE RAM-recovery (CPU/UART/SPI/NAND để cứu hộ & dump MTD).
+            - Nếu cấu hình \`RG_MA2820_STOCK_URL\` / \`stock_url\`: có sẵn \`*-factory.bin\` (web.bin), \`*-sysupgrade.bin\` (A/B system.squashfs) và \`*-recovery.squashfs\` đã kiểm định sạch \`audit-community-images.sh\`.
+          - **Cảnh báo**: Chỉ dùng stock donor \`AP_RGOS 11.9(4)\` đúng của RG-MA2820(T). **Không** dùng \`RG-MA2820B R5.2.9\`. Luôn đối chiếu \`sha256sums\`.
+          EOF
+          gh release create "$TAG" "$STAGE"/* \
+            --repo "$GH_REPO" \
+            --title "$TITLE" \
+            --notes-file /tmp/rg_notes.md
+          rm -f /tmp/rg_notes.md
+          gh workflow run firmware-finder-pages.yml --repo "$GH_REPO" --ref master -f sync_releases=true || true

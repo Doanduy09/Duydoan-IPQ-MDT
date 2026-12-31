@@ -309,6 +309,7 @@ jobs:
               "Duydoan-WiFi7-QualcommBE-IPQ95xx-Passwall-",
               "Duydoan-WiFi7-QualcommBE-IPQ53xx-",
               "Duydoan-WiFi7-QualcommBE-IPQ53xx-Passwall-",
+              "Duydoan-Broadcom-BCM6755-",
           ]
           generated_tag = re.compile(r"(.+-)\d{4}\.\d{2}\.\d{2}-\d{4}(?:-r\d+-a\d+)?")
           run_in_tag = re.compile(r"-r(\d+)-a\d+$")
@@ -472,6 +473,8 @@ jobs:
               "ccache-v2-rockchip-rockchip-armv8-",
               "ccache-v2-zte-zwrt-zte-zx279133-",
               "ccache-v2-zte-zwrt-zte-zx279132-",
+              "ccache-v2-bcm6755-rg-ma2820-",
+              "dl-v2-bcm6755-rg-ma2820-",
               "dl-v2-shared-",
           ]
           # Longest-first prevents wrt-master-* or wrt612-filogic-* from colliding with passwall/mt7981/mt7986
