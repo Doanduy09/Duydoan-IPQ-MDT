@@ -140,7 +140,8 @@ ALLWIFIBOARDS:= \
 	sy_y6010 \
 	hisense_5g-cpe \
 	swaiot_s10sky \
-	smwave_srs821
+	smwave_srs821 \
+	oppo_ckb01
 
 ALLWIFIPACKAGES:=$(foreach BOARD,$(ALLWIFIBOARDS),ipq-wifi-$(BOARD))
 
@@ -358,4 +359,6 @@ $(eval $(call generate-ipq-wifi-package,zyxel_nwa110ax,Zyxel NWA110AX))
 $(eval $(call generate-ipq-wifi-package,hisense_5g-cpe,Hisense 5G-CPE))
 $(eval $(call generate-ipq-wifi-package,swaiot_s10sky,Swaiot S10-SKY))
 $(eval $(call generate-ipq-wifi-package,smwave_srs821,SMWave SRS821))
+$(eval $(call generate-ipq-wifi-package,oppo_ckb01,OPPO CKB01))
+
 $(foreach PACKAGE,$(ALLWIFIPACKAGES),$(eval $(call BuildPackage,$(PACKAGE))))
