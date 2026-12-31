@@ -360,11 +360,23 @@
     const realUpgName = pickRealUpgradeFilename(showBuilds, upgFile);
     const stockText = formatFlashTemplate(fp.stock, stockFile, upgFile);
     const upgText = formatFlashTemplate(fp.upgrade, stockFile, upgFile);
-    const sshTarget =
-      (showBuilds || []).length === 1
-        ? realUpgName
-        : "*-" + dev.pid + "-" + upgFile;
-    const sshCmd = "sysupgrade -n /tmp/" + sshTarget;
+    const rawCmdTpl = fp.cmd !== undefined ? String(fp.cmd) : "sysupgrade -n /tmp/{ssh_target}";
+    const hasSingleBuild = (showBuilds || []).length === 1;
+    const realFileSet = new Set();
+    for (const b of showBuilds || []) {
+      for (const f of b.f || []) {
+        if (f && f[0]) realFileSet.add(String(f[0]));
+      }
+    }
+    const candidateTarget = hasSingleBuild ? String(realUpgName || "") : "";
+    const safeTargetRe = /^[A-Za-z0-9._-]+$/;
+    const hasExecutableTarget =
+      !rawCmdTpl.includes("{ssh_target}") ||
+      (safeTargetRe.test(candidateTarget) && realFileSet.has(candidateTarget));
+    const sshCmd =
+      rawCmdTpl && hasExecutableTarget
+        ? rawCmdTpl.replace("{ssh_target}", candidateTarget)
+        : "";
 
     const step1Children = [
       el("div", { class: "flash-step-top" }, [
@@ -383,20 +395,28 @@
         el("span", { class: "flash-file-pill pill-upg", text: "Tệp: " + upgFile }),
       ]),
       el("p", { class: "flash-step-desc", text: upgText }),
-      el("div", { class: "flash-cli-row" }, [
-        el("code", { class: "flash-cli-code", text: sshCmd }),
-        el("button", {
-          type: "button",
-          class: "btn-copy",
-          title: "Sao chép lệnh nâng cấp sạch qua SSH",
-          text: "📋 Copy lệnh SSH",
-          onclick: () => copyText(sshCmd, "lệnh SSH sysupgrade"),
-        }),
-      ]),
     ];
+    if (sshCmd) {
+      const copyKind = rawCmdTpl.includes("rg-ma2820-system-upgrade")
+        ? "lệnh SSH A/B upgrade"
+        : "lệnh SSH sysupgrade";
+      step2Children.push(
+        el("div", { class: "flash-cli-row" }, [
+          el("code", { class: "flash-cli-code", text: sshCmd }),
+          el("button", {
+            type: "button",
+            class: "btn-copy",
+            title: "Sao chép lệnh nâng cấp sạch qua SSH",
+            text: "📋 Copy lệnh SSH",
+            onclick: () => copyText(sshCmd, copyKind),
+          }),
+        ])
+      );
+    }
 
-    const accessText =
-      flash.w === 0
+    const accessText = fp.access
+      ? String(fp.access)
+      : flash.w === 0
         ? "LAN: http://192.168.1.1 (user: root · mật khẩu để trống)  |  Thiết bị cổng mạng LAN (không phát Wi-Fi mặc định — cắm cáp LAN trực tiếp)"
         : flash.w === 2
         ? "LAN: http://192.168.1.1 (user: root · mật khẩu để trống)  |  Cắm dây cổng LAN để cấu hình (nếu bo mạch gắn sẵn card Wi-Fi sẽ phát DOANDUY_2.4G / DOANDUY_5G)"

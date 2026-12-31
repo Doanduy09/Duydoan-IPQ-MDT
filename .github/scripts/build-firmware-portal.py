@@ -1460,14 +1460,30 @@ FLASH_PROFILES: dict[str, dict[str, str]] = {
         "upgrade": "Trong LuCI → Hệ thống → Sao lưu / Nạp Firmware, chọn tệp {upg_file} khớp với môi trường lưu trữ đang boot.",
     },
     "ruijie_rg_ma2820t_hybrid": {
-        "badge": "Broadcom BCM6755 Hybrid · 10s Donor Repack Kit",
-        "stock": "Do Broadcom BCM6755 giữ driver Wi-Fi 6 (wl.ko) từ RGOS 4.1.52 gốc: (1) Sao lưu mtd0-rootfs.raw qua UART/CFE RAM-recovery ({stock_file}) hoặc dùng đúng bản stock AP_RGOS 11.9(4). (2) Giải nén {upg_file} trên Linux/WSL rồi chạy './repack-from-stock.sh mtd0-rootfs.raw' (~10 giây, không cần compile) để xuất web.bin và A/B system.squashfs.",
-        "upgrade": "Khi đã chạy hệ A/B Hybrid trên RG-MA2820(T), dùng lệnh rg-ma2820-system-upgrade với tệp *-system.squashfs mới tạo từ Hybrid Repack Kit ({upg_file}). Giữ nguyên phân vùng data MTD gốc để bảo toàn hiệu chuẩn Wi-Fi.",
+        "badge": "Broadcom BCM6755 Hybrid · Windows 1-Click / WSL Repack Kit",
+        "stock": "Do Broadcom BCM6755 dùng driver Wi-Fi 6 (wl.ko) từ kernel RGOS 4.1.52 gốc: (1) Chuẩn bị bản sao lưu mtd0-rootfs.raw (qua UART / CFE RAM-recovery initramfs-kernel.lz) hoặc đúng firmware gốc AP_RGOS 11.9(4) của RG-MA2820(T). (2) Tải và giải nén {stock_file}: trên Windows 11 kéo-thả tệp stock vào FLASH-WINDOWS-1CLICK.bat (hoặc trên Linux/WSL chạy './repack-from-stock.sh <stock_img>') để tự xuất *-web.bin (nạp từ RGOS Web UI / rg-eweb.py) và *-system.squashfs trong ~10 giây.",
+        "upgrade": "Khi máy đã chạy hệ A/B Hybrid trên RG-MA2820(T), chép tệp {upg_file} mới xuất từ bộ Hybrid Kit vào /tmp trên router rồi chạy 'rg-ma2820-system-upgrade /tmp/<tên-tệp>-system.squashfs' (TUYỆT ĐỐI KHÔNG dùng sysupgrade -n; giữ nguyên phân vùng data MTD gốc để bảo toàn hiệu chuẩn Wi-Fi).",
+        "cmd": "",
+        "access": "LAN: Nhận IP DHCP từ mạng chính (hoặc Link-Local / mDNS · user: root · pass: root — hãy đổi mật khẩu ngay trước khi nối WAN)  |  Wi-Fi cài đặt lần đầu: RG-MA2820-Setup",
+    },
+    "ruijie_rg_ma2820t_ready": {
+        "badge": "Broadcom BCM6755 Hybrid · A/B System Upgrade",
+        "stock": "Từ giao diện RGOS 11.9(4) gốc (hoặc công cụ rg-eweb.py upload-flash), kiểm tra SHA256 và nạp tệp {stock_file} (web.bin). Giữ nguyên phân vùng data MTD gốc.",
+        "upgrade": "Khi đã chạy hệ A/B Hybrid trên RG-MA2820(T), chép tệp {upg_file} vào /tmp và chạy rg-ma2820-system-upgrade để ghi vào phân vùng A/B dự phòng (TUYỆT ĐỐI KHÔNG dùng sysupgrade -n).",
+        "cmd": "rg-ma2820-system-upgrade /tmp/{ssh_target}",
+        "access": "LAN: Nhận IP DHCP từ mạng chính (hoặc Link-Local / mDNS · user: root · pass: root — hãy đổi mật khẩu ngay trước khi nối WAN)  |  Wi-Fi cài đặt lần đầu: RG-MA2820-Setup",
     },
     "zlt_x28_hybrid": {
         "badge": "5G CPE MT6890 Hybrid · OpenWrt 23.05.5 (QEMU PASS)",
         "stock": "ZLT X28 / X28 PRO (MediaTek MT6890) giữ kernel vendor 4.19.205 & modem 5G gốc: (1) Tải bộ {stock_file} (đã kiểm thử khởi động QEMU + gói x28-* khóa band 5G, SMS). (2) Dùng công cụ mralinp/x28-flasher kết hợp bản sao lưu của chính thiết bị để lắp ráp và nạp an toàn.",
         "upgrade": "Cập nhật bằng công cụ x28-flasher hoặc ảnh ký số mới sinh từ bộ Hybrid Kit ({upg_file}). Không tắt nguồn khi đang ghi slot A/B.",
+        "cmd": "",
+    },
+    "kernel_only_bringup": {
+        "badge": "Kernel FIT Bring-Up Only (Experimental)",
+        "stock": "Thiết bị đang ở giai đoạn Bring-up Kernel FIT ({stock_file}) qua U-Boot / Fastboot RAM boot — chưa có ảnh sysupgrade ghi trực tiếp vào SPI-NOR/NAND.",
+        "upgrade": "Chỉ dành cho nhà phát triển kiểm thử khởi động RAM ({stock_file}); không dùng sysupgrade.",
+        "cmd": "",
     },
     "bananapi_initramfs": {
         "badge": "DIP Boot Switch · U-Boot Initramfs → LuCI",
@@ -1574,7 +1590,7 @@ def _short_file_hint(fname: str, pid: str = "") -> str:
         if idx >= 0 and idx + len(needle) < len(fname):
             return fname[idx + len(needle):]
     m = re.search(
-        r"((?:initramfs|squashfs|ext4|sdcard|combined-efi|combined|factory|firmware|sysupgrade|recovery|kernel1|kernel|rootfs0|rootfs|preloader|bl31-uboot)[^/]*)$",
+        r"((?:initramfs|squashfs|ext4|sdcard|combined-efi|combined|factory|firmware|sysupgrade|recovery|hybrid-kit|kernel1|kernel|rootfs0|rootfs|preloader|bl31-uboot)[^/]*)$",
         fname,
     )
     return m.group(1) if m else fname
@@ -1713,11 +1729,38 @@ def build_flash_and_warnings(
         profile = "zyxel_nr7101"
         critical = "Zyxel NR7101 (CPE 5G ngoài trời cấp nguồn PoE, MT7621 Dual-Slot): khởi động qua ảnh Recovery/Initramfs trước rồi nạp Sysupgrade trong LuCI."
     elif pid == "ruijie_rg-ma2820t":
-        profile = "ruijie_rg_ma2820t_hybrid"
+        paired_b = next(
+            (
+                b for b in builds
+                if any(f[1] == "factory" and "initramfs" not in str(f[0]).lower() for f in (b.get("f") or []))
+                and any(f[1] == "sysupgrade" and "recovery" not in str(f[0]).lower() for f in (b.get("f") or []))
+            ),
+            None,
+        )
+        if paired_b is not None:
+            fac_file = next(str(f[0]) for f in (paired_b.get("f") or []) if f[1] == "factory" and "initramfs" not in str(f[0]).lower())
+            upg_file = next(str(f[0]) for f in (paired_b.get("f") or []) if f[1] == "sysupgrade" and "recovery" not in str(f[0]).lower())
+            profile = "ruijie_rg_ma2820t_ready"
+            stock_hint = _short_file_hint(fac_file, pid) or "web.bin"
+            upg_hint = _short_file_hint(upg_file, pid) or "system.squashfs"
+        else:
+            profile = "ruijie_rg_ma2820t_hybrid"
+            stock_hint = pick_hint("kit", fallback="hybrid-kit.tar.gz")
+            upg_hint = "rg-ma2820t-*-system.squashfs"
         critical = "Bản Hybrid Broadcom BCM6755 (googlesky/RG-MA2820-OpenWrt-Community): CHỈ dùng stock donor AP_RGOS 11.9(4) đúng của RG-MA2820(T) để repack — TUYỆT ĐỐI KHÔNG dùng firmware RG-MA2820B R5.2.9 (lệch kích thước filestruct). Nên boot thử RAM trước và giữ cáp UART 3.3V khi chuyển đổi lần đầu."
     elif pid == "zlt_x28":
         profile = "zlt_x28_hybrid"
+        stock_hint = pick_hint("kit", "factory", "sysupgrade", fallback="hybrid-kit.tar.gz")
+        upg_hint = pick_hint("kit", "sysupgrade", fallback="hybrid-kit.tar.gz")
         critical = "5G CPE ZLT X28 / X28 PRO (MT6890): gói Hybrid Kit KHÔNG chứa modem blob độc quyền; bắt buộc sao lưu gốc và dùng x28-flasher để lắp ráp."
+    elif pid == "oppo_ckb01" or (
+        by_type_all.get("kernel")
+        and not any(by_type_all.get(k) for k in ("sysupgrade", "factory", "kit", "sdcard", "combined", "combined-efi"))
+    ):
+        profile = "kernel_only_bringup"
+        stock_hint = pick_hint("kernel", "initramfs", fallback="fit-uImage.itb")
+        upg_hint = stock_hint
+        critical = f"Hồ sơ {pid} đang ở giai đoạn Kernel FIT Bring-up thử nghiệm — chưa có ảnh sysupgrade ghi trực tiếp vào bộ nhớ Flash."
     elif pid == "linksys_e8450-ubi":
         profile = "linksys_e8450_ubi"
         critical = "Bản UBI (.itb) BẮT BUỘC máy Linksys E8450 / Belkin RT3200 đã chạy UBI Installer (>= v1.1.0) trước — KHÔNG nạp trực tiếp từ firmware gốc của hãng!"

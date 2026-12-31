@@ -52,11 +52,15 @@ FALLBACK_KEYS = (
     "EXPECTED_BUILD_STACK",
     "REQUIRED_DEVICE_PROFILE",
     "REQUIRED_INITRAMFS_PROFILE",
+    "REQUIRED_KERNEL_ONLY_PROFILE",
     "EXPECTED_MODEM_VERSION",
 )
 SOURCE_SHA_RE = re.compile(r"[0-9a-f]{40}")
 SHA256_HEX_RE = re.compile(r"[0-9a-f]{64}")
 TARGET_TAIL_RE = re.compile(r"((?:qualcommax-ipq50xx|qualcommax-ipq60xx|qualcommax-ipq807x|qualcommbe-ipq95xx|qualcommbe-ipq53xx|ipq40xx-generic|mediatek-filogic|mediatek-mt7622|x86-64|rockchip-armv8|ramips-mt7621|airoha-en7523|zte-zx279133|zte-zx279132).*)$")
+KERNEL_ONLY_ALLOWLIST: dict[tuple[str, str], set[str]] = {
+    ("qualcommax/ipq807x", "nss"): {"oppo_ckb01"},
+}
 VALID_BUILD_STACKS = {"filogic", "airoha_ppe", "legacy_sw", "lean", "lean_16m", "x86", "rockchip", "zte_npu", "wed", "mtk_hnat", "nss", "ppe"}
 _TOKEN_PROBED = False
 
@@ -221,6 +225,8 @@ def compute_doanduy_prefix(tag: str, has_pw: bool) -> str:
         ver_tag = "25.12-HNAT-WED"
     elif "wifi7-qualcommbe" in t_low or "qualcommbe" in t_low:
         ver_tag = "WiFi7-QualcommBE-6.18"
+    elif t_low.startswith("duydoan-zwrt-") or "zte-zx279" in t_low:
+        ver_tag = "ZWRT-7.3"
     else:
         ver_tag = "Master-6.18"
     return f"Doanduy-{ver_tag}-{pw_tag}"
@@ -378,8 +384,12 @@ def verify_rom_release_gate(
         raise RuntimeError(f"[ROM GATE] Missing or invalid EXPECTED_BUILD_STACK={stack!r} (allowed: {sorted(VALID_BUILD_STACKS)})")
 
     required_profiles = [p.strip() for p in os.environ.get("REQUIRED_DEVICE_PROFILE", "").split(",") if p.strip()]
-    if not required_profiles:
-        raise RuntimeError("[ROM GATE] REQUIRED_DEVICE_PROFILE is empty; refusing unguarded release")
+    required_kernel_profiles = [p.strip() for p in os.environ.get("REQUIRED_KERNEL_ONLY_PROFILE", "").split(",") if p.strip()]
+    if not required_profiles and not required_kernel_profiles:
+        raise RuntimeError("[ROM GATE] Both REQUIRED_DEVICE_PROFILE and REQUIRED_KERNEL_ONLY_PROFILE are empty; refusing unguarded release")
+    overlap_req = sorted(set(required_profiles) & set(required_kernel_profiles))
+    if overlap_req:
+        raise RuntimeError(f"[ROM GATE] Overlap between REQUIRED_DEVICE_PROFILE and REQUIRED_KERNEL_ONLY_PROFILE: {overlap_req}")
     for req_profile in required_profiles:
         profile = profiles.get(req_profile)
         if not profile:
@@ -390,6 +400,31 @@ def verify_rom_release_gate(
                 raise RuntimeError(f"[ROM GATE] {req_profile}: x86/64 missing combined/combined-efi images (got {sorted(img_types)})")
         elif "sysupgrade" not in img_types:
             raise RuntimeError(f"[ROM GATE] {req_profile}: no exact type=='sysupgrade' image in profiles.json (got {sorted(img_types)})")
+
+    allowed_kernel_only = KERNEL_ONLY_ALLOWLIST.get((target_name, stack), set())
+    for req_k in required_kernel_profiles:
+        if req_k not in allowed_kernel_only:
+            raise RuntimeError(f"[ROM GATE] Profile {req_k!r} is NOT allowlisted as kernel-only for ({target_name}, {stack})")
+        profile = profiles.get(req_k)
+        if not profile:
+            raise RuntimeError(f"[ROM GATE] Required kernel-only profile missing from profiles.json: {req_k}")
+        images = [im for im in (profile.get("images") or []) if isinstance(im, dict)]
+        if not images:
+            raise RuntimeError(f"[ROM GATE] Kernel-only profile {req_k} has empty images list")
+        img_types = {str(image.get("type") or "") for image in images}
+        if "kernel" not in img_types:
+            raise RuntimeError(f"[ROM GATE] {req_k}: kernel-only profile missing type=='kernel' image in profiles.json (got {sorted(img_types)})")
+        for image in images:
+            bname = str(image.get("name") or "")
+            if not bname or "/" in bname or "\\" in bname or ".." in bname:
+                raise RuntimeError(f"[ROM GATE] {req_k}: invalid image basename {bname!r}")
+            if bname not in files or os.path.getsize(files[bname]) <= 0:
+                raise RuntimeError(f"[ROM GATE] {req_k}: missing or empty kernel-only image {bname}")
+            expected_sha = str(image.get("sha256") or "").strip().lower()
+            if expected_sha:
+                actual_sha = sha256_file_hex(files[bname])
+                if actual_sha != expected_sha:
+                    raise RuntimeError(f"[ROM GATE] {req_k}: SHA-256 mismatch for {bname}")
 
     required_initramfs = [p.strip() for p in os.environ.get("REQUIRED_INITRAMFS_PROFILE", "").split(",") if p.strip()]
     for req_init in required_initramfs:
@@ -532,7 +567,7 @@ def verify_rom_release_gate(
         required_pkgs.extend(["kmod-qcom-ppe"])
         forbidden_pkgs.add("bridger")
     elif stack == "zte_npu":
-        required_pkgs.extend(["kmod-zte-npu", "kmod-zte-fnoffload", "zte-core"])
+        required_pkgs.extend(["kmod-nnp", "nnp-firmware", "zte-core"])
         forbidden_pkgs.add("bridger")
 
     legacy_package = re.compile(r"(?:qmodem(?:[-_][a-z0-9_.+-]*)?|luci-(?:app|i18n)-qmodem(?:[-_][a-z0-9_.+-]*)?|quectel[-_]cm(?:[-_][a-z0-9_.+-]*)?|modem[-_]scand|ubus[-_]at[-_]daemon|tom[-_]modem)", re.IGNORECASE)
@@ -1580,8 +1615,11 @@ def build_ota_manifest(
         pdata = json.load(pf)
     profiles_out: dict[str, dict] = {}
     dl_base = f"https://github.com/{repo}/releases/download/{tag}/"
+    kernel_only_skip = {
+        p.strip() for p in os.environ.get("REQUIRED_KERNEL_ONLY_PROFILE", "").split(",") if p.strip()
+    }
     for pid, pinfo in sorted((pdata.get("profiles") or {}).items()):
-        if not isinstance(pinfo, dict):
+        if not isinstance(pinfo, dict) or pid in kernel_only_skip:
             continue
         imgs = pinfo.get("images") or []
         picked = pick_ota_image(imgs, expected_meta)

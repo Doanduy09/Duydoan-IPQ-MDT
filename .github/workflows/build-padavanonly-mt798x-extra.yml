@@ -93,6 +93,8 @@ jobs:
           CONFIG_PACKAGE_luci=y
           CONFIG_PACKAGE_luci-theme-argon=y
           CONFIG_LUCI_LANG_vi=y
+          CONFIG_PACKAGE_kmod-mediatek_hnat=y
+          CONFIG_PACKAGE_mtk-smp=y
           CONFIG_TARGET_DEVICE_mediatek_filogic_DEVICE_netcore_n30-pro=y
           CONFIG_TARGET_DEVICE_mediatek_filogic_DEVICE_philips_hy3000=y
           CONFIG_TARGET_DEVICE_mediatek_filogic_DEVICE_imou_lc-hx3001=y
@@ -110,8 +112,15 @@ jobs:
           CONFIG_TARGET_DEVICE_mediatek_filogic_DEVICE_h3c_magic-nx30-pro-nmbm=y
           EOF
           make defconfig
+          grep -Fxq 'CONFIG_PACKAGE_kmod-mediatek_hnat=y' .config || { echo "::error::kmod-mediatek_hnat=y dropped by defconfig!" >&2; exit 1; }
+          ! grep -Eq '^CONFIG_PACKAGE_kmod-warp=(y|m)$' .config || { echo "::error::kmod-warp=(y|m) unexpectedly enabled alongside mt76!" >&2; exit 1; }
+          for p in netcore_n30-pro philips_hy3000 imou_lc-hx3001 ruijie_ew-6000gx-pro ruijie_ew-6000gx-pro-ubootmod tplink_wma301 tplink_wma301-ubootmod umi_uax3000e zbtlink_zbt-z8103ax-c-nmbm zbtlink_zbt-z8103ax-c-ubootmod yvr_x6 bt_r320 bt_rb300 cudy_tr3000-v1-256mb h3c_magic-nx30-pro-nmbm; do
+            grep -Fxq "CONFIG_TARGET_DEVICE_mediatek_filogic_DEVICE_${p}=y" .config || { echo "::error::Missing Padavanonly profile ${p} after defconfig!" >&2; exit 1; }
+          done
           make download -j8 || make download -j1 V=s
           make -j"$(nproc)" || make -j1 V=s
+          KCFG="$(ls -1 "$SRC"/build_dir/target-*/linux-mediatek_filogic/linux-6.6*/.config | head -n 1)"
+          grep -Eq '^CONFIG_NET_MEDIATEK_HNAT=(y|m)$' "$KCFG" || { echo "::error::CONFIG_NET_MEDIATEK_HNAT not enabled in kernel .config ($KCFG)!" >&2; exit 1; }
 
       - name: Save dl & ccache
         if: always() && env.WORK_DIR != ''
@@ -135,7 +144,22 @@ jobs:
             --stage-dir "$STAGE" \
             --target "mediatek/filogic" \
             --source-sha "$PAD_SHA" \
-            --version-number "Padavanonly-24.10-K6.6"
+            --version-number "Padavanonly-24.10-K6.6" \
+            --asset-prefix "Doanduy-Padavanonly-K6.6"
+          python3 - "$STAGE/profiles.json" <<'PYEOF'
+          import json, sys
+          expected = {
+              "netcore_n30-pro", "philips_hy3000", "imou_lc-hx3001",
+              "ruijie_ew-6000gx-pro", "ruijie_ew-6000gx-pro-ubootmod",
+              "tplink_wma301", "tplink_wma301-ubootmod", "umi_uax3000e",
+              "zbtlink_zbt-z8103ax-c-nmbm", "zbtlink_zbt-z8103ax-c-ubootmod",
+              "yvr_x6", "bt_r320", "bt_rb300", "cudy_tr3000-v1-256mb", "h3c_magic-nx30-pro-nmbm",
+          }
+          got = set(json.load(open(sys.argv[1], encoding="utf-8")).get("profiles", {}).keys())
+          missing = sorted(expected - got)
+          assert not missing, f"Missing staged Padavanonly profiles: {missing}"
+          print(f">> Verified all {len(expected)} Padavanonly profiles in profiles.json")
+          PYEOF
           TS="$(TZ=Asia/Ho_Chi_Minh date +%Y.%m.%d-%H%M)"
           DAY="$(TZ=Asia/Ho_Chi_Minh date +%Y.%m.%d)"
           TAG="Duydoan-MTWifi-Padavanonly-Extra-${TS}-r${{ github.run_number }}-a${{ github.run_attempt }}"

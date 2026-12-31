@@ -557,9 +557,19 @@ jobs:
 
           # 5) Explicit stack kmod check + export REQUIRED_DEVICE_PROFILE
           bash .github/scripts/inject-common-kmods.sh .config --check --stack "$EXPECTED_BUILD_STACK"
-          REQ_CSV=$(paste -sd, /tmp/final_profiles.txt)
+          : > /tmp/kernel_only_profiles.txt
+          cp /tmp/final_profiles.txt /tmp/sysupgrade_profiles.txt
+          if [ "${{ matrix.id }}" = "qualcomm-ipq807x" ] && grep -Fxq "oppo_ckb01" /tmp/final_profiles.txt; then
+            echo "oppo_ckb01" > /tmp/kernel_only_profiles.txt
+            grep -Fxv "oppo_ckb01" /tmp/final_profiles.txt > /tmp/sysupgrade_profiles.txt || true
+          fi
+          LC_ALL=C sort -u /tmp/sysupgrade_profiles.txt /tmp/kernel_only_profiles.txt > /tmp/union_profiles.txt
+          cmp -s /tmp/final_profiles.txt /tmp/union_profiles.txt || { echo "::error::profile split mismatch!" >&2; exit 1; }
+          REQ_CSV=$(paste -sd, /tmp/sysupgrade_profiles.txt)
+          REQ_K_CSV=$(paste -sd, /tmp/kernel_only_profiles.txt)
           echo "REQUIRED_DEVICE_PROFILE=$REQ_CSV" >> "$GITHUB_ENV"
-          echo ">> [PROFILE GATE] Enforcing $(wc -l < /tmp/final_profiles.txt) profile(s): $REQ_CSV"
+          echo "REQUIRED_KERNEL_ONLY_PROFILE=$REQ_K_CSV" >> "$GITHUB_ENV"
+          echo ">> [PROFILE GATE] Enforcing $(wc -l < /tmp/sysupgrade_profiles.txt) sysupgrade + $(wc -l < /tmp/kernel_only_profiles.txt) kernel-only profile(s): $REQ_CSV | kernel_only=$REQ_K_CSV"
           case "${{ matrix.id }}" in
             qualcomm-ipq50xx)
               grep -Fxq 'xiaomi_ax6000' /tmp/final_profiles.txt || { echo "::error::ipq50xx NSS missing xiaomi_ax6000" >&2; exit 1; }

@@ -165,10 +165,34 @@
     if (accel.includes("ppe")) {
       return { cls: "truth-ppe", label: "HW: PPE Offload" };
     }
-    if (/Rockchip|x86/i.test(key)) {
-      return { cls: "truth-sw", label: isEn ? "SW: NFT Offload" : "SW: NFT Offload" };
+    if (/Broadcom-BCM6755/i.test(key)) {
+      return { cls: "truth-ppe", label: "Hybrid: Broadcom BCM6755" };
     }
-    return { cls: "truth-sw", label: isEn ? "Driver: mt76 / NFT" : "Driver: mt76 / NFT" };
+    if (/ZLT-X28/i.test(key)) {
+      return { cls: "truth-ppe", label: "Hybrid: 5G CPE MT6890" };
+    }
+    if (/BCM4908|BCM685/i.test(key)) {
+      return { cls: "truth-sw", label: "SoC: Broadcom ARM64" };
+    }
+    if (/RTL9617|Realtek/i.test(key)) {
+      return { cls: "truth-sw", label: "SoC: Realtek PON" };
+    }
+    if (/Siflower|SF21/i.test(key)) {
+      return { cls: "truth-sw", label: "SoC: Siflower SF21" };
+    }
+    if (/IPQ806x|IPQ40xx/i.test(key)) {
+      return { cls: "truth-sw", label: "Driver: ath10k / NFT" };
+    }
+    if (/Padavanonly/i.test(key)) {
+      return { cls: "truth-hnat", label: "HW: MTK HNAT + WED" };
+    }
+    if (/MediaTek|Filogic|MT762|MT798/i.test(key)) {
+      return { cls: "truth-sw", label: "Driver: mt76 / NFT" };
+    }
+    if (/Rockchip|x86/i.test(key)) {
+      return { cls: "truth-sw", label: "SW: NFT Offload" };
+    }
+    return { cls: "truth-sw", label: "SW: OpenWrt NFT" };
   }
 
   function buildSmartPresets(target, lang) {

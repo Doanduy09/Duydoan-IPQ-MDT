@@ -111,6 +111,7 @@ def main(argv: list[str] | None = None) -> int:
         help="pid:Vendor:Model fallback metadata when profiles.json lacks a device",
     )
     ap.add_argument("--min-images", type=int, default=1, help="Fail closed if fewer firmware images staged")
+    ap.add_argument("--asset-prefix", default="", help="Optional Doanduy-* prefix to normalize staged image filenames")
     args = ap.parse_args(argv)
 
     stage = pathlib.Path(args.stage_dir)
@@ -146,6 +147,19 @@ def main(argv: list[str] | None = None) -> int:
             shutil.copy2(ep, stage / ep.name)
             extra_names.add(ep.name)
 
+    rename_map: dict[str, str] = {}
+    if args.asset_prefix:
+        apfx = args.asset_prefix.strip().rstrip("-")
+        for p in sorted(stage.iterdir()):
+            if not p.is_file() or p.name in SKIP_NAMES or p.name.startswith("Doanduy-"):
+                continue
+            new_name = f"{apfx}-{p.name}"
+            dst = stage / new_name
+            if dst.exists():
+                print(f"ERROR: asset prefix collision: {new_name}", file=sys.stderr)
+                return 1
+            p.rename(dst)
+            rename_map[p.name] = new_name
     staged_files = sorted(p for p in stage.iterdir() if p.is_file() and p.name not in SKIP_NAMES)
     if len(staged_files) < args.min_images:
         print(f"ERROR: staged only {len(staged_files)} image(s), required >= {args.min_images}", file=sys.stderr)
@@ -168,7 +182,8 @@ def main(argv: list[str] | None = None) -> int:
         for im in pinfo.get("images") or []:
             if not isinstance(im, dict):
                 continue
-            nm = str(im.get("name") or "").strip()
+            raw_nm = str(im.get("name") or "").strip()
+            nm = rename_map.get(raw_nm, raw_nm)
             if nm in sha_map and nm not in seen:
                 seen.add(nm)
                 imgs.append({
@@ -176,7 +191,8 @@ def main(argv: list[str] | None = None) -> int:
                     "type": str(im.get("type") or classify_type(nm)),
                     "sha256": sha_map[nm],
                 })
-        prefix = str(pinfo.get("image_prefix") or "").strip()
+        raw_prefix = str(pinfo.get("image_prefix") or "").strip()
+        prefix = f"{args.asset_prefix.strip().rstrip('-')}-{raw_prefix}" if (args.asset_prefix and raw_prefix and not raw_prefix.startswith("Doanduy-")) else raw_prefix
         if prefix:
             for nm in sorted(sha_map):
                 if nm not in seen and nm.startswith(prefix + "-") and not nm.lower().endswith(".apk"):

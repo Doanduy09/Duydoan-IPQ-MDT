@@ -10,11 +10,6 @@ on:
         required: false
         default: true
         type: boolean
-      stock_url:
-        description: "URL riêng tư tới file stock AP_RGOS 11.9(4) (.w hoặc mtd0-rootfs.raw) để xuất sẵn web.bin (tùy chọn)"
-        required: false
-        default: ""
-        type: string
 
 concurrency:
   group: duydoan-wrt-bcm6755-rg-ma2820
@@ -169,7 +164,7 @@ jobs:
           mkdir -p "$STAGE"
 
           CFE_SRC="openwrt/bin/targets/bcm6755/generic/openwrt-bcm6755-generic-ruijie_rg-ma2820t-initramfs-kernel.lz"
-          CFE_DST="$STAGE/openwrt-bcm6755-generic-ruijie_rg-ma2820t-initramfs-kernel.lz"
+          CFE_DST="$STAGE/${RELEASE_PREFIX}-bcm6755-generic-ruijie_rg-ma2820t-initramfs-kernel.lz"
           test -s "$CFE_SRC"
           python3 - "$CFE_SRC" <<'PYEOF'
           import pathlib, struct, sys
@@ -257,59 +252,182 @@ jobs:
           chmod 0755 "$KIT_ROOT/repack-from-stock.sh"
           bash -n "$KIT_ROOT/repack-from-stock.sh"
 
-          cat <<'EOF' > "$KIT_ROOT/README-VI.md"
-          # Ruijie RG-MA2820(T) — Bộ đóng gói Hybrid OpenWrt (10 giây, không cần compile)
+          printf '@echo off\r\npowershell.exe -NoProfile -ExecutionPolicy Bypass -File "%%~dp0FLASH-WINDOWS-1CLICK.ps1" -- %%*\r\nexit /b %%ERRORLEVEL%%\r\n' > "$KIT_ROOT/FLASH-WINDOWS-1CLICK.bat"
 
-          Broadcom BCM6755 yêu cầu driver Wi-Fi 6 (`wl.ko`) và Ethernet từ kernel RGOS 4.1.52 gốc của chính thiết bị.
-          Gói này đã biên dịch sẵn toàn bộ OpenWrt userspace (`root-bcm6755`), `led-traffic` và `ubinize`.
+          cat <<'EOF' > "$KIT_ROOT/FLASH-WINDOWS-1CLICK.ps1"
+          # Ruijie RG-MA2820(T) Local 1-Click Donor Repack & Safe EWEB Checker (Windows 11 + WSL)
+          $ErrorActionPreference = "Stop"
+          [Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false)
 
-          ## Cách tạo file `*-web.bin` và A/B `*-system.squashfs`
-          1. Sao lưu `mtd0-rootfs.raw` từ RG-MA2820(T) (hoặc dùng đúng firmware stock `AP_RGOS 11.9(4)` — **KHÔNG** dùng `RG-MA2820B R5.2.9`).
-          2. Trên Linux / WSL (Ubuntu/Debian):
-             ```bash
-             sudo apt install -y squashfs-tools rsync python3 python3-pip cpio
-             pip install --user ubi-reader
-             export PATH="$HOME/.local/bin:$PATH"
-             ./repack-from-stock.sh /duong-dan/mtd0-rootfs.raw r38-duydoan ./output-rg-ma2820t
-             python3 tools/rg-web-image.py inspect ./output-rg-ma2820t/RG-MA2820T-OpenWrt-Community-r38-duydoan-web.bin
-             ```
-          3. Kiểm tra `SHA256SUMS`, ưu tiên boot thử RAM qua UART/CFE trước khi nạp lên Flash.
+          $kitDir = Split-Path -Parent $MyInvocation.MyCommand.Path
+          $dryRun = $env:RG_MA2820_DRY_RUN -eq "1"
+          $rawArgs = @($args | Where-Object { $_ -ne "--" -and -not [string]::IsNullOrWhiteSpace($_) })
+          $stockPath = if ($rawArgs.Count -ge 1) { $rawArgs[0] } else { "" }
+
+          if (-not $stockPath) {
+            Write-Host "=== Ruijie RG-MA2820(T) Hybrid OpenWrt - Dong Goi Local 10s ===" -ForegroundColor Cyan
+            Write-Host "Chi dung stock AP_RGOS 11.9(4) dung cua RG-MA2820(T) (KHONG dung RG-MA2820B R5.2.9)." -ForegroundColor Yellow
+            $stockPath = (Read-Host "Keo-tha hoac nhap duong dan file stock (mtd0-rootfs.raw / .w)").Trim('"').Trim("'")
+          } else {
+            $stockPath = $stockPath.Trim('"').Trim("'")
+          }
+
+          if (-not (Test-Path -LiteralPath $stockPath -PathType Leaf)) {
+            Write-Host "[LOI] Khong tim thay file stock: $stockPath" -ForegroundColor Red
+            exit 1
+          }
+          $stockItem = Get-Item -LiteralPath $stockPath
+          if ($stockItem.Length -lt 8388608) {
+            Write-Host "[LOI] File stock qua nho ($($stockItem.Length) bytes < 8 MiB): $($stockItem.Name)" -ForegroundColor Red
+            exit 1
+          }
+          $headBytes = [byte[]]::new(256)
+          $fs = [System.IO.File]::OpenRead($stockItem.FullName)
+          try { $readLen = $fs.Read($headBytes, 0, $headBytes.Length) } finally { $fs.Close() }
+          $headText = [System.Text.Encoding]::ASCII.GetString($headBytes, 0, $readLen).ToLowerInvariant()
+          if ($headText -match '<!doctype|<html') {
+            Write-Host "[LOI] File dau vao la trang HTML, khong phai anh firmware/MTD!" -ForegroundColor Red
+            exit 1
+          }
+          Write-Host "[OK] Da nhan file stock: $($stockItem.FullName) ($($stockItem.Length) bytes)" -ForegroundColor Green
+
+          if ($dryRun) {
+            Write-Host "[DRY-RUN] Tham so hop le; bo qua WSL/repack." -ForegroundColor Cyan
+            exit 0
+          }
+
+          $wslCheck = $null
+          try { $wslCheck = & wsl.exe -e sh -c "echo WSL_READY" 2>&1 } catch { $wslCheck = $_.Exception.Message }
+          if ($LASTEXITCODE -ne 0 -or ($wslCheck -join " ") -notmatch "WSL_READY") {
+            Write-Host "[CHUA SAN SANG] May chua co WSL Ubuntu hoat dong (hoac dang cho khoi dong lai Windows)." -ForegroundColor Yellow
+            Write-Host "Huong dan:"
+            Write-Host "  1. Mo PowerShell (Administrator) chay: wsl --install -d Ubuntu"
+            Write-Host "  2. Khoi dong lai Windows neu he thong yeu cau, mo Ubuntu 1 lan de tao tai khoan."
+            Write-Host "  3. Chay lai FLASH-WINDOWS-1CLICK.bat voi file stock."
+            exit 2
+          }
+
+          $wslScript = @'
+          set -eu
+          KIT_WIN="$1"
+          STOCK_WIN="$2"
+          KIT_WSL="$(wslpath -a "$KIT_WIN")"
+          STOCK_WSL="$(wslpath -a "$STOCK_WIN")"
+          OUT_WSL="$KIT_WSL/output-rg-ma2820t"
+          VER="r38-duydoan"
+
+          missing=""
+          for pkg_cmd in "squashfs-tools:mksquashfs" "rsync:rsync" "python3:python3" "cpio:cpio"; do
+            pkg="${pkg_cmd%%:*}"; cmd="${pkg_cmd##*:}"
+            command -v "$cmd" >/dev/null 2>&1 || missing="$missing $pkg"
+          done
+          python3 -c "import venv, ensurepip" >/dev/null 2>&1 || missing="$missing python3-venv"
+          if [ -n "$missing" ]; then
+            echo ">> Thieu goi trong WSL:$missing"
+            sudo apt-get update && sudo apt-get install -y --no-install-recommends $missing
+          fi
+
+          VENV="$HOME/.cache/rg-ma2820-venv"
+          if [ ! -x "$VENV/bin/ubireader_extract_images" ]; then
+            echo ">> Dang cai ubi-reader vao venv rieng ($VENV)..."
+            python3 -m venv "$VENV"
+            "$VENV/bin/pip" install --quiet --no-cache-dir ubi-reader
+          fi
+          export UBIREADER_EXTRACT_IMAGES="$VENV/bin/ubireader_extract_images"
+          cd "$KIT_WSL"
+          ./repack-from-stock.sh "$STOCK_WSL" "$VER" "$OUT_WSL"
+
+          SYS_SQ="$OUT_WSL/rg-ma2820t-community-${VER}-system.squashfs"
+          REC_SQ="$OUT_WSL/rg-ma2820t-community-${VER}-recovery.squashfs"
+          WEB_BIN="$OUT_WSL/RG-MA2820T-OpenWrt-Community-${VER}-web.bin"
+          if [ -x "./tools/audit-community-images.sh" ]; then
+            ./tools/audit-community-images.sh "$SYS_SQ" "$REC_SQ"
+          fi
+          python3 ./tools/rg-web-image.py inspect "$WEB_BIN"
+          echo "=== KET QUA VA SHA256 ==="
+          ls -lh "$OUT_WSL"
+          sha256sum "$WEB_BIN" "$SYS_SQ" "$REC_SQ"
+          '@
+
+          $wslScriptLf = $wslScript.Replace("`r`n", "`n").Replace("`r", "`n")
+          $wslB64 = [Convert]::ToBase64String([System.Text.Encoding]::UTF8.GetBytes($wslScriptLf))
+          & wsl.exe -e sh -c 'echo "$1" | base64 -d | sh -s -- "$2" "$3"' _ $wslB64 $kitDir $stockItem.FullName
+          if ($LASTEXITCODE -ne 0) {
+            Write-Host "[LOI] Repack that bai (exit=$LASTEXITCODE)." -ForegroundColor Red
+            exit $LASTEXITCODE
+          }
+
+          $outDir = Join-Path $kitDir "output-rg-ma2820t"
+          $webBin = Join-Path $outDir "RG-MA2820T-OpenWrt-Community-r38-duydoan-web.bin"
+          Write-Host "`n[HOAN TAT] File da xuat tai: $outDir" -ForegroundColor Green
+          $routerIp = (Read-Host "Muon kiem tra nap qua RGOS EWEB? Nhap IP router (bo trong Enter de thoat)").Trim()
+          if (-not $routerIp) { exit 0 }
+          if ($routerIp -notmatch '^\d{1,3}(\.\d{1,3}){3}$') {
+            Write-Host "[LOI] IP khong hop le: $routerIp" -ForegroundColor Red
+            exit 1
+          }
+          $webSha = (Get-FileHash -Algorithm SHA256 -LiteralPath $webBin).Hash.ToLowerInvariant()
+          Write-Host ">> Chay upload-check toi http://$routerIp (SHA256: $webSha)..." -ForegroundColor Cyan
+          & wsl.exe -e sh -c 'KIT="$(wslpath -a "$1")"; WEB="$(wslpath -a "$2")"; python3 "$KIT/tools/rg-eweb.py" --host "$3" upload-check "$WEB"' _ $kitDir $webBin $routerIp
+          if ($LASTEXITCODE -ne 0) {
+            Write-Host "[CANH BAO] upload-check khong dat (exit=$LASTEXITCODE). KHONG nap flash!" -ForegroundColor Yellow
+            exit $LASTEXITCODE
+          }
+          Write-Host "`n[XAC NHAN NAP FLASH] Dich: http://$routerIp | Image: $webBin | SHA256: $webSha" -ForegroundColor Yellow
+          $confirm = Read-Host "Go chinh xac YES de nap len thiet bi (moi gia tri khac se huy)"
+          if ($confirm -cne "YES") {
+            Write-Host "Da huy nap flash. File san sang tai: $outDir" -ForegroundColor Cyan
+            exit 0
+          }
+          & wsl.exe -e sh -c 'KIT="$(wslpath -a "$1")"; WEB="$(wslpath -a "$2")"; python3 "$KIT/tools/rg-eweb.py" --host "$3" upload-flash "$WEB"' _ $kitDir $webBin $routerIp
+          $flashRc = $LASTEXITCODE
+          if ($flashRc -ne 0) {
+            Write-Host "[LOI] upload-flash that bai (exit=$flashRc)." -ForegroundColor Red
+            exit $flashRc
+          }
+          exit 0
           EOF
 
-          KIT_TAR="$STAGE/openwrt-bcm6755-generic-ruijie_rg-ma2820t-hybrid-kit.tar.gz"
-          tar -C "$BUILD_ROOT/kit-stage" --numeric-owner --owner=0 --group=0 -czpf "$KIT_TAR" rg-ma2820-hybrid-kit
-          ls -lh "$STAGE"
+          cat <<'EOF' > "$KIT_ROOT/README-VI.md"
+          # Ruijie RG-MA2820(T) — Bộ đóng gói Hybrid OpenWrt Local (10 giây, không cần compile)
 
-      - name: Optional Private Stock Donor Build (RG_MA2820_STOCK_URL)
-        env:
-          STOCK_URL: ${{ inputs.stock_url || secrets.RG_MA2820_STOCK_URL }}
-        run: |
-          set -euo pipefail
-          if [ -z "${STOCK_URL:-}" ]; then
-            echo ">> No stock_url / RG_MA2820_STOCK_URL configured; skipping proprietary donor web.bin assembly."
-            exit 0
+          Broadcom BCM6755 yêu cầu driver Wi-Fi 6 (`wl.ko`) và Ethernet từ kernel RGOS 4.1.52 gốc của chính thiết bị.
+          Vì lý do bản quyền và an toàn, hệ thống CI công khai **không** nhận URL donor hay tải lên firmware chứa `wl.ko` độc quyền.
+          Gói này đã biên dịch sẵn toàn bộ OpenWrt userspace (`root-bcm6755`), `led-traffic` và `ubinize` để bạn tự đóng gói tại máy trong ~10 giây.
+
+          ## Cách A — Windows 11 (1-Click qua WSL Ubuntu)
+          1. Giải nén tệp `*-hybrid-kit.tar.gz` (Windows 11: `tar -xzf ...-hybrid-kit.tar.gz` hoặc 7-Zip).
+          2. Kéo-thả tệp stock `mtd0-rootfs.raw` hoặc `AP_RGOS 11.9(4).w` (**KHÔNG** dùng `RG-MA2820B R5.2.9`) vào `FLASH-WINDOWS-1CLICK.bat`.
+          3. Script sẽ tự kiểm tra WSL, đóng gói `*-web.bin` + `*-system.squashfs` + `*-recovery.squashfs`, chạy `audit-community-images.sh` + `rg-web-image.py inspect` và in SHA-256.
+          4. Tùy chọn kiểm tra `rg-eweb.py upload-check` trước khi gõ `YES` để nạp `web.bin` qua RGOS Web UI.
+
+          ## Cách B — Linux / WSL trực tiếp
+          ```bash
+          sudo apt install -y squashfs-tools rsync python3 python3-venv cpio
+          python3 -m venv "$HOME/.cache/rg-ma2820-venv"
+          "$HOME/.cache/rg-ma2820-venv/bin/pip" install ubi-reader
+          export UBIREADER_EXTRACT_IMAGES="$HOME/.cache/rg-ma2820-venv/bin/ubireader_extract_images"
+          ./repack-from-stock.sh /duong-dan/mtd0-rootfs.raw r38-duydoan ./output-rg-ma2820t
+          python3 tools/rg-web-image.py inspect ./output-rg-ma2820t/RG-MA2820T-OpenWrt-Community-r38-duydoan-web.bin
+          ```
+
+          ## Nâng cấp khi đã chạy hệ A/B Hybrid
+          Chép `rg-ma2820t-community-r38-duydoan-system.squashfs` vào `/tmp` trên router và chạy:
+          ```sh
+          rg-ma2820-system-upgrade /tmp/rg-ma2820t-community-r38-duydoan-system.squashfs
+          ```
+          **KHÔNG** dùng `sysupgrade -n`. Giữ nguyên phân vùng `data` MTD gốc để bảo toàn hiệu chuẩn Wi-Fi.
+          EOF
+
+          find "$KIT_ROOT" -type f \( -name '*.sh' -o -name '*.py' -o -name '*.ps1' \) -exec sed -i 's/\r$//' {} +
+          if find "$KIT_ROOT" -type l | grep -q .; then
+            echo "::error::Symlink detected inside $KIT_ROOT; refusing to archive Windows-incompatible kit!" >&2
+            find "$KIT_ROOT" -type l -ls >&2
+            exit 1
           fi
-          STAGE="$BUILD_ROOT/release-stage"
-          DONOR="/tmp/private-donor.img"
-          DONOR_OUT="/tmp/donor-out"
-          rm -rf "$DONOR" "$DONOR_OUT"
-          trap 'shred -u "$DONOR" 2>/dev/null || rm -f "$DONOR"; rm -rf "$DONOR_OUT"' EXIT
-          curl -fsSL --retry 2 --max-time 300 -o "$DONOR" "$STOCK_URL"
-          cd "$SRC_DIR"
-          UBINIZE="$SRC_DIR/openwrt/staging_dir/host/bin/ubinize" \
-            UBIREADER_EXTRACT_IMAGES="/tmp/ubi-venv/bin/ubireader_extract_images" \
-            ./tools/build-community-from-stock.sh r38-duydoan "$DONOR_OUT" "$DONOR" "$RUNTIME_ROOT"
-          SYS_SQ="$DONOR_OUT/rg-ma2820t-community-r38-duydoan-system.squashfs"
-          REC_SQ="$DONOR_OUT/rg-ma2820t-community-r38-duydoan-recovery.squashfs"
-          WEB_BIN="$DONOR_OUT/RG-MA2820T-OpenWrt-Community-r38-duydoan-web.bin"
-          # Exact LEB limits: SYSTEM_LEBS=128 (16,252,928 B), RECOVERY_LEBS=256 (32,505,856 B)
-          test "$(stat -c%s "$SYS_SQ")" -le 16252928
-          test "$(stat -c%s "$REC_SQ")" -le 32505856
-          ./tools/audit-community-images.sh "$SYS_SQ" "$REC_SQ"
-          python3 ./tools/rg-web-image.py inspect "$WEB_BIN"
-          cp -f "$WEB_BIN" "$STAGE/openwrt-bcm6755-generic-ruijie_rg-ma2820t-squashfs-factory.bin"
-          cp -f "$SYS_SQ" "$STAGE/openwrt-bcm6755-generic-ruijie_rg-ma2820t-squashfs-sysupgrade.bin"
-          cp -f "$REC_SQ" "$STAGE/openwrt-bcm6755-generic-ruijie_rg-ma2820t-recovery.squashfs"
+
+          KIT_TAR="$STAGE/${RELEASE_PREFIX}-bcm6755-generic-ruijie_rg-ma2820t-hybrid-kit.tar.gz"
+          tar -C "$BUILD_ROOT/kit-stage" --numeric-owner --owner=0 --group=0 -czpf "$KIT_TAR" rg-ma2820-hybrid-kit
           ls -lh "$STAGE"
 
       - name: Generate profiles.json & sha256sums
@@ -362,7 +480,7 @@ jobs:
               "openwrt_commit": owrt_sha,
               "profiles": {
                   "ruijie_rg-ma2820t": {
-                      "image_prefix": "openwrt-bcm6755-generic-ruijie_rg-ma2820t",
+                      "image_prefix": "Doanduy-Broadcom-BCM6755-bcm6755-generic-ruijie_rg-ma2820t",
                       "supported_devices": ["ruijie,rg-ma2820t"],
                       "titles": [
                           {
@@ -405,9 +523,9 @@ jobs:
           - **Nguồn upstream**: [googlesky/RG-MA2820-OpenWrt-Community](https://github.com/googlesky/RG-MA2820-OpenWrt-Community) @ \`${COMMUNITY_FULL_SHA:0:8}\` (OpenWrt \`${OPENWRT_ACTUAL_SHA:0:8}\`)
           - **Cô lập hoàn toàn**: Bản vá tương thích kernel 4.1.52 (\`ubus\` & \`netifd SIOCBRADDBR\`) chỉ chạy trong nhánh build riêng này, không ảnh hưởng 779 router khác trên \`master\`.
           - **Tệp đính kèm**:
-            - \`*-hybrid-kit.tar.gz\`: Bộ đóng gói **10 giây** đã biên dịch sẵn \`root-bcm6755\` + \`led-traffic\` + \`ubinize\` (chạy \`./repack-from-stock.sh mtd0-rootfs.raw\` trên Linux/WSL).
+            - \`*-hybrid-kit.tar.gz\`: Bộ đóng gói **10 giây** đã biên dịch sẵn \`root-bcm6755\` + \`led-traffic\` + \`ubinize\` + **\`FLASH-WINDOWS-1CLICK.bat\`** (kéo-thả stock trên Windows 11/WSL hoặc chạy \`./repack-from-stock.sh mtd0-rootfs.raw\` trên Linux).
             - \`*-initramfs-kernel.lz\`: Ảnh CFE RAM-recovery (CPU/UART/SPI/NAND để cứu hộ & dump MTD).
-            - Nếu cấu hình \`RG_MA2820_STOCK_URL\` / \`stock_url\`: có sẵn \`*-factory.bin\` (web.bin), \`*-sysupgrade.bin\` (A/B system.squashfs) và \`*-recovery.squashfs\` đã kiểm định sạch \`audit-community-images.sh\`.
+            - **Bảo mật & bản quyền**: CI công khai không nhận URL donor và không phát hành firmware chứa \`wl.ko\` độc quyền; mọi thao tác lắp ráp \`*-web.bin\` + \`*-system.squashfs\` thực hiện 100% cục bộ trên máy chủ sở hữu thiết bị.
           - **Cảnh báo**: Chỉ dùng stock donor \`AP_RGOS 11.9(4)\` đúng của RG-MA2820(T). **Không** dùng \`RG-MA2820B R5.2.9\`. Luôn đối chiếu \`sha256sums\`.
           EOF
           gh release create "$TAG" "$STAGE"/* \
