@@ -164,13 +164,13 @@ jobs:
       actions: write
     steps:
       - name: Download MT798x artifacts
-        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90db78c811b0 # v4.3.0
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: recovery-mt798x-dhcpd
           path: stage
 
       - name: Download ZWRT U-Boot artifacts
-        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90db78c811b0 # v4.3.0
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: recovery-zwrt-uboot
           path: stage
