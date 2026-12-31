@@ -310,6 +310,17 @@ jobs:
               "Duydoan-WiFi7-QualcommBE-IPQ53xx-",
               "Duydoan-WiFi7-QualcommBE-IPQ53xx-Passwall-",
               "Duydoan-Broadcom-BCM6755-",
+              "Duydoan-OpenONU-Airoha-AN7581-",
+              "Duydoan-OpenONU-Airoha-AN7583-",
+              "Duydoan-OpenONU-Realtek-RTL9617C-",
+              "Duydoan-OpenONU-Broadcom-BCM685xx-",
+              "Duydoan-ZWRT-ZTE-ZX279131-",
+              "Duydoan-ZWRT-ZTE-ZX279128-",
+              "Duydoan-Master-Broadcom-BCM4908-",
+              "Duydoan-Master-Siflower-SF21-",
+              "Duydoan-Master-Qualcomm-IPQ806x-",
+              "Duydoan-5GCPE-ZLT-X28-",
+              "Duydoan-MTWifi-Padavanonly-Extra-",
           ]
           generated_tag = re.compile(r"(.+-)\d{4}\.\d{2}\.\d{2}-\d{4}(?:-r\d+-a\d+)?")
           run_in_tag = re.compile(r"-r(\d+)-a\d+$")
@@ -475,6 +486,12 @@ jobs:
               "ccache-v2-zte-zwrt-zte-zx279132-",
               "ccache-v2-bcm6755-rg-ma2820-",
               "dl-v2-bcm6755-rg-ma2820-",
+              "ccache-v2-openonu-",
+              "dl-v2-openonu-",
+              "ccache-v2-zte-extra-",
+              "ccache-v2-master-extra-",
+              "ccache-v2-padavanonly-extra-",
+              "dl-v2-padavanonly-",
               "dl-v2-shared-",
           ]
           # Longest-first prevents wrt-master-* or wrt612-filogic-* from colliding with passwall/mt7981/mt7986

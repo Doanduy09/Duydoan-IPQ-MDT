@@ -434,12 +434,148 @@ GROUP_SPECS: dict[str, dict] = {
         "passwall": False,
         "title_base": "[Hybrid · BCM6755] Ruijie RG-MA2820(T) Wi-Fi 6 (CFE RAM-Recovery + 10s Donor Repack Kit)",
     },
+    "Duydoan-OpenONU-Airoha-AN7581": {
+        "order": 33,
+        "family": "openonu-pon",
+        "family_label": "OpenONU Quang 10G/2.5G (K7.4 Zero-Blob)",
+        "short_label": "K7.4 · AN7581 PON",
+        "branch": "master",
+        "kernel": "7.4",
+        "accel": "Airoha AN7581 NPU + L2B PPE + XGS-PON Zero-Blob",
+        "passwall": False,
+        "title_base": "[K7.4 · OpenONU] Airoha AN7581 10G XGS-PON (Nokia/FiberHome/Gemtek/H3C · 14 Profiles)",
+    },
+    "Duydoan-OpenONU-Airoha-AN7583": {
+        "order": 34,
+        "family": "openonu-pon",
+        "family_label": "OpenONU Quang 10G/2.5G (K7.4 Zero-Blob)",
+        "short_label": "K7.4 · AN7583 PON",
+        "branch": "master",
+        "kernel": "7.4",
+        "accel": "Airoha AN7583 NPU + L2B PPE + XGS-PON Zero-Blob",
+        "passwall": False,
+        "title_base": "[K7.4 · OpenONU] Airoha AN7583 10G PON (Nokia MF / FiberHome / VSOL V2902A-S)",
+    },
+    "Duydoan-OpenONU-Realtek-RTL9617C": {
+        "order": 35,
+        "family": "openonu-pon",
+        "family_label": "OpenONU Quang 10G/2.5G (K7.4 Zero-Blob)",
+        "short_label": "K7.4 · RTL9617C PON",
+        "branch": "master",
+        "kernel": "7.4",
+        "accel": "Realtek RTL9617C Taroko PE0/PE1 + Wi-Fi WFO + 10G PON",
+        "passwall": False,
+        "title_base": "[K7.4 · OpenONU] Realtek RTL9617C Taurus 10G PON (Youhua/Tianyi · 10 FIT .itb)",
+    },
+    "Duydoan-OpenONU-Broadcom-BCM685xx": {
+        "order": 36,
+        "family": "openonu-pon",
+        "family_label": "OpenONU Quang 10G/2.5G (K7.4 Zero-Blob)",
+        "short_label": "K7.4 · BCM685xx PON",
+        "branch": "master",
+        "kernel": "7.4",
+        "accel": "Broadcom BCM68560 8-Core Runner GEN4 + 10G PON Zero-Blob",
+        "passwall": False,
+        "title_base": "[K7.4 · OpenONU] Broadcom BCM68560 Tianyi TEWA-1108V 2.5G + U-Boot 2026.07",
+    },
+    "Duydoan-ZWRT-ZTE-ZX279131": {
+        "order": 37,
+        "family": "zte-zwrt",
+        "family_label": "ZTE ONT & Router ZWRT (K7.3 NPU/PON)",
+        "short_label": "K7.3 · ZTE ZX279131",
+        "branch": "zte-zwrt",
+        "kernel": "7.3",
+        "accel": "ZTE ZX279131 Direct-PP GPON/XG-PON (4 Boards)",
+        "passwall": False,
+        "title_base": "[K7.3 · ZTE ZWRT] ZX279131 4 ONTs (Ruijie T60G / F4610U / F7610M0 / F7610U)",
+    },
+    "Duydoan-ZWRT-ZTE-ZX279128": {
+        "order": 38,
+        "family": "zte-zwrt",
+        "family_label": "ZTE ONT & Router ZWRT (K7.3 NPU/PON)",
+        "short_label": "K7.3 · ZTE ZX279128",
+        "branch": "zte-zwrt",
+        "kernel": "7.3",
+        "accel": "ZTE ZX279128S On-SoC PPE (ARMv7 Lean 8MiB)",
+        "passwall": False,
+        "title_base": "[K7.3 · ZTE ZWRT] ZX279128 ZXHN Z500 (ARMv7 Lean 8MiB)",
+    },
+    "Duydoan-Master-Broadcom-BCM4908": {
+        "order": 39,
+        "family": "master-extra",
+        "family_label": "Master Extra (BCM4908 / SF21 / IPQ806x)",
+        "short_label": "K6.18 · BCM4908",
+        "branch": "master",
+        "kernel": "6.18",
+        "accel": "Broadcom BCM4908 ARM64 + Software Flow Offload",
+        "passwall": False,
+        "title_base": "[K6.18 · BCM4908] ASUS GT-AX6000 / GT-AC5300 / Netgear RAXE500 / R8000P / C2300",
+    },
+    "Duydoan-Master-Siflower-SF21": {
+        "order": 40,
+        "family": "master-extra",
+        "family_label": "Master Extra (BCM4908 / SF21 / IPQ806x)",
+        "short_label": "K6.18 · Siflower SF21",
+        "branch": "master",
+        "kernel": "6.18",
+        "accel": "Siflower SF21 RISC-V + Software Flow Offload",
+        "passwall": False,
+        "title_base": "[K6.18 · Siflower SF21] Banana Pi BPI-RV2 (NAND + NOR)",
+    },
+    "Duydoan-Master-Qualcomm-IPQ806x": {
+        "order": 41,
+        "family": "master-extra",
+        "family_label": "Master Extra (BCM4908 / SF21 / IPQ806x)",
+        "short_label": "K6.18 · IPQ806x",
+        "branch": "master",
+        "kernel": "6.18",
+        "accel": "Qualcomm IPQ806x Dual-Core (35 Wi-Fi 5 Classics, Lean)",
+        "passwall": False,
+        "title_base": "[K6.18 · IPQ806x] Qualcomm Wi-Fi 5 Classics (35 Boards, Lean No-PassWall)",
+    },
+    "Duydoan-5GCPE-ZLT-X28": {
+        "order": 42,
+        "family": "5g-cpe-hybrid",
+        "family_label": "5G CPE Hybrid (MT6890)",
+        "short_label": "5G CPE · ZLT X28",
+        "branch": "master",
+        "kernel": "4.19 / 23.05.5",
+        "accel": "MediaTek MT6890 5G CPE + x28-telephony SMS/Band-Lock (QEMU PASS)",
+        "passwall": True,
+        "title_base": "[5G CPE · MT6890] ZLT X28 & X28 PRO (OpenWrt 23.05.5 Hybrid Kit)",
+    },
+    "Duydoan-MTWifi-Padavanonly-Extra": {
+        "order": 43,
+        "family": "filogic-2410",
+        "family_label": "MediaTek Filogic 24.10 (K6.6 mt_wifi NMBM)",
+        "short_label": "K6.6 · Padavanonly",
+        "branch": "master",
+        "kernel": "6.6",
+        "accel": "MediaTek mt_wifi + HNAT/PPE + NMBM (15 Extra Retail Boards)",
+        "passwall": False,
+        "title_base": "[K6.6 · mt_wifi NMBM] Padavanonly Filogic Extra (15 Retail MT7981/86)",
+    },
 }
 
 # Friendly search aliases for popular devices (matched case-insensitively)
 DEVICE_ALIASES: dict[str, list[str]] = {
     "airoha_en7523-ax3000-router": ["EN7523", "Airoha EN7523", "EN7529", "AX3000 EN7523"],
     "ruijie_rg-ma2820t": ["RG-MA2820", "RG-MA2820T", "MA2820", "MA2820T", "Ruijie MA2820", "BCM6755", "BCM47622"],
+    "nokia_xg-040g-md-ubi": ["XG-040G-MD", "Nokia XG-040G", "AN7581", "XGS-PON", "OpenONU"],
+    "gemtek_xg2010g": ["XG2010G", "Gemtek XG2010G", "AN7581", "10G PON", "OpenONU"],
+    "vsol_v2902a-s": ["V2902A-S", "VSOL V2902A", "AN7583", "10G SFP+", "OpenONU"],
+    "tianyi_tewa_1108v": ["TEWA-1108V", "BCM68560", "BCM685xx", "10G PON", "OpenONU"],
+    "youhua_pt1570_h10_ct_2p5g": ["PT1570", "RTL9617C", "Taurus", "OpenONU"],
+    "ruijie_t60g": ["Ruijie T60G", "T60G", "ZX279131", "ZWRT"],
+    "zte_f4610u": ["F4610U", "ZXHN F4610U", "ZX279131", "ZWRT"],
+    "zte_zxhn-z500": ["Z500", "ZXHN Z500", "ZX279128", "ZWRT"],
+    "asus_gt-ax6000": ["GT-AX6000", "BCM4908", "ROG Rapture"],
+    "netgear_r7800": ["R7800", "Nighthawk X4S", "IPQ8065", "IPQ806x"],
+    "zlt_x28": ["ZLT X28", "ZLT X28 PRO", "Tozed X28", "MT6890", "5G CPE X28"],
+    "ruijie_ew-6000gx-pro": ["EW-6000GX Pro", "EW6000GX", "Padavanonly"],
+    "netcore_n30-pro": ["Netcore N30 Pro", "N30 Pro", "Padavanonly"],
+    "zbtlink_zbt-z8102ax-v2-emmc": ["ZBT-Z8102AX V2 eMMC", "Z8102AX V2", "5G CPE Dual M.2"],
+    "tplink_eap650-wall-v1": ["EAP650-Wall", "EAP650 Wall v1", "TP-Link Wall"],
     "zte_g7716v6": ["G7716V6", "ZXHN G7716V6", "Wi-Fi 7", "QCN9224", "FTTR", "ZWRT"],
     "zte_g100l-17n5": ["G100L-17N5", "MT7993", "Wi-Fi 7", "ZX279051", "ZWRT"],
     "zte_g7615tv2": ["G7615TV2", "ZXHN G7615TV2", "ZWRT"],
@@ -732,7 +868,7 @@ def classify_file(name: str, img_type: str = "") -> str:
         return "combined-efi"
     if "combined" in low:
         return "combined"
-    if "factory" in low or "-firmware." in low:
+    if "factory" in low or "-firmware." in low or "tclinux" in low or low.endswith((".chk", ".trx")):
         return "factory"
     if "recovery" in low:
         return "recovery"
@@ -742,7 +878,7 @@ def classify_file(name: str, img_type: str = "") -> str:
         return "fip"
     if "preloader" in low:
         return "preloader"
-    if "uboot" in low or "u-boot" in low:
+    if "uboot" in low or "u-boot" in low or "tcboot" in low:
         return "uboot"
     if "rootfs" in low or "rootfs0" in low:
         return "rootfs"
@@ -1328,6 +1464,11 @@ FLASH_PROFILES: dict[str, dict[str, str]] = {
         "stock": "Do Broadcom BCM6755 giữ driver Wi-Fi 6 (wl.ko) từ RGOS 4.1.52 gốc: (1) Sao lưu mtd0-rootfs.raw qua UART/CFE RAM-recovery ({stock_file}) hoặc dùng đúng bản stock AP_RGOS 11.9(4). (2) Giải nén {upg_file} trên Linux/WSL rồi chạy './repack-from-stock.sh mtd0-rootfs.raw' (~10 giây, không cần compile) để xuất web.bin và A/B system.squashfs.",
         "upgrade": "Khi đã chạy hệ A/B Hybrid trên RG-MA2820(T), dùng lệnh rg-ma2820-system-upgrade với tệp *-system.squashfs mới tạo từ Hybrid Repack Kit ({upg_file}). Giữ nguyên phân vùng data MTD gốc để bảo toàn hiệu chuẩn Wi-Fi.",
     },
+    "zlt_x28_hybrid": {
+        "badge": "5G CPE MT6890 Hybrid · OpenWrt 23.05.5 (QEMU PASS)",
+        "stock": "ZLT X28 / X28 PRO (MediaTek MT6890) giữ kernel vendor 4.19.205 & modem 5G gốc: (1) Tải bộ {stock_file} (đã kiểm thử khởi động QEMU + gói x28-* khóa band 5G, SMS). (2) Dùng công cụ mralinp/x28-flasher kết hợp bản sao lưu của chính thiết bị để lắp ráp và nạp an toàn.",
+        "upgrade": "Cập nhật bằng công cụ x28-flasher hoặc ảnh ký số mới sinh từ bộ Hybrid Kit ({upg_file}). Không tắt nguồn khi đang ghi slot A/B.",
+    },
     "bananapi_initramfs": {
         "badge": "DIP Boot Switch · U-Boot Initramfs → LuCI",
         "stock": "Kiểm tra công tắc DIP Boot Switch trên mạch, nạp tệp tạm {stock_file} qua U-Boot TFTP/Menu để khởi động vào OpenWrt RAM (http://192.168.1.1), sau đó BẮT BUỘC vào LuCI nạp tiếp tệp {upg_file} để lưu vĩnh viễn.",
@@ -1574,6 +1715,9 @@ def build_flash_and_warnings(
     elif pid == "ruijie_rg-ma2820t":
         profile = "ruijie_rg_ma2820t_hybrid"
         critical = "Bản Hybrid Broadcom BCM6755 (googlesky/RG-MA2820-OpenWrt-Community): CHỈ dùng stock donor AP_RGOS 11.9(4) đúng của RG-MA2820(T) để repack — TUYỆT ĐỐI KHÔNG dùng firmware RG-MA2820B R5.2.9 (lệch kích thước filestruct). Nên boot thử RAM trước và giữ cáp UART 3.3V khi chuyển đổi lần đầu."
+    elif pid == "zlt_x28":
+        profile = "zlt_x28_hybrid"
+        critical = "5G CPE ZLT X28 / X28 PRO (MT6890): gói Hybrid Kit KHÔNG chứa modem blob độc quyền; bắt buộc sao lưu gốc và dùng x28-flasher để lắp ráp."
     elif pid == "linksys_e8450-ubi":
         profile = "linksys_e8450_ubi"
         critical = "Bản UBI (.itb) BẮT BUỘC máy Linksys E8450 / Belkin RT3200 đã chạy UBI Installer (>= v1.1.0) trước — KHÔNG nạp trực tiếp từ firmware gốc của hãng!"
@@ -1853,7 +1997,7 @@ def _is_firmware_asset_name(name: str) -> bool:
     low = str(name or "").lower()
     if not low or ORPHAN_RAM_BL2_RE.search(low):
         return False
-    return low.endswith((".bin", ".itb", ".ubi", ".img.gz", ".lz", "-hybrid-kit.tar.gz", ".squashfs"))
+    return low.endswith((".bin", ".itb", ".ubi", ".img.gz", ".lz", ".uimage", ".chk", ".trx", "-hybrid-kit.tar.gz", ".squashfs"))
 
 
 def _compute_release_baseline(counts: list[int]) -> int:
@@ -1927,9 +2071,9 @@ def _custom_asset_stem(name: str) -> str:
         "-squashfs-combined-efi.img.gz", "-squashfs-combined.img.gz",
         "-combined-efi.img.gz", "-combined.img.gz",
         "-squashfs-factory.bin", "-squashfs-factory.ubi", "-factory.bin", "-factory.ubi",
-        "-initramfs-kernel.bin", "-initramfs-kernel.lz", "-initramfs.itb", "-initramfs.bin",
+        "-initramfs-kernel.bin", "-initramfs-kernel.lz", "-initramfs.itb", "-initramfs.bin", "-initramfs.uimage",
         "-hybrid-kit.tar.gz", "-system.squashfs", "-recovery.squashfs",
-        ".bin", ".itb", ".ubi", ".img.gz", ".lz",
+        ".bin", ".itb", ".ubi", ".img.gz", ".lz", ".uimage", ".chk", ".trx",
     ):
         if s.lower().endswith(suf):
             s = s[:-len(suf)]

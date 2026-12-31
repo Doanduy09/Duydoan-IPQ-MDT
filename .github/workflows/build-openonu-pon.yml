@@ -1,0 +1,345 @@
+# SPDX-License-Identifier: MIT
+name: "[1-Build] 09 - OpenONU 10G/2.5G PON Gateways (AN7581/AN7583 + RTL9617C + BCM685xx | K7.4 Zero-Blob)"
+run-name: "[1-Build] OpenONU PON Fleet · target=${{ inputs.target || 'all' }} (Linux 7.4 Zero-Blob)"
+
+on:
+  workflow_dispatch:
+    inputs:
+      target:
+        description: "Chọn dòng chip PON (all = cả 4 nền tảng, 28 profiles)"
+        required: true
+        default: "all"
+        type: choice
+        options:
+          - all
+          - airoha-an7581
+          - airoha-an7583
+          - realtek-rtl9617c
+          - broadcom-bcm685xx
+      release:
+        description: "Phát hành lên GitHub Releases & cập nhật Portal"
+        required: false
+        default: true
+        type: boolean
+
+concurrency:
+  group: duydoan-wrt-openonu-pon-${{ inputs.target || 'all' }}
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+  actions: write
+
+jobs:
+  plan:
+    name: "Plan OpenONU PON Matrix"
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.set-matrix.outputs.matrix }}
+    steps:
+      - id: set-matrix
+        env:
+          TARGET: ${{ inputs.target || 'all' }}
+        run: |
+          python3 - <<'PYEOF' > matrix.json
+          import json, os
+          t = os.environ.get("TARGET", "all")
+          items = [
+              {"id": "airoha-an7581", "label": "Airoha AN7581 (14 profiles)", "target_str": "airoha/an7581", "bin_dir": "bin/targets/airoha/an7581", "tag_prefix": "Duydoan-OpenONU-Airoha-AN7581", "title": "[K7.4 · OpenONU Zero-Blob] Airoha AN7581 10G XGS-PON (14 Profiles)"},
+              {"id": "airoha-an7583", "label": "Airoha AN7583 (3 profiles incl. VSOL)", "target_str": "airoha/an7583", "bin_dir": "bin/targets/airoha/an7583", "tag_prefix": "Duydoan-OpenONU-Airoha-AN7583", "title": "[K7.4 · OpenONU Zero-Blob] Airoha AN7583 10G PON (Nokia/FiberHome/VSOL)"},
+              {"id": "realtek-rtl9617c", "label": "Realtek RTL9617C Taurus (10 FIT .itb)", "target_str": "rtl9617c/generic", "bin_dir": "bin/targets/rtl9617c/generic", "tag_prefix": "Duydoan-OpenONU-Realtek-RTL9617C", "title": "[K7.4 · OpenONU Zero-Blob] Realtek RTL9617C Taurus 10G PON (10 FIT .itb)"},
+              {"id": "broadcom-bcm685xx", "label": "Broadcom BCM685xx (Tianyi TEWA-1108V)", "target_str": "bcmbca/generic", "bin_dir": "bin/targets/bcmbca/generic", "tag_prefix": "Duydoan-OpenONU-Broadcom-BCM685xx", "title": "[K7.4 · OpenONU Zero-Blob] Broadcom BCM68560 TEWA-1108V 2.5G + U-Boot"},
+          ]
+          sel = items if t == "all" else [x for x in items if x["id"] == t]
+          print(json.dumps({"include": sel}))
+          PYEOF
+          echo "matrix=$(cat matrix.json)" >> "$GITHUB_OUTPUT"
+
+  build:
+    name: "Build ${{ matrix.label }}"
+    needs: plan
+    runs-on: ubuntu-24.04
+    timeout-minutes: 240
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJson(needs.plan.outputs.matrix) }}
+    env:
+      OPENONU_REPO: https://github.com/OpenONU/OpenONU.git
+      OPENONU_PIN: aef5fc5599e4bac2e1719e279bd0cce956f18c8a
+    steps:
+      - name: Checkout Duydoan helper scripts (.github only)
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          sparse-checkout: .github
+
+      - name: Free Disk & Install Build Dependencies
+        env:
+          DEBIAN_FRONTEND: noninteractive
+        run: |
+          set -euo pipefail
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/lib/android /usr/local/share/boost /opt/hostedtoolcache/CodeQL /usr/local/share/powershell /usr/share/chromium || true
+          sudo docker image prune --all --force || true
+          sudo apt-get -qq update
+          sudo apt-get -qq install -y --no-install-recommends \
+            build-essential clang llvm lld dwarves flex bison g++ gawk gettext git \
+            libncurses-dev libssl-dev libelf-dev libdw-dev libzstd-dev zlib1g-dev \
+            python3-dev python3-setuptools python3-pyelftools swig rsync unzip \
+            wget curl file time xsltproc zstd xz-utils cmake ninja-build pkg-config \
+            cpio bc kmod libgnutls28-dev uuid-dev device-tree-compiler gcc-aarch64-linux-gnu ccache ca-certificates
+          mkdir -p "$RUNNER_TEMP/openonu-work"
+          echo "WORK_DIR=$RUNNER_TEMP/openonu-work" >> "$GITHUB_ENV"
+
+      - name: Setup Rust (for RTL9617C / BCM685xx)
+        if: matrix.id == 'broadcom-bcm685xx' || matrix.id == 'realtek-rtl9617c'
+        run: |
+          set -euo pipefail
+          if ! command -v rustup >/dev/null 2>&1; then
+            curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal
+            echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+            export PATH="$HOME/.cargo/bin:$PATH"
+          fi
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+          rustup target add aarch64-unknown-linux-musl
+
+      - name: Clone OpenONU/OpenONU (Pinned)
+        run: |
+          set -euo pipefail
+          SRC="$WORK_DIR/src"
+          rm -rf "$SRC"
+          git clone --depth 1 --branch main "$OPENONU_REPO" "$SRC"
+          ACTUAL="$(git -C "$SRC" rev-parse HEAD)"
+          echo "OPENONU_SHA=$ACTUAL" >> "$GITHUB_ENV"
+          echo "SRC=$SRC" >> "$GITHUB_ENV"
+          echo ">> OpenONU HEAD: $ACTUAL (pin: $OPENONU_PIN)"
+
+      - name: Restore dl & ccache
+        uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5
+        with:
+          path: |
+            ${{ env.WORK_DIR }}/src/dl
+            ${{ env.WORK_DIR }}/ccache
+          key: ccache-v2-openonu-${{ matrix.id }}-${{ env.OPENONU_SHA }}-${{ github.run_id }}
+          restore-keys: |
+            ccache-v2-openonu-${{ matrix.id }}-
+            dl-v2-openonu-
+
+      - name: Build BCM685xx Pure-Source Rust Companions (Factory + Migration Tools)
+        if: matrix.id == 'broadcom-bcm685xx'
+        run: |
+          set -euo pipefail
+          cd "$SRC"
+          ./scripts/build-bcm685xx-companions.sh --mode rust --out "$WORK_DIR/companions" --workdir "/tmp/bcm685xx-companions"
+          install -Dm0755 "$WORK_DIR/companions/bcm685xx-factory-aarch64-static" "$SRC/files/usr/sbin/bcm685xx-factory"
+          ls -lh "$WORK_DIR/companions"
+
+      - name: Update, Patch & Install Feeds
+        run: |
+          set -euo pipefail
+          cd "$SRC"
+          ./scripts/feeds update -a
+          if [ -f scripts/patch-feeds.py ]; then
+            python3 scripts/patch-feeds.py --strict
+          fi
+          ./scripts/feeds update -i
+          ./scripts/feeds install -a
+          if [ -f feeds/packages/lang/rust/Makefile ]; then
+            sed -i 's/download-ci-llvm=true/download-ci-llvm=if-unchanged/g' feeds/packages/lang/rust/Makefile
+          fi
+
+      - name: Configure Target (${{ matrix.id }})
+        run: |
+          set -euo pipefail
+          cd "$SRC"
+          ID="${{ matrix.id }}"
+          if [ "$ID" = "airoha-an7581" ]; then
+            sed -i '/^[[:space:]]*ARTIFACT\//d; /^[[:space:]]*ARTIFACTS[[:space:]]*:=/d' target/linux/airoha/image/an7581.mk
+            DEVS="nokia_xg-040g-md-ubi nokia_xg-040g-md-ubi-usb-sfp nokia_xg-040g-tf-ubi gemtek_xg2010g fiberhome_hg5382a fiberhome_hg5585f-ct fiberhome_hg5585f-cu fiberhome_hg5585f-ct-usb-sfp fiberhome_hg5585f-cu-usb-sfp fiberhome_an4475-g2 znxt_zn504xg-d znxt_zn515xg-d unionman_ung00a h3c_hm2004-du"
+            {
+              echo "CONFIG_TARGET_airoha=y"
+              echo "CONFIG_TARGET_airoha_an7581=y"
+              echo "CONFIG_TARGET_MULTI_PROFILE=y"
+              echo "CONFIG_TARGET_PER_DEVICE_ROOTFS=y"
+              echo "CONFIG_TARGET_ROOTFS_INITRAMFS=y"
+              echo "CONFIG_TARGET_ROOTFS_SQUASHFS=y"
+              echo "CONFIG_JSON_OVERVIEW_IMAGE_INFO=y"
+              for d in $DEVS; do
+                echo "CONFIG_TARGET_DEVICE_airoha_an7581_DEVICE_${d}=y"
+                echo "CONFIG_TARGET_DEVICE_PACKAGES_airoha_an7581_DEVICE_${d}=\"\""
+              done
+              cat configs/common.config
+              echo "CONFIG_LUCI_LANG_vi=y"
+            } > .config
+            make defconfig
+            sed -i -E 's/^(CONFIG_PACKAGE_(u-boot-|uboot-airoha|arm-trusted-firmware|trusted-firmware-a)[^=]*)=.*/# \1 is not set/' .config
+            make defconfig
+          elif [ "$ID" = "airoha-an7583" ]; then
+            sed -i '/preloader\.bin\|bl31-uboot\.fip/d' target/linux/airoha/image/an7583.mk
+            VSOL_LEAN="-dae -dae-geoip -dae-geosite -honk -luci-app-dae -luci-app-honk -luci-lib-daeuniverse -luci-i18n-daeuniverse-zh-cn -v2ray-geoip -v2ray-geosite -tailscale -samba4-server -luci-app-samba4 -luci-i18n-samba4-zh-cn -wsdd2 -luci-app-hd-idle -luci-i18n-hd-idle-zh-cn -kmod-usb3 -kmod-usb-storage -kmod-usb-storage-uas -kmod-usb-storage-extras -usbutils -kmod-fs-ntfs3 -kmod-fs-exfat -kmod-fs-vfat -kmod-fs-ext4 -e2fsprogs"
+            {
+              echo "CONFIG_TARGET_airoha=y"
+              echo "CONFIG_TARGET_airoha_an7583=y"
+              echo "CONFIG_TARGET_MULTI_PROFILE=y"
+              echo "CONFIG_TARGET_PER_DEVICE_ROOTFS=y"
+              echo "CONFIG_TARGET_ROOTFS_INITRAMFS=y"
+              echo "CONFIG_TARGET_ROOTFS_SQUASHFS=y"
+              echo "CONFIG_JSON_OVERVIEW_IMAGE_INFO=y"
+              echo "CONFIG_TARGET_DEVICE_airoha_an7583_DEVICE_nokia_xg-040g-mf-ubi=y"
+              echo "CONFIG_TARGET_DEVICE_PACKAGES_airoha_an7583_DEVICE_nokia_xg-040g-mf-ubi=\"\""
+              echo "CONFIG_TARGET_DEVICE_airoha_an7583_DEVICE_fiberhome_hg5580a-ubi=y"
+              echo "CONFIG_TARGET_DEVICE_PACKAGES_airoha_an7583_DEVICE_fiberhome_hg5580a-ubi=\"\""
+              echo "CONFIG_TARGET_DEVICE_airoha_an7583_DEVICE_vsol_v2902a-s=y"
+              echo "CONFIG_TARGET_DEVICE_PACKAGES_airoha_an7583_DEVICE_vsol_v2902a-s=\"${VSOL_LEAN}\""
+              cat configs/common.config
+              echo "CONFIG_LUCI_LANG_vi=y"
+            } > .config
+            make defconfig
+            sed -i -E 's/^(CONFIG_PACKAGE_u-boot-an7583_(nokia_xg-040g-mf|rfb))=.*/# \1 is not set/' .config
+            make defconfig
+          elif [ "$ID" = "realtek-rtl9617c" ]; then
+            FXS_UI="luci-app-rtl9617c-fxs luci-i18n-rtl9617c-fxs-zh-cn"
+            FTTR_UI="openwrt-fttr luci-app-fttr luci-i18n-fttr-zh-cn"
+            {
+              echo "CONFIG_TARGET_rtl9617c=y"
+              echo "CONFIG_TARGET_rtl9617c_generic=y"
+              echo "CONFIG_TARGET_MULTI_PROFILE=y"
+              echo "CONFIG_TARGET_PER_DEVICE_ROOTFS=y"
+              echo "CONFIG_TARGET_ROOTFS_INITRAMFS=y"
+              echo "CONFIG_TARGET_ROOTFS_SQUASHFS=y"
+              echo "CONFIG_JSON_OVERVIEW_IMAGE_INFO=y"
+              echo "CONFIG_TARGET_DEVICE_rtl9617c_generic_DEVICE_youhua_pt1500_h10_2p5g=y"
+              echo "CONFIG_TARGET_DEVICE_PACKAGES_rtl9617c_generic_DEVICE_youhua_pt1500_h10_2p5g=\"${FXS_UI}\""
+              echo "CONFIG_TARGET_DEVICE_rtl9617c_generic_DEVICE_youhua_pt1500_h01_2p5g=y"
+              echo "CONFIG_TARGET_DEVICE_PACKAGES_rtl9617c_generic_DEVICE_youhua_pt1500_h01_2p5g=\"\""
+              echo "CONFIG_TARGET_DEVICE_rtl9617c_generic_DEVICE_youhua_pt1570_h10_cu_2p5g=y"
+              echo "CONFIG_TARGET_DEVICE_PACKAGES_rtl9617c_generic_DEVICE_youhua_pt1570_h10_cu_2p5g=\"${FXS_UI}\""
+              echo "CONFIG_TARGET_DEVICE_rtl9617c_generic_DEVICE_youhua_pt1570_h10_ct_2p5g=y"
+              echo "CONFIG_TARGET_DEVICE_PACKAGES_rtl9617c_generic_DEVICE_youhua_pt1570_h10_ct_2p5g=\"${FXS_UI}\""
+              echo "CONFIG_TARGET_DEVICE_rtl9617c_generic_DEVICE_youhua_pt1570_r10_4ge=y"
+              echo "CONFIG_TARGET_DEVICE_PACKAGES_rtl9617c_generic_DEVICE_youhua_pt1570_r10_4ge=\"\""
+              echo "CONFIG_TARGET_DEVICE_rtl9617c_generic_DEVICE_tianyi_tyfca1_2p5g=y"
+              echo "CONFIG_TARGET_DEVICE_PACKAGES_rtl9617c_generic_DEVICE_tianyi_tyfca1_2p5g=\"\""
+              echo "CONFIG_TARGET_DEVICE_rtl9617c_generic_DEVICE_tianyi_tyfza1_2p5g=y"
+              echo "CONFIG_TARGET_DEVICE_PACKAGES_rtl9617c_generic_DEVICE_tianyi_tyfza1_2p5g=\"${FXS_UI} ${FTTR_UI}\""
+              echo "CONFIG_TARGET_DEVICE_rtl9617c_generic_DEVICE_tianyi_tyfza1_4ge=y"
+              echo "CONFIG_TARGET_DEVICE_PACKAGES_rtl9617c_generic_DEVICE_tianyi_tyfza1_4ge=\"${FXS_UI} ${FTTR_UI}\""
+              echo "CONFIG_TARGET_DEVICE_rtl9617c_generic_DEVICE_tianyi_tyfza1_2p5g_asic=y"
+              echo "CONFIG_TARGET_DEVICE_PACKAGES_rtl9617c_generic_DEVICE_tianyi_tyfza1_2p5g_asic=\"${FXS_UI} ${FTTR_UI}\""
+              echo "CONFIG_TARGET_DEVICE_rtl9617c_generic_DEVICE_tianyi_tyfza1_4ge_asic=y"
+              echo "CONFIG_TARGET_DEVICE_PACKAGES_rtl9617c_generic_DEVICE_tianyi_tyfza1_4ge_asic=\"${FXS_UI} ${FTTR_UI}\""
+              cat configs/rtl9617c.config
+              echo "CONFIG_LUCI_LANG_vi=y"
+            } > .config
+            make defconfig
+          elif [ "$ID" = "broadcom-bcm685xx" ]; then
+            {
+              cat configs/bcm685xx.config
+              echo "CONFIG_JSON_OVERVIEW_IMAGE_INFO=y"
+              echo "CONFIG_LUCI_LANG_vi=y"
+            } > .config
+            make defconfig
+          fi
+          grep -q '^CONFIG_LINUX_7_4=y' .config
+
+      - name: Download & Compile OpenONU (${{ matrix.id }})
+        env:
+          CCACHE_DIR: ${{ env.WORK_DIR }}/ccache
+        run: |
+          set -euo pipefail
+          mkdir -p "$CCACHE_DIR"
+          cd "$SRC"
+          make download -j8 || make download -j1 V=s
+          find dl -size -1024c -exec ls -l {} + || true
+          env -u CI -u GITHUB_ACTIONS make -j"$(nproc)" || env -u CI -u GITHUB_ACTIONS make -j1 V=s
+
+      - name: Save dl & ccache
+        if: always() && env.WORK_DIR != ''
+        uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5
+        with:
+          path: |
+            ${{ env.WORK_DIR }}/src/dl
+            ${{ env.WORK_DIR }}/ccache
+          key: ccache-v2-openonu-${{ matrix.id }}-${{ env.OPENONU_SHA }}-${{ github.run_id }}
+
+      - name: RTL9617C U-Boot Memory Window Binary Gate (<48 MiB .itb & <16 MiB Kernel)
+        if: matrix.id == 'realtek-rtl9617c'
+        run: |
+          set -euo pipefail
+          python3 - "$SRC/bin/targets/rtl9617c/generic" <<'PYEOF'
+          import glob, gzip, os, struct, sys
+          bdir = sys.argv[1]
+          MAX_ITB, MAX_KERNEL = 48 * 1024 * 1024, 16 * 1024 * 1024
+          itbs = sorted(glob.glob(os.path.join(bdir, "*.itb")))
+          assert len(itbs) >= 10, f"Expected >= 10 .itb files, got {len(itbs)}"
+          for p in itbs:
+              sz = os.path.getsize(p)
+              assert sz < MAX_ITB, f"ITB exceeds 48 MiB U-Boot window: {p} ({sz}B)"
+          def parse_fit(d):
+              magic, _, off_s, off_str, _, _, _, _, _, sz_s = struct.unpack(">10I", d[:40])
+              assert magic == 0xd00dfeed
+              def gs(o): return d[off_str+o:d.index(b"\x00", off_str+o)].decode()
+              pos = off_s; stk = []; nodes = {}
+              while pos < off_s + sz_s:
+                  t = struct.unpack(">I", d[pos:pos+4])[0]; pos += 4
+                  if t == 1:
+                      e = d.index(b"\x00", pos); stk.append(d[pos:e].decode()); pos = (e+4)&~3
+                  elif t == 2: stk.pop()
+                  elif t == 3:
+                      pl, no = struct.unpack(">II", d[pos:pos+8]); pos += 8; v = d[pos:pos+pl]; pos = (pos+pl+3)&~3
+                      if len(stk) >= 3 and stk[1] == "images":
+                          nd = nodes.setdefault(stk[2], {})
+                          if gs(no) in ("data-position", "data-size"): nd[gs(no)] = struct.unpack(">I", v)[0]
+                          elif gs(no) == "data": nd["data"] = v
+                  elif t == 9: break
+              return nodes
+          sample = [p for p in itbs if "pt1570_h10_ct_2p5g-squashfs-sysupgrade.itb" in p][0]
+          d = open(sample, "rb").read()
+          k = parse_fit(d)["kernel-1"]
+          raw = gzip.decompress(k["data"] if "data" in k else d[k["data-position"]:k["data-position"]+k["data-size"]])
+          _, img_sz, _ = struct.unpack("<QQQ", raw[8:32])
+          assert len(raw) < MAX_KERNEL and img_sz < MAX_KERNEL, f"Kernel exceeds 16 MiB: {img_sz}"
+          print(f">> [OK] RTL9617C gate passed: {len(itbs)} .itb (<48 MiB), kernel Image={img_sz/1048576:.2f} MiB (<16 MiB)")
+          PYEOF
+
+      - name: Stage Release Payload & Publish
+        if: inputs.release != false && github.ref == 'refs/heads/master'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          STAGE="$WORK_DIR/release-stage"
+          EXTRA_ARGS=()
+          if [ "${{ matrix.id }}" = "realtek-rtl9617c" ]; then
+            while IFS= read -r apk; do
+              EXTRA_ARGS+=(--extra-file "$apk")
+            done < <(find "$SRC/bin/packages" -type f \( -name 'honk-*.apk' -o -name 'luci-app-honk-*.apk' -o -name 'tailscale-*.apk' \))
+          elif [ "${{ matrix.id }}" = "broadcom-bcm685xx" ]; then
+            for f in "$WORK_DIR/companions"/*; do
+              [ -f "$f" ] && EXTRA_ARGS+=(--extra-file "$f")
+            done
+          fi
+          python3 "$GITHUB_WORKSPACE/.github/scripts/stage-extra-release.py" \
+            --bin-dir "$SRC/${{ matrix.bin_dir }}" \
+            --stage-dir "$STAGE" \
+            --target "${{ matrix.target_str }}" \
+            --source-sha "$OPENONU_SHA" \
+            --version-number "OpenONU-K7.4" \
+            "${EXTRA_ARGS[@]}"
+          TS="$(TZ=Asia/Ho_Chi_Minh date +%Y.%m.%d-%H%M)"
+          DAY="$(TZ=Asia/Ho_Chi_Minh date +%Y.%m.%d)"
+          TAG="${{ matrix.tag_prefix }}-${TS}-r${{ github.run_number }}-a${{ github.run_attempt }}"
+          TITLE="${{ matrix.title }} (${DAY})"
+          gh release create "$TAG" "$STAGE"/* --repo "$GH_REPO" --title "$TITLE" \
+            --notes "OpenONU zero-blob Linux 7.4 build từ OpenONU/OpenONU @ \`${OPENONU_SHA:0:8}\`. Luôn sao lưu phân vùng hiệu chuẩn quang (\`bosa\`/\`factory\`/\`ri\`/\`reservearea\`) và đối chiếu \`sha256sums\` trước khi nạp."
+
+  finalize_portal:
+    name: "Trigger Portal Refresh Once"
+    needs: build
+    if: always() && inputs.release != false && github.ref == 'refs/heads/master' && contains(needs.*.result, 'success')
+    runs-on: ubuntu-latest
+    steps:
+      - env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+        run: gh workflow run firmware-finder-pages.yml --repo "$GH_REPO" --ref master -f sync_releases=true || true

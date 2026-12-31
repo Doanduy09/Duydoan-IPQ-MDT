@@ -65,7 +65,7 @@
 
   const WORKFLOWS_CATALOG = [
     {
-      tier: "Tầng 1 · Build ROM Firmware (8 Workflows)",
+      tier: "Tầng 1 · Build ROM Firmware (13 Workflows)",
       items: [
         { name: "[1-Build] 01 - Filogic 25.12 (MT7981 + MT7986 | K6.12 HNAT/WED)", file: "build-filogic-wed-25.12.yml", branch: "filogic-wed-25.12", desc: "MediaTek MT7981/MT7986 dùng mt_wifi + HNAT/WED (Thuần & PassWall2)" },
         { name: "[1-Build] 02 - Qualcomm NSS 25.12 (IPQ60xx + IPQ807x | K6.12 Full-NSS)", file: "build-qualcomm-nss-25.12.yml", branch: "qualcomm-nss-25.12", desc: "Qualcomm IPQ60xx/IPQ807x tăng tốc phần cứng Full-NSS 12.5" },
@@ -75,6 +75,11 @@
         { name: "[1-Build] 06 - Rockchip ARMv8 (71 Boards | K6.18)", file: "build-rockchip.yml", branch: "rockchip", desc: "71 bo mạch NanoPi R2S..R6S/R28S/R76S, Orange Pi 5+, Radxa, HINLINK" },
         { name: "[1-Build] 07 - ZTE ONT & Router ZWRT (ZX279133 + ZX279132 | K7.3 NPU/PON)", file: "build-zte-zwrt.yml", branch: "zte-zwrt", desc: "68 thiết bị ZTE/Skyworth/Star/CMCC ONT & Router (57 ZX279133 + 11 ZX279132) nền fxfall/ZWRT K7.3" },
         { name: "[1-Build] 08 - Ruijie RG-MA2820(T) Hybrid OpenWrt (Broadcom BCM6755)", file: "build-bcm6755-rg-ma2820.yml", branch: "master", desc: "Broadcom BCM6755 / BCM947622: CFE RAM-Recovery K6.18 + Bộ đóng gói Hybrid 10 giây (RGOS 4.1.52)" },
+        { name: "[1-Build] 09 - OpenONU 10G/2.5G PON Gateways (AN7581/83 + RTL9617C + BCM685xx | K7.4)", file: "build-openonu-pon.yml", branch: "master", desc: "28 mẫu quang 10G/2.5G Zero-Blob (Nokia XG-040G, FiberHome, VSOL, Youhua, Tianyi TEWA-1108V)" },
+        { name: "[1-Build] 10 - ZTE ZWRT Extra (ZX279131 4 ONTs + ZX279128 Z500 | K7.3)", file: "build-zte-extra.yml", branch: "zte-zwrt", desc: "Ruijie T60G, ZTE F4610U, F7610M0, F7610U (ZX279131) & ZTE ZXHN Z500 (ZX279128 8MiB lean)" },
+        { name: "[1-Build] 11 - Master Extra (BCM4908 + Siflower SF21 + IPQ806x | K6.18)", file: "build-master-extra.yml", branch: "master", desc: "42 bo: ASUS GT-AX6000, Netgear RAXE500/R7800, Banana Pi BPI-RV2, Linksys EA8500..." },
+        { name: "[1-Build] 12 - ZLT X28 & X28 PRO 5G CPE (MT6890 | OpenWrt 23.05 + QEMU)", file: "build-zlt-x28-5g.yml", branch: "master", desc: "Gói Hybrid Kit cho 5G CPE ZLT X28 / X28 PRO (khóa band 5G, SMS, đã kiểm thử boot QEMU)" },
+        { name: "[1-Build] 13 - Padavanonly Filogic Extra (15 Retail MT7981/86 | K6.6 mt_wifi)", file: "build-padavanonly-mt798x-extra.yml", branch: "master", desc: "15 mẫu bán lẻ chưa có trên filogic-wed (Netcore N30 Pro, Ruijie EW-6000GX Pro, TP-Link WMA301...)" },
       ],
     },
     {
