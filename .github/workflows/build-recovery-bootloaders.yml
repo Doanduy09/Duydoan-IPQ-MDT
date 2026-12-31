@@ -1,4 +1,5 @@
 # SPDX-License-Identifier: MIT
+# [VERIFIED-GOLDEN: recovery-bootloaders-factory-v1 | 2026-12-31 | DO NOT MODIFY UNLESS TARGETED]
 name: "[3-Utility] Build Recovery Bootloaders (MT798x DHCPD + ZTE ZWRT U-Boot)"
 run-name: "[3-Utility] Recovery Bootloaders · MT798x-DHCPD (15) + ZWRT-UBoot (11 Verified)"
 
@@ -52,14 +53,14 @@ jobs:
             "mt7981_smartpanle_zx7981pd:0"
             "mt7981_xiaomi_ax3000t:1"
             "mt7981_xiaomi_ax3000t-an8855:1"
-            "mt7981_xiaomi_wr30u_multi_layout:1"
+            "mt7981_xiaomi_wr30u:1"
             "mt7981_cmcc_rax3000m:0"
             "mt7981_cmcc_rax3000m-emmc:0"
             "mt7981_qihoo_360t7:0"
             "mt7981_cudy_tr3000-v1:0"
             "mt7981_glinet_gl-mt3000:0"
             "mt7986_glinet_gl-mt6000:0"
-            "mt7986_redmi_ax6000_multi_layout:1"
+            "mt7986_redmi_ax6000:1"
             "mt7986_jdcloud_re-cp-03:0"
             "mt7986_netcore_n60-pro:0"
           )
@@ -164,13 +165,13 @@ jobs:
       actions: write
     steps:
       - name: Download MT798x artifacts
-        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90db78c811b0 # v4.3.0
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: recovery-mt798x-dhcpd
           path: stage
 
       - name: Download ZWRT U-Boot artifacts
-        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90db78c811b0 # v4.3.0
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: recovery-zwrt-uboot
           path: stage
@@ -203,6 +204,7 @@ jobs:
               "xiaomi_ax3000t-an8855": ["xiaomi_mi-router-ax3000t-ubootmod", "xiaomi_mi-router-ax3000t"],
               "xiaomi_ax3000t": ["xiaomi_mi-router-ax3000t", "xiaomi_mi-router-ax3000t-ubootmod"],
               "xiaomi_wr30u_multi_layout": ["xiaomi_mi-router-wr30u", "xiaomi_mi-router-wr30u-ubootmod"],
+              "xiaomi_wr30u": ["xiaomi_mi-router-wr30u", "xiaomi_mi-router-wr30u-ubootmod"],
               "cmcc_rax3000m-emmc": ["cmcc_rax3000m-emmc"],
               "cmcc_rax3000m": ["cmcc_rax3000m", "cmcc_rax3000m-nand-ubootmod"],
               "qihoo_360t7": ["qihoo_360t7", "qihoo_360t7-ubootmod"],
@@ -210,6 +212,7 @@ jobs:
               "glinet_gl-mt3000": ["glinet_gl-mt3000"],
               "glinet_gl-mt6000": ["glinet_gl-mt6000"],
               "redmi_ax6000_multi_layout": ["xiaomi_redmi-router-ax6000", "xiaomi_redmi-router-ax6000-ubootmod"],
+              "redmi_ax6000": ["xiaomi_redmi-router-ax6000", "xiaomi_redmi-router-ax6000-ubootmod"],
               "jdcloud_re-cp-03": ["jdcloud_re-cp-03"],
               "netcore_n60-pro": ["netcore_n60-pro"],
           }

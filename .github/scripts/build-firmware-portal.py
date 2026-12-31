@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
-# [VERIFIED-GOLDEN: firmware-finder-portal-builder-v3-26groups | 2026-12-19 | DO NOT MODIFY UNLESS TARGETED]
+# [VERIFIED-GOLDEN: firmware-finder-portal-builder-v3-26groups | 2026-12-31 | DO NOT MODIFY UNLESS TARGETED]
 """
 Build the Duydoan Firmware Finder static portal dataset (devices.json) from live
 GitHub Releases across all 26 firmware groups, and optionally synchronize clean
