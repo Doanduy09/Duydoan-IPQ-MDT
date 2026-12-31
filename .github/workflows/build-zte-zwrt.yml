@@ -1,6 +1,6 @@
 name: "[1-Build] 07 - ZTE ONT & Router ZWRT (ZX279133 + ZX279132 | K7.3 NPU/PON)"
 
-run-name: "[1-Build] ZTE ONT & Router ZWRT · 68 Boards (ZX279133 + ZX279132 | K7.3 | PassWall=${{ inputs.passwall || 'both' }})"
+run-name: "[1-Build] ZTE ONT & Router ZWRT · 65 Boards (ZX279133 + ZX279132 | K7.3 | PassWall=${{ inputs.passwall || 'both' }})"
 
 on:
   # Driven nightly by .github/workflows/nightly-orchestrator.yml (18/20 slot-packed controller, release=true).
@@ -127,7 +127,7 @@ jobs:
           pw_modes = [False, True] if pw_opt == "both" else [pw_opt == "true"]
           include = []
           subtargets = [
-              ("zte-zx279133", "zte_zx279133_all.config", "bin/targets/zte/zx279133", "Duydoan-ZWRT-ZTE-ZX279133", "ZX279133", "57"),
+              ("zte-zx279133", "zte_zx279133_all.config", "bin/targets/zte/zx279133", "Duydoan-ZWRT-ZTE-ZX279133", "ZX279133", "54"),
               ("zte-zx279132", "zte_zx279132_all.config", "bin/targets/zte/zx279132", "Duydoan-ZWRT-ZTE-ZX279132", "ZX279132", "11"),
           ]
           for pw in pw_modes:
@@ -330,6 +330,7 @@ jobs:
           echo "# CONFIG_PACKAGE_luci-app-athena-led is not set" >> .config
           echo "# CONFIG_TARGET_ROOTFS_EXT4FS is not set" >> .config
           echo "CONFIG_TARGET_ROOTFS_INITRAMFS=y" >> .config
+          echo "# CONFIG_PACKAGE_kmod-mt7996e is not set" >> .config
 
           if [ "${{ matrix.passwall }}" = "true" ]; then
             echo ">> [PASSWALL 2] Bật PassWall 2 (Sing-Box + Nftables + Tiếng Việt) cho ZTE ONT & Router ZWRT (ZX279133/ZX279132)..."
@@ -523,7 +524,7 @@ jobs:
 
           # 5) Explicit stack kmod check + export REQUIRED_DEVICE_PROFILE
           bash .github/scripts/inject-common-kmods.sh .config --check --stack "$EXPECTED_BUILD_STACK"
-          INITRAMFS_ONLY_RE='^(zte_g100l-17n5|zte_g100l-cu(-nowifi)?|zte_g100s-17n3(-nowifi)?|zte_g7611v2(-nowifi)?|star_sg659hz(-nowifi)?|zte_zxslc-sr7420(-nowifi)?)$'
+          INITRAMFS_ONLY_RE='^(zte_g100l-cu(-nowifi)?|zte_g100s-17n3-nowifi|zte_g7611v2(-nowifi)?|star_sg659hz(-nowifi)?|zte_zxslc-sr7420(-nowifi)?)$'
           grep -Ev "$INITRAMFS_ONLY_RE" /tmp/final_profiles.txt > /tmp/sysupgrade_profiles.txt || true
           grep -E "$INITRAMFS_ONLY_RE" /tmp/final_profiles.txt > /tmp/initramfs_profiles.txt || true
           REQ_CSV=$(paste -sd, /tmp/sysupgrade_profiles.txt)
@@ -539,6 +540,10 @@ jobs:
           for p in $KEY_PROFILES; do
             grep -Fxq "$p" /tmp/final_profiles.txt || { echo "::error::zte-zwrt (${{ matrix.id }}) missing $p" >&2; exit 1; }
           done
+          if grep -Eq '^CONFIG_PACKAGE_kmod-mt7996e=(y|m)$' .config; then
+            echo "::error::CRITICAL — kmod-mt7996e unexpectedly enabled on backports-6.18.67!" >&2
+            exit 1
+          fi
           if ! grep -q '^CONFIG_PACKAGE_luci-app-doanduy-modem=y$' .config; then
             echo "::error::CRITICAL — luci-app-doanduy-modem=y dropped by make defconfig!" >&2
             exit 1
@@ -816,7 +821,7 @@ jobs:
               "#### ⚠️ Lưu Ý Nạp Firmware ZTE ONT / Router (QUAN TRỌNG):",
               "- **Luôn sao lưu toàn bộ phân vùng gốc** (đặc biệt `parameter tags`, `wlan`, `usercfg`, hiệu chuẩn quang BOSA/Wi-Fi) qua UART TTL 3.3V trước khi nạp lên flash.",
               "- Thử boot an toàn trên RAM bằng file `*-initramfs.itb` qua TFTP trước khi dùng `*-squashfs-sysupgrade.bin`.",
-              "- 5 mẫu thử nghiệm (`zte_g100l-cu`, `zte_g100s-17n3`, `zte_g7611v2`, `star_sg659hz`, `zte_zxslc-sr7420`) chỉ phát hành file `initramfs.itb` chạy trên RAM để bảo vệ phân vùng gốc.",
+              "- 5 mẫu thử nghiệm (`zte_g100l-cu`, `zte_g100s-17n3-nowifi`, `zte_g7611v2`, `star_sg659hz`, `zte_zxslc-sr7420`) chỉ phát hành file `initramfs.itb` chạy trên RAM để bảo vệ phân vùng gốc. (3 bản MT7993 `kmod-mt7996e`: `zte_g100l-17n5`, `zte_g100p-17n3-256m`, `zte_g100s-17n3` tạm dừng chờ upstream `fxfall/ZWRT` nâng `mac80211 >= 7.2`.)",
               "- Đối chiếu mã kiểm tra trong tệp `sha256sums` đi kèm trước khi nạp firmware.",
           ])
 
