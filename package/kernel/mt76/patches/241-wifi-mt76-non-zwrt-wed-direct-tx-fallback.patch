@@ -8,15 +8,21 @@ are absent. Define the exact same no-op fallback macros strictly after
 <linux/soc/mediatek/mtk_wed.h> so dma.c/tx.c compile cleanly without altering
 native ZWRT WED targets where MTK_WED_CAP_DIRECT_WFDMA is defined.
 
+Consume _ring and _slen via (void)sizeof(...) comma expressions so GCC
+-Werror=unused-variable does not trigger on ring and sd_len1 in dma.c,
+without evaluating either scalar argument at runtime.
+
 --- a/mt76.h
 +++ b/mt76.h
-@@ -19,6 +19,10 @@
+@@ -19,6 +19,12 @@
  #include "airoha_offload.h"
  #endif
  #include <linux/soc/mediatek/mtk_wed.h>
 +#ifndef MTK_WED_CAP_DIRECT_WFDMA
-+#define mtk_wed_device_direct_tx_has_space(_dev, _ring) true
-+#define mtk_wed_device_direct_tx_enqueue(_dev, _ring, _txwi, _tlen, _sdma, _slen) (-ENODEV)
++#define mtk_wed_device_direct_tx_has_space(_dev, _ring) \
++	((void)sizeof(_ring), true)
++#define mtk_wed_device_direct_tx_enqueue(_dev, _ring, _txwi, _tlen, _sdma, _slen) \
++	((void)sizeof(_slen), (-ENODEV))
 +#endif
  #include <net/netlink.h>
  #include <net/mac80211.h>
