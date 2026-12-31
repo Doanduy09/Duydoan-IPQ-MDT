@@ -524,7 +524,7 @@ jobs:
 
           # 5) Explicit stack kmod check + export REQUIRED_DEVICE_PROFILE
           bash .github/scripts/inject-common-kmods.sh .config --check --stack "$EXPECTED_BUILD_STACK"
-          INITRAMFS_ONLY_RE='^(zte_g100l-cu(-nowifi)?|zte_g100s-17n3-nowifi|zte_g7611v2(-nowifi)?|star_sg659hz(-nowifi)?|zte_zxslc-sr7420(-nowifi)?)$'
+          INITRAMFS_ONLY_RE='^(zte_g100l-cu(-nowifi)?|zte_g100s-17n3-nowifi|zte_g7611v2(-nowifi)?|star_sg659hz(-nowifi)?|zte_zxslc-sr7420(-nowifi)?|zte_zxslc-sr1010)$'
           grep -Ev "$INITRAMFS_ONLY_RE" /tmp/final_profiles.txt > /tmp/sysupgrade_profiles.txt || true
           grep -E "$INITRAMFS_ONLY_RE" /tmp/final_profiles.txt > /tmp/initramfs_profiles.txt || true
           REQ_CSV=$(paste -sd, /tmp/sysupgrade_profiles.txt)
@@ -821,7 +821,7 @@ jobs:
               "#### ⚠️ Lưu Ý Nạp Firmware ZTE ONT / Router (QUAN TRỌNG):",
               "- **Luôn sao lưu toàn bộ phân vùng gốc** (đặc biệt `parameter tags`, `wlan`, `usercfg`, hiệu chuẩn quang BOSA/Wi-Fi) qua UART TTL 3.3V trước khi nạp lên flash.",
               "- Thử boot an toàn trên RAM bằng file `*-initramfs.itb` qua TFTP trước khi dùng `*-squashfs-sysupgrade.bin`.",
-              "- 5 mẫu thử nghiệm (`zte_g100l-cu`, `zte_g100s-17n3-nowifi`, `zte_g7611v2`, `star_sg659hz`, `zte_zxslc-sr7420`) chỉ phát hành file `initramfs.itb` chạy trên RAM để bảo vệ phân vùng gốc. (3 bản MT7993 `kmod-mt7996e`: `zte_g100l-17n5`, `zte_g100p-17n3-256m`, `zte_g100s-17n3` tạm dừng chờ upstream `fxfall/ZWRT` nâng `mac80211 >= 7.2`.)",
+              "- 6 mẫu thử nghiệm (`zte_g100l-cu`, `zte_g100s-17n3-nowifi`, `zte_g7611v2`, `star_sg659hz`, `zte_zxslc-sr7420`, `zte_zxslc-sr1010`) chỉ phát hành file `initramfs.itb` chạy trên RAM để bảo vệ phân vùng gốc. (3 bản MT7993 `kmod-mt7996e`: `zte_g100l-17n5`, `zte_g100p-17n3-256m`, `zte_g100s-17n3` tạm dừng chờ upstream `fxfall/ZWRT` nâng `mac80211 >= 7.2`.)",
               "- Đối chiếu mã kiểm tra trong tệp `sha256sums` đi kèm trước khi nạp firmware.",
           ])
 

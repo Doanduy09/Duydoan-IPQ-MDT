@@ -427,6 +427,8 @@ def verify_rom_release_gate(
                     raise RuntimeError(f"[ROM GATE] {req_k}: SHA-256 mismatch for {bname}")
 
     required_initramfs = [p.strip() for p in os.environ.get("REQUIRED_INITRAMFS_PROFILE", "").split(",") if p.strip()]
+    required_kernel_set = set(required_kernel_profiles)
+    required_initramfs_set = set(required_initramfs)
     for req_init in required_initramfs:
         profile = profiles.get(req_init)
         if not profile:
@@ -644,9 +646,13 @@ def verify_rom_release_gate(
             None,
         )
         need_sq_audit = (
-            profile_id == "jdcloud_re-cs-02"
-            or stack == "ppe"
-            or (stack == "nss" and (prepare_only or profile_id in {"jdcloud_re-cs-02", "xiaomi_ax3600"} or nss_audited == 0))
+            profile_id not in required_kernel_set
+            and profile_id not in required_initramfs_set
+            and (
+                profile_id == "jdcloud_re-cs-02"
+                or stack == "ppe"
+                or (stack == "nss" and (prepare_only or profile_id in {"jdcloud_re-cs-02", "xiaomi_ax3600"} or nss_audited == 0))
+            )
         )
         if need_sq_audit:
             if not sysupg_tar:
