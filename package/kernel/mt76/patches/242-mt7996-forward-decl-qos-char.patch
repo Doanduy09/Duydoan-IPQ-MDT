@@ -1,0 +1,20 @@
+From: Duydoan Automaton <maintainer@duydoan>
+Subject: [PATCH] wifi: mt76: mt7996: forward declare struct ieee80211_qos_char_elem
+
+Fixes build error on kernel 7.3 where struct ieee80211_qos_char_elem is undefined when compiling mt7996_qos_char_tid.
+
+---
+mt7996/mt7996.h | 2 ++
+1 file changed, 2 insertions(+)
+
+--- a/mt7996/mt7996.h
++++ b/mt7996/mt7996.h
+@@ -20,6 +20,8 @@
+ 
+ struct mt7996_dev;
+ struct mt7996_vif;
++struct ieee80211_qos_char_elem;
++
+ enum mt7996_state {
+ 	MT7996_STATE_INITIALIZED,
+ 	MT7996_STATE_OFFLOADS,
