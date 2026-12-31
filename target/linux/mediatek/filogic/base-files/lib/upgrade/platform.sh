@@ -433,7 +433,8 @@ platform_do_upgrade() {
 	supergateway,s20l|\
 	supergateway,s20m|\
 	supergateway,s20p|\
-	smartrg,sdg-9000)
+	smartrg,sdg-9000|\
+	zbtlink,zbt-z8102ax-v2-emmc)
 		CI_KERNPART="kernel"
 		CI_ROOTPART="rootfs"
 		emmc_do_upgrade "$1"
@@ -755,7 +756,8 @@ platform_copy_config() {
 	supergateway,s20m|\
 	supergateway,s20p|\
 	smartrg,sdg-9000|\
-	ubnt,unifi-6-plus)
+	ubnt,unifi-6-plus|\
+	zbtlink,zbt-z8102ax-v2-emmc)
 		emmc_copy_config
 		;;
 	bananapi,bpi-r3|\
