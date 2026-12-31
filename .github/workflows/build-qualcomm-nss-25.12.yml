@@ -569,6 +569,10 @@ jobs:
           # 3) Run Flash Guard and record exact dropped profile IDs, then re-run defconfig
           : > /tmp/fg_excluded.txt
           bash .github/scripts/inject-common-kmods.sh .config --flash-guard-only --exclusions-out /tmp/fg_excluded.txt
+          if [ "${{ matrix.id }}" = "qualcomm-ipq807x" ] && [ "${{ matrix.passwall }}" = "true" ] && grep -Fxq "oppo_ckb01" /tmp/baseline_profiles.txt; then
+            sed -i -E 's/^CONFIG_TARGET_ALL_PROFILES=y$/# CONFIG_TARGET_ALL_PROFILES is not set/; s/^(CONFIG_TARGET_DEVICE_[^=]+_DEVICE_oppo_ckb01)=y$/# \1 is not set/' .config
+            echo "oppo_ckb01" >> /tmp/fg_excluded.txt
+          fi
           LC_ALL=C sort -u -o /tmp/fg_excluded.txt /tmp/fg_excluded.txt
           make defconfig
           extract_profiles .config > /tmp/final_profiles.txt
