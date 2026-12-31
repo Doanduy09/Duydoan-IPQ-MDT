@@ -127,6 +127,8 @@ jobs:
           CONFIG_TARGET_ROOTFS_INITRAMFS=y
           CONFIG_JSON_OVERVIEW_IMAGE_INFO=y
           CONFIG_CCACHE=y
+          CONFIG_PACKAGE_firewall4=y
+          # CONFIG_PACKAGE_firewall is not set
           CONFIG_LUCI_LANG_vi=y
           CONFIG_TARGET_DEVICE_zx279131_generic_DEVICE_ruijie_t60g=y
           CONFIG_TARGET_DEVICE_zx279131_generic_DEVICE_zte_f4610u=y
@@ -152,6 +154,7 @@ jobs:
           EOF
           fi
           make defconfig
+          if [ "${{ matrix.id }}" = "zx279131-generic" ] && grep -q '^CONFIG_PACKAGE_firewall=y$' .config; then echo "::error::legacy firewall=y still enabled alongside firewall4!" >&2; exit 1; fi
           make download -j8 || make download -j1 V=s
           make -j"$(nproc)" || make -j1 V=s
 
