@@ -1,0 +1,31 @@
+.portal-language {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px;
+  border: 1px solid var(--line, #94a3b8);
+  border-radius: 12px;
+  flex: none;
+}
+
+.portal-language button {
+  font: 700 13px system-ui, sans-serif;
+  letter-spacing: .025em;
+  background: transparent;
+  color: inherit;
+  border: 0;
+  border-radius: 8px;
+  min-width: 40px;
+  min-height: 34px;
+  cursor: pointer;
+}
+
+.portal-language button[aria-pressed="true"] {
+  background: #1d4ed8;
+  color: white;
+}
+
+.portal-language button:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: -4px;
+}

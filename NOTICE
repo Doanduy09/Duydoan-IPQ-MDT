@@ -1,0 +1,8 @@
+# Third-Party Licenses & Firmware Binary Notice — Duydoan-IPQ-MDT
+
+1. **OpenWrt / ImmortalWrt Base, Linux Kernel & Open-Source Packages (`GPL-2.0-only`)**:
+   - The core build system, Linux kernel trees, `mac80211`/`mt76`/`ath12k` drivers, and `qca-nss-*` open-source kernel modules follow `GPL-2.0-only` (see `LICENSE` and `LICENSES/`).
+2. **Vendor Binary Blobs & Proprietary SDK Drivers**:
+   - MediaTek proprietary `mt_wifi` / WARP firmware & prebuilt binary modules (on `filogic-wed-25.12`), Qualcomm NSS/Wi-Fi firmware blobs (`firmware`), and device calibration data remain the property of their respective silicon vendors and are redistributed solely as binary firmware artifacts per OpenWrt/ImmortalWrt upstream distribution terms.
+3. **CI/CD Automation & Build Orchestration Scripts (`MIT`)**:
+   - Original workflow files under `.github/workflows/`, `.github/scripts/`, and `scripts/ci-prepare.sh` are licensed under the MIT License where noted by `SPDX-License-Identifier: MIT`.

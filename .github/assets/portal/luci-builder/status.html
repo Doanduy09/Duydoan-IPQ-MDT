@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self' https://raw.githubusercontent.com https://api.github.com https://debian.tail4005ab.ts.net:10000; base-uri 'self'; form-action 'none'">
+  <title>Trạng thái hệ thống</title>
+  <link rel="stylesheet" href="builder.css?v=20261224g">
+  <script defer src="status.js?v=20261224g"></script>
+  <script type="module" src="../i18n.js?v=20261224g"></script>
+</head>
+<body>
+  <header class="topbar"><div class="container topbar-inner"><a href="./" class="back-link">← LuCI Builder</a></div></header>
+  <main class="health">
+    <h1>Trạng thái hệ thống</h1>
+    <p>Kiểm tra kết nối từ trình duyệt này. Kết quả không đảm bảo build thành công.</p>
+    <div id="checks" aria-live="polite"></div>
+    <button id="retry" class="preset-btn">Kiểm tra lại</button>
+    <a class="back-link" href="https://github.com/Doanduy09/Duydoan-LuCI-Catalog/actions/workflows/custom-imagebuilder.yml">GitHub Actions ↗</a>
+  </main>
+</body>
+</html>

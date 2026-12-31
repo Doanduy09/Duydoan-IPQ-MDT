@@ -1,0 +1,1507 @@
+# [VERIFIED-GOLDEN: workflow-filogic-wed-25.12-passwall2-lean-vi | 2026-11-27 | DO NOT MODIFY UNLESS TARGETED]
+name: "[1-Build] 01 - Filogic 25.12 (MT7981 + MT7986 | K6.12 HNAT/WED)"
+
+run-name: "[1-Build] Filogic 25.12 · ${{ inputs.target || 'MT7981+MT7986' }} (PassWall=${{ inputs.passwall || 'auto' }})"
+
+on:
+  # Driven nightly by .github/workflows/nightly-orchestrator.yml (18/20 slot-packed controller, release=true).
+  workflow_dispatch:
+    inputs:
+      target:
+        description: 'Chọn dòng chip Kernel 6.12 trên nhánh filogic-wed-25.12'
+        required: true
+        default: 'all'
+        type: choice
+        options:
+          - all
+          - mediatek-filogic-mt7981
+          - mediatek-filogic-mt7986
+          - mediatek-filogic-mt7987
+      passwall:
+        description: 'Biến thể PassWall (false = Không PassWall, true = Có PassWall, both = Cả hai)'
+        required: true
+        default: 'both'
+        type: choice
+        options:
+          - 'both'
+          - 'false'
+          - 'true'
+      modem_revision:
+        description: 'Commit modem để build thử (40 ký tự, yêu cầu release=false)'
+        required: false
+        type: string
+      release:
+        description: 'Xuất bản lên GitHub Releases'
+        required: false
+        default: true
+        type: boolean
+      candidate_sha:
+        description: 'SHA 40 ký tự của bản candidate cần build thử (Pure Option D)'
+        required: false
+        type: string
+      candidate_ref:
+        description: 'Ref refs/sync-trials/filogic-wed-25.12/... chứa candidate_sha'
+        required: false
+        type: string
+
+concurrency:
+  group: duydoan-wrt612-filogic-wed-25.12-${{ inputs.target || 'all' }}-${{ inputs.passwall || 'both' }}-${{ github.event_name == 'push' && 'true' || inputs.release }}-${{ inputs.modem_revision || 'default' }}
+  cancel-in-progress: ${{ github.event_name == 'push' }}
+
+permissions:
+  contents: read
+
+jobs:
+  plan:
+    permissions:
+      contents: write
+      actions: write
+    name: "Plan [filogic-wed-25.12] Kernel 6.12 Matrix"
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    outputs:
+      matrix: ${{ steps.set-matrix.outputs.matrix }}
+      source_sha: ${{ steps.source.outputs.sha }}
+    steps:
+      - name: Validate trial modem revision
+        if: github.event_name == 'workflow_dispatch' && inputs.modem_revision != ''
+        env:
+          DOANDUY_MODEM_REVISION: ${{ inputs.modem_revision }}
+          RELEASE: ${{ inputs.release }}
+        run: |
+          if [[ ! "$DOANDUY_MODEM_REVISION" =~ ^[0-9a-f]{40}$ || "$RELEASE" != false ]]; then
+            echo "::error::A trial modem revision requires a full lowercase Git SHA and release=false"
+            exit 1
+          fi
+      - name: Resolve firmware source commit
+        id: source
+        env:
+          SOURCE_BRANCH: filogic-wed-25.12
+          EVENT_REF: ${{ github.ref }}
+          EVENT_SHA: ${{ github.sha }}
+          CANDIDATE_SHA: ${{ inputs.candidate_sha }}
+          CANDIDATE_REF: ${{ inputs.candidate_ref }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PROBE_RELEASE_TOKEN: ${{ secrets.RELEASE_TOKEN }}
+          HAS_RELEASE_TOKEN: ${{ secrets.RELEASE_TOKEN != '' }}
+          RELEASE_ENABLED: ${{ github.event_name != 'workflow_dispatch' || inputs.release != false }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch || 'master' }}
+        run: |
+          if [[ -n "$CANDIDATE_SHA" || -n "$CANDIDATE_REF" ]]; then
+            if [[ ! "$CANDIDATE_SHA" =~ ^[0-9a-f]{40}$ || ! "$CANDIDATE_REF" =~ ^refs/(sync-trials|device-trials|autofix|modem-trials)/"${SOURCE_BRANCH}"/[A-Za-z0-9._-]+$ ]]; then
+              echo "::error::Invalid candidate_sha/candidate_ref: expected 40-char lowercase SHA and refs/(sync-trials|device-trials|autofix|modem-trials)/$SOURCE_BRANCH/<id>" >&2
+              exit 1
+            fi
+            repo_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git"
+            result=$(git ls-remote --exit-code "$repo_url" "$CANDIDATE_REF")
+            ref_sha=${result%%$'\t'*}
+            if [[ "$ref_sha" != "$CANDIDATE_SHA" ]]; then
+              echo "::error::Candidate ref $CANDIDATE_REF points to $ref_sha, expected $CANDIDATE_SHA" >&2
+              exit 1
+            fi
+            sha="$CANDIDATE_SHA"
+          elif [[ "$EVENT_REF" == "refs/heads/$SOURCE_BRANCH" ]]; then
+            sha="$EVENT_SHA"
+          else
+            repo_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git"
+            result=$(git ls-remote --exit-code "$repo_url" "refs/heads/$SOURCE_BRANCH")
+            sha=${result%%$'\t'*}
+          fi
+          [[ "$sha" =~ ^[0-9a-f]{40}$ ]]
+          if [[ "$RELEASE_ENABLED" == "true" && "$HAS_RELEASE_TOKEN" == "true" ]]; then
+            if ! GH_TOKEN="$PROBE_RELEASE_TOKEN" gh api "repos/$GITHUB_REPOSITORY" --jq '.permissions.push' 2>/dev/null | grep -Fxq 'true'; then
+              echo "::warning::RELEASE_TOKEN invalid/expired; falling back to GITHUB_TOKEN"
+              HAS_RELEASE_TOKEN="false"
+            fi
+          fi
+          if [[ "$RELEASE_ENABLED" == "true" && "$HAS_RELEASE_TOKEN" != "true" ]]; then
+            wf_src=$(gh api "repos/$GITHUB_REPOSITORY/contents/.github/workflows?ref=$sha" --jq '[.[] | {name, sha}] | sort_by(.name)' 2>/dev/null || true)
+            wf_def=$(gh api "repos/$GITHUB_REPOSITORY/contents/.github/workflows?ref=$DEFAULT_BRANCH" --jq '[.[] | {name, sha}] | sort_by(.name)' 2>/dev/null || true)
+            if [[ -z "$wf_src" || -z "$wf_def" || "$wf_src" != "$wf_def" ]]; then
+              echo "::error::RELEASE_TOKEN is unset or expired and .github/workflows at $sha differs from $DEFAULT_BRANCH; GITHUB_TOKEN cannot create a release/tag for modified workflow files (HTTP 403). Sync .github/workflows with $DEFAULT_BRANCH or refresh RELEASE_TOKEN." >&2
+              exit 1
+            fi
+          fi
+          echo "TRUSTED_SOURCE_SHA=$sha SOURCE_BRANCH=$SOURCE_BRANCH"
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+      - name: Generate Kernel 6.12 Build Matrix for filogic-wed-25.12
+        id: set-matrix
+        env:
+          PLAT: ${{ inputs.target || 'all' }}
+          PW_OPT: ${{ inputs.passwall || 'both' }}
+          EVENT_NAME: ${{ github.event_name }}
+        run: |
+          python3 - << 'PYEOF' > matrix.json
+          import json, os
+
+          plat = os.environ.get("PLAT", "all")
+          pw_opt = os.environ.get("PW_OPT", "both")
+          event_name = os.environ.get("EVENT_NAME", "")
+          if event_name in ("schedule", "push"):
+              pw_modes = [False, True]
+          else:
+              pw_modes = [False, True] if pw_opt == "both" else [pw_opt == "true"]
+
+          defs = [
+              {
+                  "id": "mediatek-filogic-mt7981",
+                  "config": "mediatek_filogic_mt7981_wed.config",
+                  "target_dir": "bin/targets/mediatek/filogic",
+                  "base_title": "MediaTek Filogic MT7981 AX3000 (mt_wifi + HNAT + WED Kernel 6.12)",
+                  "short_release": "[25.12 · MT7981] Filogic AX3000 · K6.12 mt_wifi HNAT/WED",
+                  "tag_base": "Duydoan-6.12-Filogic-MT7981-HNAT-WED",
+              },
+              {
+                  "id": "mediatek-filogic-mt7986",
+                  "config": "mediatek_filogic_mt7986_wed.config",
+                  "target_dir": "bin/targets/mediatek/filogic",
+                  "base_title": "MediaTek Filogic MT7986 AX4200/AX6000 ASUS & Others (mt_wifi + HNAT + WED Kernel 6.12)",
+                  "short_release": "[25.12 · MT7986] Filogic AX4200/AX6000 · K6.12 mt_wifi HNAT/WED",
+                  "tag_base": "Duydoan-6.12-Filogic-MT7986-HNAT-WED",
+              },
+              {
+                  "id": "mediatek-filogic-mt7987",
+                  "config": "mediatek_filogic_mt7987_hnat.config",
+                  "target_dir": "bin/targets/mediatek/filogic",
+                  "stack": "mtk_hnat",
+                  "base_title": "MediaTek Filogic MT7987/MT7988 Wi-Fi 7 (ZX7987B + HNAT v5 NETSYS V3 Kernel 6.12)",
+                  "short_release": "[25.12 · MT7987/7988] Filogic Wi-Fi 7 · K6.12 MediaTek HNAT v5",
+                  "tag_base": "Duydoan-6.12-Filogic-MT7987-HNAT",
+              },
+          ]
+
+          selected_defs = defs if plat == "all" else [d for d in defs if d["id"] == plat]
+          include = []
+          for d in selected_defs:
+              for pw in pw_modes:
+                  badge = "[Có PassWall]" if pw else "[Không PassWall]"
+                  short_pw = "PassWall2" if pw else "Thuần"
+                  tag_prefix = f"{d['tag_base']}-Passwall" if pw else d["tag_base"]
+                  include.append({
+                      "id": d["id"],
+                      "ref": "filogic-wed-25.12",
+                      "config": d["config"],
+                      "target_dir": d["target_dir"],
+                      "stack": d.get("stack", "wed"),
+                      "passwall": pw,
+                      "title": f"{d['base_title']} {badge}",
+                      "job_title": f"[filogic-wed-25.12] {d['base_title']} {badge}",
+                      "tag_prefix": tag_prefix,
+                      "release_title": f"{d['short_release']} · {short_pw}",
+                  })
+          rep_idx = next((i for i, x in enumerate(include) if x.get("passwall")), 0)
+          ccache_writer_by_id = {}
+          for idx, it in enumerate(include):
+              mid = it["id"]
+              if mid not in ccache_writer_by_id or it.get("passwall"):
+                  ccache_writer_by_id[mid] = idx
+          for idx, it in enumerate(include):
+              it["save_shared_dl"] = (idx == rep_idx)
+              it["save_ccache"] = (idx == ccache_writer_by_id[it["id"]])
+          print(json.dumps({"include": include}))
+          PYEOF
+          MATRIX=$(cat matrix.json)
+          echo "matrix=$MATRIX" >> "$GITHUB_OUTPUT"
+          echo "Matrix (filogic-wed-25.12): $MATRIX"
+
+      - name: Checkout Cleanup Script
+        if: always()
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2 (Node 24)
+        with:
+          ref: ${{ github.event.repository.default_branch || 'master' }}
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+
+      - name: Pre-Build GitHub Clean (Purge Old Runs, Drafts, Artifacts & Caches)
+        if: always()
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          CUR_RUN_ID: ${{ github.run_id }}
+          WF_NAME: ${{ github.workflow }}
+          MATRIX_JSON: ${{ steps.set-matrix.outputs.matrix }}
+        run: python3 "$GITHUB_WORKSPACE/.github/scripts/ci-clean.py" --pre-build
+
+  build:
+    permissions:
+      contents: read
+    name: "Build [${{ matrix.tag_prefix }}] ${{ matrix.job_title }}"
+    needs: plan
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJson(needs.plan.outputs.matrix) }}
+
+    env:
+      EXPECTED_BUILD_TARGET: ${{ matrix.target_dir }}
+      EXPECTED_BUILD_STACK: ${{ matrix.stack || 'wed' }}
+      REQUIRED_DEVICE_PROFILE: ${{ matrix.id == 'mediatek-filogic-mt7987' && 'ZX7987B,glinet_gl-mt3600be,routerich_be7200' || (matrix.id == 'mediatek-filogic-mt7986' && 'asus_tuf-ax6000' || (matrix.id == 'mediatek-filogic-mt7981' && 'viettel_32x6,viettel_nr3053,sdmc_mt3053,openfi_6c' || '')) }}
+
+    steps:
+      - name: Checkout Branch (filogic-wed-25.12)
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2 (Node 24)
+        with:
+          ref: ${{ needs.plan.outputs.source_sha }}
+          persist-credentials: false
+
+      - name: Record checked-out source commit
+        env:
+          SOURCE_BRANCH: filogic-wed-25.12
+        run: |
+          sha=$(git rev-parse HEAD)
+          # OpenWrt getver.sh uses the local tracking branch. Keep it pinned to this SHA.
+          git update-ref "refs/remotes/origin/$SOURCE_BRANCH" "$sha"
+          git switch -C "$SOURCE_BRANCH" --track "origin/$SOURCE_BRANCH"
+          echo "TRUSTED_SOURCE_SHA=$sha SOURCE_BRANCH=$SOURCE_BRANCH"
+          echo "RELEASE_SOURCE_SHA=$sha" >> "$GITHUB_ENV"
+
+      - name: Free Disk, Mount /mnt SSD & Install Build Dependencies
+        env:
+          DEBIAN_FRONTEND: noninteractive
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup \
+            /usr/local/share/powershell /opt/google /opt/microsoft /usr/share/swift /usr/local/sqlpackage /opt/hostedtoolcache/CodeQL
+          sudo docker system prune -af --volumes || true
+          if [ -s /etc/apt/sources.list.d/ubuntu.sources ] || [ -s /etc/apt/sources.list.d/ubuntu.list ] || grep -qE '^[[:space:]]*deb[[:space:]]' /etc/apt/sources.list 2>/dev/null; then
+            sudo find /etc/apt/sources.list.d -maxdepth 1 -type f ! -name 'ubuntu.sources' ! -name 'ubuntu.list' -delete || true
+          fi
+          apt_ok=0
+          for attempt in 1 2 3; do
+            if sudo -E apt-get -o Acquire::Retries=5 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30 -qq update && sudo -E apt-get -o Acquire::Retries=5 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30 -qq install -y --no-install-recommends \
+              autoconf automake autopoint bc binutils bison build-essential bzip2 ca-certificates \
+              ccache clang cmake cpio curl device-tree-compiler dos2unix file flex gawk gettext \
+              gcc-multilib g++-multilib genisoimage git gperf help2man intltool jq \
+              libbpf-dev libc6-dev-i386 libclang-dev libdw-dev libelf-dev libglib2.0-dev \
+              libgmp3-dev libltdl-dev libmpc-dev libmpfr-dev libncurses-dev libreadline-dev \
+              libssl-dev libtool lld llvm ninja-build p7zip p7zip-full patch perl pkgconf \
+              python3 python3-cryptography python3-dev python3-docutils python3-packaging \
+              python3-pip python3-ply python3-pyelftools python3-setuptools qemu-utils re2c \
+              rsync squashfs-tools subversion swig texinfo unzip wget xmlto xxd xz-utils \
+              zlib1g-dev zstd; then
+              apt_ok=1
+              break
+            fi
+            sudo rm -rf /var/lib/apt/lists/* || true
+            sleep 10
+          done
+          [ "$apt_ok" -eq 1 ] || exit 1
+          sudo timedatectl set-timezone "Asia/Ho_Chi_Minh"
+
+          sudo mkdir -p /mnt/build_wrt/.ccache /mnt/build_wrt/build_dir /mnt/build_wrt/staging_dir /mnt/build_wrt/dl
+          sudo chown -R "$USER:$USER" /mnt/build_wrt
+          rm -rf "$GITHUB_WORKSPACE/bin" "$GITHUB_WORKSPACE/logs" "$GITHUB_WORKSPACE/tmp" \
+                 "$GITHUB_WORKSPACE/feeds" "$GITHUB_WORKSPACE/package/feeds" \
+                 "$GITHUB_WORKSPACE/release_notes.md" "$GITHUB_WORKSPACE/.config" "$GITHUB_WORKSPACE/.config.old" \
+                 /mnt/build_wrt/build_dir/* /mnt/build_wrt/staging_dir/target-* /mnt/build_wrt/staging_dir/packages
+          for d in .ccache build_dir staging_dir dl; do
+            rm -rf "$GITHUB_WORKSPACE/$d"
+            ln -sfn "/mnt/build_wrt/$d" "$GITHUB_WORKSPACE/$d"
+          done
+          df -h / /mnt/build_wrt && free -h
+          AVAIL_GB=$(df -BG --output=avail /mnt/build_wrt | tail -n1 | tr -dc '0-9')
+          if [ "${AVAIL_GB:-0}" -lt 15 ]; then
+            echo "::error::Insufficient disk space on /mnt/build_wrt (${AVAIL_GB}GB < 15GB)"
+            exit 1
+          fi
+
+          bash .github/scripts/prepare-build-host.sh --mirrors-only
+          df -h
+
+      - name: Compute 3-Tier CI Cache Keys (filogic-wed-25.12 / ${{ matrix.id }})
+        id: cache-keys
+        run: |
+          python3 .github/scripts/ci-cache-helper.py compute-keys \
+            --branch filogic-wed-25.12 --matrix-id "${{ matrix.id }}" --passwall "${{ matrix.passwall }}"
+
+      - name: Restore Pure ccache (filogic-wed-25.12 / ${{ matrix.id }})
+        id: cache-restore
+        uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5
+        with:
+          path: /mnt/build_wrt/.ccache
+          key: ${{ steps.cache-keys.outputs.ccache_key }}
+          restore-keys: |
+            ${{ steps.cache-keys.outputs.ccache_abi_prefix }}
+            ${{ steps.cache-keys.outputs.ccache_legacy_pw1_prefix }}
+            ${{ steps.cache-keys.outputs.ccache_legacy_pw0_prefix }}
+            ${{ steps.cache-keys.outputs.ccache_sibling_prefix }}
+            ${{ steps.cache-keys.outputs.ccache_family_prefix }}
+
+      - name: Restore Shared Source Tarball Cache (dl)
+        id: dl-cache-restore
+        uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5
+        with:
+          path: /mnt/build_wrt/dl_cache_stage
+          key: ${{ steps.cache-keys.outputs.dl_key }}
+          restore-keys: |
+            ${{ steps.cache-keys.outputs.dl_branch_prefix }}
+            ${{ steps.cache-keys.outputs.dl_prefix }}
+
+      - name: Hydrate Cached Source Tarballs into dl/
+        if: steps.dl-cache-restore.outputs.cache-matched-key != ''
+        run: |
+          python3 .github/scripts/ci-cache-helper.py restore-dl-stage \
+            --stage-dir /mnt/build_wrt/dl_cache_stage --dl-dir /mnt/build_wrt/dl
+          rm -rf /mnt/build_wrt/dl_cache_stage
+
+      - name: Prepare Feeds, Kernel 6.12 Patches & Decrypt Assets
+        env:
+          DOANDUY_MODEM_REVISION: ${{ inputs.modem_revision }}
+        run: |
+          chmod +x scripts/ci-prepare.sh .github/scripts/*.sh
+          ./scripts/ci-prepare.sh
+
+      - name: Configure Seed & PassWall Toggle (filogic-wed-25.12 / ${{ matrix.id }})
+        run: |
+          cp "${{ matrix.config }}" .config
+          sed -i '/luci-app-passwall/d; /CONFIG_PACKAGE_xray-core/d; /CONFIG_PACKAGE_haproxy/d' .config
+          if [ "${{ matrix.passwall }}" = "true" ]; then
+            echo ">> [PASSWALL 2] Bật PassWall 2 (Tinh gọn Sing-Box + Nftables + Tiếng Việt) trên filogic-wed-25.12"
+            sed -i '/CONFIG_TARGET_ROOTFS_INITRAMFS/d' .config
+            cat << 'EOF' >> .config
+          # CONFIG_PACKAGE_luci-app-passwall is not set
+          CONFIG_LUCI_LANG_vi=y
+          CONFIG_PACKAGE_luci-app-passwall2=y
+          CONFIG_PACKAGE_luci-i18n-passwall2-vi=y
+          CONFIG_PACKAGE_luci-app-passwall2_Basic_Core_SingBox=y
+          # CONFIG_PACKAGE_luci-app-passwall2_Basic_Core_All is not set
+          # CONFIG_PACKAGE_luci-app-passwall2_Basic_Core_Xray is not set
+          CONFIG_PACKAGE_luci-app-passwall2_Nftables_Transparent_Proxy=y
+          # CONFIG_PACKAGE_luci-app-passwall2_Iptables_Transparent_Proxy is not set
+          # CONFIG_PACKAGE_luci-app-passwall2_INCLUDE_Haproxy is not set
+          # CONFIG_PACKAGE_luci-app-passwall2_INCLUDE_Shadowsocks_Rust_Client is not set
+          # CONFIG_PACKAGE_luci-app-passwall2_INCLUDE_Shadowsocks_Rust_Server is not set
+          # CONFIG_PACKAGE_luci-app-passwall2_INCLUDE_ShadowsocksR_Libev_Client is not set
+          # CONFIG_PACKAGE_luci-app-passwall2_INCLUDE_ShadowsocksR_Libev_Server is not set
+          # CONFIG_PACKAGE_luci-app-passwall2_INCLUDE_Simple_Obfs is not set
+          # CONFIG_PACKAGE_luci-app-passwall2_INCLUDE_V2ray_Plugin is not set
+          # CONFIG_PACKAGE_xray-core is not set
+          # CONFIG_PACKAGE_v2ray-plugin is not set
+          # CONFIG_PACKAGE_shadowsocks-rust-sslocal is not set
+          # CONFIG_PACKAGE_shadowsocks-rust-ssserver is not set
+          # CONFIG_PACKAGE_shadowsocksr-libev-ssr-local is not set
+          # CONFIG_PACKAGE_shadowsocksr-libev-ssr-redir is not set
+          # CONFIG_PACKAGE_simple-obfs-client is not set
+          # CONFIG_PACKAGE_haproxy is not set
+          CONFIG_PACKAGE_sing-box=y
+          CONFIG_SING_BOX_BUILD_QUIC=y
+          CONFIG_SING_BOX_BUILD_UTLS=y
+          CONFIG_SING_BOX_BUILD_WIREGUARD=y
+          CONFIG_SING_BOX_BUILD_GVISOR=y
+          CONFIG_SING_BOX_BUILD_CLASH_API=y
+          # CONFIG_SING_BOX_BUILD_TAILSCALE is not set
+          # CONFIG_SING_BOX_BUILD_ACME is not set
+          CONFIG_PACKAGE_chinadns-ng=y
+          CONFIG_PACKAGE_geoview=y
+          CONFIG_PACKAGE_v2ray-geoip=y
+          CONFIG_PACKAGE_v2ray-geosite=y
+          # Prevent PassWall initramfs from overflowing 34MB mtd7 recovery slots
+          # CONFIG_TARGET_ROOTFS_INITRAMFS is not set
+          EOF
+          else
+            echo "# CONFIG_PACKAGE_luci-app-passwall is not set" >> .config
+            echo "# CONFIG_PACKAGE_luci-app-passwall2 is not set" >> .config
+          fi
+
+          echo "CONFIG_PACKAGE_luci-app-doanduy-modem=y" >> .config
+          echo "CONFIG_PACKAGE_umbim=y" >> .config
+          echo "CONFIG_PACKAGE_uqmi=y" >> .config
+          echo "CONFIG_PACKAGE_sms-tool=y" >> .config
+          echo "# CONFIG_LUCI_LANG_zh_Hans is not set" >> .config
+          echo "# CONFIG_PACKAGE_default-settings-chn is not set" >> .config
+          echo "CONFIG_PACKAGE_default-settings=y" >> .config
+          echo "CONFIG_LUCI_LANG_vi=y" >> .config
+          echo "CONFIG_PACKAGE_luci-i18n-base-vi=y" >> .config
+          echo "CONFIG_PACKAGE_luci-i18n-firewall-vi=y" >> .config
+          echo "CONFIG_PACKAGE_luci-i18n-package-manager-vi=y" >> .config
+          echo "CONFIG_PACKAGE_curl=y" >> .config
+          echo "CONFIG_PACKAGE_wget-ssl=y" >> .config
+
+          if [ "${{ matrix.passwall }}" = "false" ]; then
+            echo ">> [IB] Enabling standalone ImageBuilder + curated =m LuCI packages (clean build only)"
+            python3 - <<'PYEOF' || echo "::warning::[IB] Optional kiddin9/op-packages sparse-checkout skipped; continuing with immortalwrt/luci only."
+          import shutil, subprocess, tempfile
+          from pathlib import Path
+          repo = "kiddin9/op-packages"
+          commit = "40c91b983cd4a1fb02dedbbb604a2099e79c6eeb"
+          picks = [
+              "luci-app-wolplus", "luci-app-iperf3-server", "luci-theme-design",
+              "luci-app-xray", "luci-app-v2raya-nextgen", "luci-app-hijpass", "luci-app-open-box",
+              "nikki", "luci-app-nikki", "momo", "luci-app-momo",
+              "meow", "luci-app-meow", "clashoo", "luci-app-clashoo",
+              "luci-app-ssr-plus", "mihomo", "luci-app-fchomo",
+              "geo2txt", "luci-app-mosdns", "luci-app-socat", "lucky", "luci-app-lucky",
+              "luci-app-filetransfer", "luci-app-fileassistant",
+              "luci-app-alpha-config", "luci-theme-alpha", "luci-theme-kucat",
+          ]
+          dest_root = Path("package/kiddin9-luci")
+          safe_picks = []
+          for name in picks:
+              collision = False
+              for root in ("feeds", "package"):
+                  if any((e / "Makefile").is_file() for e in Path(root).rglob(name)):
+                      print(f"::warning::[IB] Skipping {name}: collision found under {root}")
+                      collision = True
+                      break
+              if not collision:
+                  safe_picks.append(name)
+          if safe_picks:
+              dest_root.mkdir(parents=True, exist_ok=True)
+              with tempfile.TemporaryDirectory() as td:
+                  src = Path(td) / "op-packages"
+                  subprocess.run(["git", "clone", "--filter=blob:none", "--no-checkout", f"https://github.com/{repo}.git", str(src)], check=True)
+                  subprocess.run(["git", "-C", str(src), "fetch", "--depth", "1", "origin", commit], check=True)
+                  subprocess.run(["git", "-C", str(src), "sparse-checkout", "init", "--cone"], check=True)
+                  subprocess.run(["git", "-C", str(src), "sparse-checkout", "set", *safe_picks], check=True)
+                  subprocess.run(["git", "-C", str(src), "checkout", commit], check=True)
+                  for name in safe_picks:
+                      src_dir = src / name
+                      if (src_dir / "Makefile").is_file():
+                          shutil.copytree(src_dir, dest_root / name, symlinks=True)
+                          print(f">> [IB] Cherry-picked {name} from {repo}@{commit[:8]}")
+                  mosdns_feed = Path("feeds/packages/net/mosdns")
+                  if "luci-app-mosdns" in safe_picks and (mosdns_feed / "Makefile").is_file() and "etc/init.d/mosdns" in (mosdns_feed / "Makefile").read_text(encoding="utf-8", errors="ignore"):
+                      subprocess.run(["git", "-C", str(src), "sparse-checkout", "add", "mosdns"], check=True)
+                      mosdns_src = src / "mosdns"
+                      if (mosdns_src / "Makefile").is_file():
+                          shutil.rmtree(mosdns_feed)
+                          shutil.copytree(mosdns_src, mosdns_feed, symlinks=True)
+                          print(f">> [IB] Replaced feeds/packages/net/mosdns with binary-only {repo}@{commit[:8]}/mosdns (prevents /etc/init.d/mosdns apk clash)")
+          PYEOF
+            rm -rf tmp/.packageinfo tmp/info
+            sed -i -E '/^CONFIG_IB(=|_STANDALONE=)|^# CONFIG_IB(_STANDALONE)? is not set/d' .config
+            {
+              echo "CONFIG_IB=y"
+              echo "CONFIG_IB_STANDALONE=y"
+            } >> .config
+            for pkg in luci-compat luci-app-statistics luci-app-nlbwmon luci-app-vnstat2 luci-app-iperf3-server luci-app-wolplus luci-app-timewol luci-app-sqm luci-app-upnp luci-app-ddns luci-app-wol luci-app-ttyd luci-app-zerotier luci-theme-design luci-app-adblock luci-app-banip luci-app-mwan3 luci-app-ksmbd luci-app-diskman luci-proto-wireguard luci-app-adguardhome luci-app-homeproxy luci-app-passwall luci-app-openclash luci-app-xray luci-app-v2raya-nextgen luci-app-hijpass luci-app-open-box luci-app-nikki luci-app-momo luci-app-meow luci-app-clashoo luci-app-ssr-plus luci-app-fchomo luci-app-smartdns luci-app-adblock-fast luci-app-tailscale-community luci-app-frpc luci-app-frps luci-app-cloudflared luci-app-watchcat luci-app-usteer luci-app-dawn luci-app-aria2 luci-app-transmission luci-app-samba4 luci-app-hd-idle luci-app-filebrowser luci-app-openlist luci-app-arpbind luci-app-autoreboot luci-app-ramfree luci-app-netdata luci-theme-material luci-app-mosdns luci-app-socat luci-app-lucky luci-app-filetransfer luci-app-fileassistant luci-theme-alpha luci-theme-kucat; do
+              if ! grep -qx "CONFIG_PACKAGE_${pkg}=y" .config; then
+                sed -i -E "/^(CONFIG_PACKAGE_${pkg}=|# CONFIG_PACKAGE_${pkg} is not set)/d" .config
+                echo "CONFIG_PACKAGE_${pkg}=m" >> .config
+              fi
+            done
+            # Avoid pulling heavy Rust cross-compile (shadowsocks-rust) into ImageBuilder =m packages;
+            # luci-app-passwall already includes Sing-Box + Xray (native Shadowsocks & SS-2022).
+            sed -i -E '/^(CONFIG_PACKAGE_luci-app-passwall_INCLUDE_Shadowsocks_Rust_|# CONFIG_PACKAGE_luci-app-passwall_INCLUDE_Shadowsocks_Rust_|CONFIG_PACKAGE_shadowsocks-rust-|# CONFIG_PACKAGE_shadowsocks-rust-)/d' .config
+            {
+              echo "# CONFIG_PACKAGE_luci-app-passwall_INCLUDE_Shadowsocks_Rust_Client is not set"
+              echo "# CONFIG_PACKAGE_luci-app-passwall_INCLUDE_Shadowsocks_Rust_Server is not set"
+              echo "# CONFIG_PACKAGE_shadowsocks-rust-sslocal is not set"
+              echo "# CONFIG_PACKAGE_shadowsocks-rust-ssserver is not set"
+            } >> .config
+            if [ -f scripts/gen_netgear_rootfs_node.sh ] && ! grep -q 'if \[ ! -f "\${ROOTFS_FILE}" \]' scripts/gen_netgear_rootfs_node.sh; then
+              python3 - <<'PYEOF'
+          from pathlib import Path
+          p = Path("scripts/gen_netgear_rootfs_node.sh")
+          txt = p.read_text(encoding="utf-8")
+          old = 'ROOTFS_SIZE=$(stat -c %s "${ROOTFS_FILE}")'
+          new = (
+              'if [ ! -f "${ROOTFS_FILE}" ]; then\n'
+              '  printf "\\trootfs {\\n\\t\\tsize = <0>;\\n\\t\\thash-1 {\\n\\t\\t\\tvalue = <0x0 0x0 0x0 0x0 0x0>;\\n\\t\\t\\talgo = \\"sha1\\";\\n\\t\\t};\\n\\t};\\n\\n"\n'
+              '  exit 0\n'
+              'fi\n'
+              'ROOTFS_SIZE=$(stat -c %s "${ROOTFS_FILE}")'
+          )
+          if old in txt:
+              p.write_text(txt.replace(old, new, 1), encoding="utf-8")
+              print(">> [IB] Guarded gen_netgear_rootfs_node.sh for unselected profiles under CONFIG_IB=y")
+          PYEOF
+            fi
+          fi
+
+          # Switch target kernel config between NETSYS V2 (MT7981/MT7986) and NETSYS V3 (MT7987/MT7988)
+          if [ "${{ matrix.stack || 'wed' }}" = "mtk_hnat" ]; then
+            sed -i 's/^CONFIG_MEDIATEK_NETSYS_V2=y$/# CONFIG_MEDIATEK_NETSYS_V2 is not set/; s/^# CONFIG_MEDIATEK_NETSYS_V3 is not set$/CONFIG_MEDIATEK_NETSYS_V3=y/' target/linux/mediatek/filogic/config-6.12
+            grep -Fxq 'CONFIG_MEDIATEK_NETSYS_V3=y' target/linux/mediatek/filogic/config-6.12 || { echo "::error::Failed to enable CONFIG_MEDIATEK_NETSYS_V3=y in config-6.12" >&2; exit 1; }
+            ! grep -Fxq 'CONFIG_MEDIATEK_NETSYS_V2=y' target/linux/mediatek/filogic/config-6.12 || { echo "::error::CONFIG_MEDIATEK_NETSYS_V2=y still enabled for mtk_hnat" >&2; exit 1; }
+            echo ">> [HNAT v5] Switched target/linux/mediatek/filogic/config-6.12 to CONFIG_MEDIATEK_NETSYS_V3=y"
+          fi
+          bash .github/scripts/prepare-build-host.sh
+          bash .github/scripts/inject-common-kmods.sh .config --skip-flash-guard
+          extract_profiles() {
+            local cfg="$1"
+            if grep -Fxq 'CONFIG_TARGET_MULTI_PROFILE=y' "$cfg"; then
+              sed -n 's/^CONFIG_TARGET_DEVICE_[^=]*_DEVICE_\([^=]*\)=y$/\1/p' "$cfg" | LC_ALL=C sort -u
+            else
+              sed -n 's/^CONFIG_TARGET_PROFILE="DEVICE_\([^"]*\)"$/\1/p' "$cfg" | LC_ALL=C sort -u
+            fi
+          }
+
+          # 1) First defconfig (before Flash Guard)
+          make defconfig
+          extract_profiles .config > /tmp/baseline_profiles.txt
+          if [ ! -s /tmp/baseline_profiles.txt ]; then
+            echo "::error::CRITICAL — zero baseline profiles after first make defconfig!" >&2
+            exit 1
+          fi
+
+          # 2) For explicit seeds (not ALL_PROFILES), reject unknown or silently dropped seed IDs BEFORE Flash Guard
+          if ! grep -Fxq 'CONFIG_TARGET_ALL_PROFILES=y' "${{ matrix.config }}"; then
+            sed -n 's/^CONFIG_TARGET_DEVICE_[^=]*_DEVICE_\([^=]*\)=y$/\1/p' "${{ matrix.config }}" | LC_ALL=C sort -u > /tmp/seed_explicit.txt
+            if [ -s /tmp/seed_explicit.txt ]; then
+              LC_ALL=C comm -23 /tmp/seed_explicit.txt /tmp/baseline_profiles.txt > /tmp/dropped_before_fg.txt
+              if [ -s /tmp/dropped_before_fg.txt ]; then
+                echo "::error::CRITICAL — explicit seed profile(s) unknown or dropped by first make defconfig: $(tr '\n' ' ' < /tmp/dropped_before_fg.txt)" >&2
+                exit 1
+              fi
+            fi
+          fi
+
+          # 3) Run Flash Guard and record exact dropped profile IDs, then re-run defconfig
+          : > /tmp/fg_excluded.txt
+          bash .github/scripts/inject-common-kmods.sh .config --flash-guard-only --exclusions-out /tmp/fg_excluded.txt
+          LC_ALL=C sort -u -o /tmp/fg_excluded.txt /tmp/fg_excluded.txt
+          make defconfig
+          extract_profiles .config > /tmp/final_profiles.txt
+          if [ ! -s /tmp/final_profiles.txt ]; then
+            echo "::error::CRITICAL — zero surviving profiles after Flash Guard!" >&2
+            exit 1
+          fi
+
+          # 4) Exact set equality: final == baseline - fg_excluded (ZERO silent losses allowed!)
+          LC_ALL=C comm -23 /tmp/baseline_profiles.txt /tmp/fg_excluded.txt > /tmp/expected_profiles.txt
+          if ! cmp -s /tmp/final_profiles.txt /tmp/expected_profiles.txt; then
+            echo "::error::CRITICAL — surviving profile set disagrees with (baseline - Flash Guard exclusions)!" >&2
+            diff -u /tmp/expected_profiles.txt /tmp/final_profiles.txt >&2 || true
+            exit 1
+          fi
+          if [ -s /tmp/fg_excluded.txt ]; then
+            echo ">> [FLASH GUARD EXCLUSIONS] ($(wc -l < /tmp/fg_excluded.txt)): $(tr '\n' ' ' < /tmp/fg_excluded.txt)"
+          fi
+
+          # 5) Explicit stack kmod check + export REQUIRED_DEVICE_PROFILE
+          bash .github/scripts/inject-common-kmods.sh .config --check --stack "$EXPECTED_BUILD_STACK"
+          REQ_CSV=$(paste -sd, /tmp/final_profiles.txt)
+          echo "REQUIRED_DEVICE_PROFILE=$REQ_CSV" >> "$GITHUB_ENV"
+          echo ">> [PROFILE GATE] Enforcing $(wc -l < /tmp/final_profiles.txt) profile(s): $REQ_CSV"
+          case "${{ matrix.id }}" in
+            mediatek-filogic-mt7981)
+              for p in viettel_32x6 viettel_nr3053 sdmc_mt3053 wirelesstag_zx7981pd-stock openfi_6c; do
+                grep -Fxq "$p" /tmp/final_profiles.txt || { echo "::error::mt7981 WED missing $p" >&2; exit 1; }
+              done
+              ;;
+            mediatek-filogic-mt7986)
+              for p in asus_tuf-ax6000 jdcloud_re-cp-03; do
+                grep -Fxq "$p" /tmp/final_profiles.txt || { echo "::error::mt7986 WED missing $p" >&2; exit 1; }
+              done
+              ;;
+            mediatek-filogic-mt7987)
+              for p in ZX7987B glinet_gl-mt3600be routerich_be7200; do
+                grep -Fxq "$p" /tmp/final_profiles.txt || { echo "::error::mt7987 HNAT v5 missing $p" >&2; exit 1; }
+              done
+              grep -Fxq 'CONFIG_MEDIATEK_NETSYS_V3=y' target/linux/mediatek/filogic/config-6.12 || { echo "::error::CONFIG_MEDIATEK_NETSYS_V3=y missing in target config-6.12" >&2; exit 1; }
+              ;;
+          esac
+          if grep -q '^CONFIG_USE_LLVM_BUILD=y$' .config; then
+            echo "ERROR: CONFIG_USE_LLVM_BUILD=y still active!" >&2
+            exit 1
+          fi
+          if ! grep -q '^CONFIG_PACKAGE_luci-app-doanduy-modem=y$' .config; then
+            echo "::error::CRITICAL — luci-app-doanduy-modem=y dropped by make defconfig!" >&2
+            exit 1
+          fi
+          if [ "${{ matrix.passwall }}" = "true" ]; then
+            for req_pw in CONFIG_PACKAGE_luci-app-passwall2=y CONFIG_PACKAGE_luci-i18n-passwall2-vi=y CONFIG_PACKAGE_sing-box=y; do
+              if ! grep -q "^${req_pw}$" .config; then
+                echo "::error::CRITICAL — ${req_pw} dropped by make defconfig!" >&2
+                exit 1
+              fi
+            done
+            if grep -q '^CONFIG_PACKAGE_xray-core=y$' .config; then
+              echo "::error::CRITICAL — bloat xray-core=y still active in PassWall 2 Sing-Box build!" >&2
+              exit 1
+            fi
+          fi
+          bash .github/scripts/prepare-rust.sh
+          echo ">> [filogic-wed-25.12] Active target devices count: $(grep -c '^CONFIG_TARGET_DEVICE_.*=y$' .config || echo 0)"
+
+      - name: Restore Precompiled Toolchain from Release Cache
+        id: tc-cache
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: python3 .github/scripts/ci-cache-helper.py restore-toolchain
+
+      - name: Download Package Sources
+        id: dl-download
+        run: |
+          find dl/ -size -1024c -delete 2>/dev/null || true
+          before_dl=$(python3 .github/scripts/ci-cache-helper.py count-eligible-dl --dl-dir dl)
+          if [ "${{ steps.tc-cache.outputs.toolchain_hit }}" = "true" ]; then
+            goals=(package/download target/download)
+            [ -x staging_dir/host/bin/zstd ] || goals=(tools/zstd/compile "${goals[@]}")
+          else
+            goals=(tools/flock/compile tools/zstd/compile tools/download toolchain/download package/download target/download)
+          fi
+          for goal in "${goals[@]}"; do
+            dl_ok=0
+            for attempt in 1 2 3; do
+              if make -j"$(nproc)" "$goal"; then dl_ok=1; break; fi
+              sleep 5
+            done
+            [ "$dl_ok" -eq 1 ] || make -j1 V=s "$goal"
+          done
+          find dl/ -size -1024c -exec ls -l {} \;
+          find dl/ -size -1024c -exec rm -f {} \;
+          after_dl=$(python3 .github/scripts/ci-cache-helper.py count-eligible-dl --dl-dir dl)
+          echo "dl_grew=$(( after_dl > before_dl ? 1 : 0 ))" >> "$GITHUB_OUTPUT"
+
+      - name: Build & Stage Base Toolchain on Cache Miss
+        id: tc-stage
+        if: steps.tc-cache.outputs.toolchain_hit != 'true' && inputs.modem_revision == ''
+        env:
+          CCACHE_DISABLE: "1"
+          CMAKE_POLICY_VERSION_MINIMUM: "3.5"
+        run: |
+          python3 .github/scripts/ci-cache-helper.py build-and-stage-toolchain \
+            --stage-dir /mnt/build_wrt/toolchain-stage \
+            --spec-file "${{ steps.tc-cache.outputs.toolchain_spec_file }}"
+
+      - name: Upload Staged Base Toolchain Artifact (1d)
+        if: steps.tc-stage.outputs.staged == 'true' && matrix.save_ccache == true
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: toolchain-stage-${{ matrix.tag_prefix }}-r${{ github.run_id }}-a${{ github.run_attempt }}
+          path: /mnt/build_wrt/toolchain-stage/*
+          if-no-files-found: ignore
+          retention-days: 1
+
+      - name: Compile Kernel 6.12 Firmware (filogic-wed-25.12 / ${{ matrix.id }})
+        id: compile
+        env:
+          CCACHE_DIR: /mnt/build_wrt/.ccache
+          CCACHE_COMPILERCHECK: content
+          CCACHE_NOHASHDIR: "true"
+          CCACHE_MAXSIZE: 650M
+          CCACHE_COMPRESS: 1
+          CMAKE_POLICY_VERSION_MINIMUM: "3.5"
+          DOANDUY_CI_PRUNE_HOST_BUILD: "1"
+        run: |
+          rm -rf /mnt/build_wrt/toolchain-stage
+          echo "Compiling [filogic-wed-25.12] ${{ matrix.title }} with $(nproc) threads..."
+          BUILD_DATE=$(date +'%Y.%m.%d-%H%M')
+          echo "BUILD_DATE=$BUILD_DATE" >> "$GITHUB_ENV"
+          mkdir -p files/etc
+          printf 'OTA_GROUP=%s\nOTA_BRANCH=%s\nOTA_STACK=%s\nOTA_PASSWALL=%s\nOTA_SOURCE_SHA=%s\nOTA_VERSION=%s\n' \
+            "${{ matrix.tag_prefix }}" "filogic-wed-25.12" "${{ env.EXPECTED_BUILD_STACK }}" "${{ matrix.passwall }}" \
+            "${{ env.RELEASE_SOURCE_SHA }}" "${BUILD_DATE}-r${{ github.run_id }}-a${{ github.run_attempt }}" > files/etc/doanduy_ota
+          ccache -M "$CCACHE_MAXSIZE" || true
+          make -j"$(nproc)" -l"$(($(nproc) + 2))" || make -j1 V=s
+          ccache -M "$CCACHE_MAXSIZE" -c || true
+          ccache -s || true
+          echo "status=success" >> "$GITHUB_OUTPUT"
+
+      - name: Upload Build Logs on Failure (7d Retention)
+        if: failure()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: build-failure-${{ matrix.tag_prefix }}-r${{ github.run_id }}-a${{ github.run_attempt }}
+          path: |
+            logs/
+            .config
+          if-no-files-found: ignore
+          retention-days: 7
+
+      - name: Save Pure ccache (filogic-wed-25.12 / ${{ matrix.id }})
+        if: steps.compile.outputs.status == 'success' && inputs.modem_revision == '' && matrix.save_ccache == true && steps.cache-restore.outputs.cache-hit != 'true'
+        uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5
+        with:
+          key: ${{ steps.cache-keys.outputs.ccache_key }}
+          path: /mnt/build_wrt/.ccache
+
+      - name: Stage Bounded Source Tarballs for dl Cache
+        id: dl-stage
+        if: steps.compile.outputs.status == 'success' && inputs.modem_revision == '' && steps.dl-download.outputs.dl_grew == '1' && matrix.save_shared_dl == true
+        run: |
+          python3 .github/scripts/ci-cache-helper.py prepare-dl-stage \
+            --dl-dir /mnt/build_wrt/dl --stage-dir /mnt/build_wrt/dl_cache_stage
+
+      - name: Save Shared Source Tarball Cache (dl)
+        if: steps.compile.outputs.status == 'success' && inputs.modem_revision == '' && steps.dl-download.outputs.dl_grew == '1' && matrix.save_shared_dl == true
+        uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5
+        with:
+          key: ${{ steps.cache-keys.outputs.dl_key }}
+          path: /mnt/build_wrt/dl_cache_stage
+
+      - name: Prepare Firmware Artifacts
+        id: organize
+        if: steps.compile.outputs.status == 'success'
+        run: |
+          rm -rf /mnt/build_wrt/dl_cache_stage /mnt/build_wrt/toolchain-stage "$GITHUB_WORKSPACE/tmp"
+          AVAIL_END_GB=$({ df -BG --output=avail /mnt/build_wrt 2>/dev/null || true; } | tail -n1 | tr -dc '0-9')
+          if [ "${AVAIL_END_GB:-99}" -lt 15 ]; then
+            rm -rf /mnt/build_wrt/build_dir /mnt/build_wrt/dl /mnt/build_wrt/tmp /mnt/build_wrt/staging_dir/target-*
+          fi
+          cd "${{ matrix.target_dir }}"
+          if [ "${{ matrix.passwall }}" = "false" ]; then
+            IB_STAGE="$RUNNER_TEMP/ib-stage"
+            rm -rf "$IB_STAGE"
+            shopt -s nullglob
+            ib_files=(*imagebuilder*.tar.zst *imagebuilder*.tar.xz *imagebuilder*.tar.gz)
+            if [ "${#ib_files[@]}" -eq 1 ]; then
+              ib_src="${ib_files[0]}"
+              ib_dst="$IB_STAGE/imagebuilder.tar.zst"
+              ib_bytes=$(stat -c '%s' "$ib_src")
+              if [ "$ib_bytes" -gt 0 ] && [ -f profiles.json ]; then
+                mkdir -p "$IB_STAGE"
+                case "$ib_src" in
+                  *.tar.zst) mv -f "$ib_src" "$ib_dst" ;;
+                  *.tar.xz)  xz -dc -T0 "$ib_src" | zstd -T0 -6 -o "$ib_dst" && rm -f "$ib_src" ;;
+                  *.tar.gz)  gzip -dc "$ib_src" | zstd -T0 -6 -o "$ib_dst" && rm -f "$ib_src" ;;
+                esac
+                cp -f profiles.json "$IB_STAGE/baseline-profiles.json"
+                git -C "$GITHUB_WORKSPACE" rev-parse HEAD > "$IB_STAGE/source-commit.txt"
+                if [ -d "$GITHUB_WORKSPACE/files" ]; then
+                  tar -C "$GITHUB_WORKSPACE/files" -cf "$IB_STAGE/rootfs-overlay.tar" .
+                fi
+                mf_files=(*.manifest)
+                if [ "${#mf_files[@]}" -gt 0 ]; then
+                  tar -cf "$IB_STAGE/manifests.tar" "${mf_files[@]}"
+                fi
+                ib_final_bytes=$(stat -c '%s' "$ib_dst")
+                if [ "$ib_final_bytes" -gt 996147200 ]; then
+                  ib_short=$(git -C "$GITHUB_WORKSPACE" rev-parse --short=10 HEAD)
+                  sha256sum "$ib_dst" | awk '{print $1}' > "$IB_STAGE/imagebuilder.sha256"
+                  split -d -a 2 -b 900M "$ib_dst" "$IB_STAGE/imagebuilder-${ib_short}.tar.zst.part"
+                  chunk_sum=$(stat -c '%s' "$IB_STAGE"/imagebuilder-"${ib_short}".tar.zst.part* | awk '{s+=$1} END{print s+0}')
+                  [ "$chunk_sum" -eq "$ib_final_bytes" ] || { echo "::error::[IB] Split chunk sum mismatch: $chunk_sum != $ib_final_bytes"; exit 1; }
+                  rm -f "$ib_dst"
+                  echo ">> [IB] Split ${ib_final_bytes} bytes into 900M chunks (imagebuilder-${ib_short}.tar.zst.part*)."
+                fi
+                (cd "$IB_STAGE" && sha256sum ./* > SHA256SUMS)
+                echo "ib_staged=true" >> "$GITHUB_OUTPUT"
+                echo ">> [IB] Staged ImageBuilder (from $ib_src, ${ib_bytes} -> ${ib_final_bytes} bytes) outside FIRMWARE_DIR."
+              else
+                echo "::warning::[IB] Skipping ImageBuilder stage (size=${ib_bytes} bytes or missing profiles.json)."
+              fi
+            else
+              echo "::warning::[IB] Expected 1 imagebuilder tarball, found ${#ib_files[@]}."
+            fi
+            rm -f *imagebuilder*.tar.zst *imagebuilder*.tar.xz *imagebuilder*.tar.gz
+            shopt -u nullglob
+          fi
+          rm -rf packages kernel-debug.tar.zst
+          echo "FIRMWARE=$PWD" >> "$GITHUB_ENV"
+          [ -n "${BUILD_DATE:-}" ] || echo "BUILD_DATE=$(date +'%Y.%m.%d-%H%M')" >> "$GITHUB_ENV"
+          echo "status=success" >> "$GITHUB_OUTPUT"
+
+      - name: Upload Staged ImageBuilder Artifact (1d)
+        if: steps.organize.outputs.status == 'success' && steps.organize.outputs.ib_staged == 'true' && inputs.release != false && inputs.modem_revision == '' && matrix.passwall == false
+        continue-on-error: true
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: ib-stage-${{ matrix.tag_prefix }}-r${{ github.run_id }}-a${{ github.run_attempt }}
+          path: ${{ runner.temp }}/ib-stage
+          retention-days: 1
+          compression-level: 0
+          if-no-files-found: warn
+
+      - name: Validate and prepare firmware assets
+        id: prepare
+        if: steps.organize.outputs.status == 'success'
+        env:
+          RELEASE_TAG: ${{ matrix.tag_prefix }}-${{ env.BUILD_DATE }}-r${{ github.run_id }}-a${{ github.run_attempt }}
+          RELEASE_PASSWALL: ${{ matrix.passwall }}
+        run: python3 "$GITHUB_WORKSPACE/.github/scripts/publish-release.py" --prepare
+
+      - name: Generate Dynamic Release Notes (Verified from profiles.json & manifest)
+        if: steps.organize.outputs.status == 'success' && (github.event_name != 'workflow_dispatch' || inputs.release != false)
+        env:
+          MATRIX_RELEASE_TITLE: ${{ matrix.release_title }}
+        run: |
+          python3 - << 'PYEOF'
+          import glob, json, os, re
+
+          fw_dir = os.environ["FIRMWARE"]
+          rel_title = os.environ["MATRIX_RELEASE_TITLE"]
+          build_date = os.environ["BUILD_DATE"]
+          profiles_dict = {}
+          pp = os.path.join(fw_dir, "profiles.json")
+          if os.path.isfile(pp):
+              with open(pp, "r", encoding="utf-8") as f:
+                  profiles_dict = json.load(f).get("profiles", {})
+          profiles = sorted(profiles_dict.keys())
+
+          mf_pkgs = set()
+          kernel_ver = "6.12"
+          for mf in glob.glob(os.path.join(fw_dir, "*.manifest")):
+              with open(mf, "r", encoding="utf-8", errors="replace") as f:
+                  for ln in f:
+                      pkg, _, ver = ln.partition(" - ")
+                      pkg = pkg.strip()
+                      if pkg:
+                          mf_pkgs.add(pkg)
+                          if pkg == "kernel":
+                              mk = re.match(r"(\d+\.\d+\.\d+)", ver.strip())
+                              if mk:
+                                  kernel_ver = mk.group(1)
+
+          core_pkgs = ("luci-app-passwall2", "luci-i18n-passwall2-vi", "sing-box", "chinadns-ng", "geoview", "luci-app-passwall", "xray-core")
+          has_pw = ("luci-app-passwall" in mf_pkgs) or ("luci-app-passwall2" in mf_pkgs)
+          has_modem = "luci-app-doanduy-modem" in mf_pkgs
+          found_cores = [p for p in core_pkgs if p in mf_pkgs]
+          pw_ver = "PassWall 2 (Tinh gọn Sing-Box + Nftables + Tiếng Việt)" if "luci-app-passwall2" in mf_pkgs else "PassWall"
+          pw_line = f"✅ **CÓ tích hợp {pw_ver}** (`{', '.join(found_cores)}`)" if has_pw else "❌ **KHÔNG tích hợp PassWall** (Bản Thuần / No-PassWall)"
+
+          accel_parts = []
+          if "qca-nss-ecm" in mf_pkgs or "kmod-qca-nss-ecm" in mf_pkgs:
+              nss_mods = [m.replace("kmod-qca-nss-drv-", "") for m in ("kmod-qca-nss-drv-pppoe", "kmod-qca-nss-drv-bridge-mgr", "kmod-qca-nss-drv-vlan-mgr", "kmod-qca-nss-drv-qdisc") if m in mf_pkgs]
+              accel_parts.append(f"Qualcomm Full-NSS 12.5 (`{', '.join(nss_mods) if nss_mods else 'ECM'}`)")
+          if "kmod-mt_wifi" in mf_pkgs or "kmod-mediatek_hnat" in mf_pkgs or "kmod-warp" in mf_pkgs:
+              mtk_mods = [m for m in ("kmod-mt_wifi", "kmod-warp", "kmod-mediatek_hnat") if m in mf_pkgs]
+              accel_parts.append(f"MediaTek Native Wi-Fi + HNAT/WARP (`{', '.join(mtk_mods)}`)")
+          elif "bridger" in mf_pkgs:
+              accel_parts.append("MediaTek PPE + WED + `bridger`")
+          accel_line = " + ".join(accel_parts) if accel_parts else "Hardware Offload"
+
+          lines = [
+              "> 🔎 **Tìm nhanh đúng ROM cho thiết bị của bạn (gõ tên router ra TẤT CẢ phiên bản & link tải trực tiếp):** 👉 **[Mở Công Cụ Tìm Kiếm Thiết Bị](https://doanduy09.github.io/Duydoan-IPQ-MDT/)**",
+              "",
+              f"### 🚀 {rel_title} ({build_date})",
+              "",
+              f"* **Source Branch**: `filogic-wed-25.12`",
+              f"* **Source Commit**: `{os.environ['RELEASE_SOURCE_SHA']}`",
+              f"* **Base Version**: ImmortalWrt 25.12 Next-Gen (Kernel {kernel_ver})",
+              f"* **PassWall**: {pw_line}",
+              f"* **Modem 5G & SmartHome Suite**: {'✅ `luci-app-doanduy-modem` + `uqmi` + `umbim` + `atinout` + Auto-Mesh Đa Chip (tích hợp sẵn)' if has_modem else '⚠️ Không thấy trong manifest'}",
+              f"* **Hardware Acceleration**: {accel_line}",
+              f"* **Compilation Mode**: Unified Multi-Device Build (**{len(profiles)} thiết bị**)",
+              "",
+              f"#### 🔍 Tìm Nhanh Thiết Bị Phổ Biến & Tên File Chuẩn (`Ctrl+F`):",
+              "- **Viettel / SDMC NR3053 & Viettel 32X6**: U-Boot gốc NR3053 dùng **`sdmc_mt3053`** (bản **NoPassWall** có đủ `-factory.ubi` & `-squashfs-sysupgrade.bin`; bản **PassWall** nạp `-squashfs-sysupgrade.bin`); U-BootMod NR3053 dùng **`viettel_nr3053`** (`.itb`); **Viettel 32X6 (256MB/128MB, 1W+2L)** chỉ dùng **`viettel_32x6`** (`.itb`) — TUYỆT ĐỐI KHÔNG flash chéo ảnh/FIP giữa NR3053 và 32X6.",
+              "- **ASUS TUF-AX4200 / AX4200Q / AX6000**: nằm trong bản phát hành **`MT7986-HNAT-WED`** (đã tích hợp sẵn HNAT + WED + TurboACC).",
+              "- **Ngoại lệ Flash Guard (`MT7981 / MT7986 PassWall2`)**: tự động loại 10 máy `MT7981` (`cetron_ct3003`, `elecom_wrc-x3000gs3`, `gatonetworks_gdsp`, `iptime_ax3000m`, `iptime_ax3000q`, `iptime_ax3000se`, `iptime_ax3000sm`, `mercusys_mr80x-v3`, `mercusys_mr85x`, `tplink_fr365-v1`) và 4 máy `MT7986` flash `< 46 MiB` (`buffalo_wsr-6000ax8`, `iptime_ax7800m-6e`, `netgear_wax220`, `tplink_eap683-lr`) — các máy này dùng bản **NoPassWall**.",
+              "",
+              f"#### 📱 Bảng Chi Tiết {len(profiles)} Thiết Bị (Hãng / Tên Máy / Profile ID / Tên File):",
+              "| Thiết bị (Model) | Profile ID | Các định dạng sẵn có |",
+              "|---|---|---|",
+          ]
+          pw_badge = "PassWall" if has_pw else "NoPassWall"
+          prefix = f"Doanduy-25.12-HNAT-WED-{pw_badge}-mediatek-filogic"
+          for p in profiles:
+              info = profiles_dict.get(p) or {}
+              titles = ", ".join(
+                  f"{t.get('vendor', '')} {t.get('model', '')} {t.get('variant', '')}".strip()
+                  for t in (info.get("titles") or [])
+              ) or p
+              imgs = [
+                  (im.get("name", "").split(f"{p}-", 1)[-1] if f"{p}-" in im.get("name", "") else im.get("type", im.get("name", "")))
+                  for im in (info.get("images") or [])
+              ]
+              lines.append(f"| **{titles}** | `{prefix}-{p}-*` | {', '.join(f'`{x}`' for x in imgs) or '—'} |")
+          lines.extend([
+              "",
+              "#### ⚠️ Lưu Ý Flash An Toàn:",
+              "- **U-Boot Khuyến Nghị cho MT798x (`ubootmod` / NR3053 / 32X6)**: Dùng [VIKINGYFY/bl-mt798x-dhcpd](https://github.com/VIKINGYFY/bl-mt798x-dhcpd) (bản từ `2026-12-12` trở đi đã vá `saveenv` sau khi chuyển NMBM → raw NAND, có sẵn DHCPD + WebUI 2025).",
+              "- **Không giữ cấu hình cũ (`Keep settings`)** khi chuyển từ bản **`mt76`** (`SNAPSHOT`) sang **`mt_wifi` + HNAT/WED** (`25.12`).",
+              "- Đối chiếu mã kiểm tra trong tệp `sha256sums` đi kèm trước khi nạp firmware.",
+          ])
+
+          with open("release_notes.md", "w", encoding="utf-8") as out:
+              out.write("\n".join(lines) + "\n")
+          PYEOF
+
+      - name: Upload Firmware Artifacts
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        if: steps.organize.outputs.status == 'success' && github.event_name == 'workflow_dispatch' && inputs.release == false
+        with:
+          name: ${{ matrix.tag_prefix }}_${{ env.BUILD_DATE }}
+          path: ${{ steps.prepare.outputs.asset_paths }}
+          if-no-files-found: error
+          retention-days: 3
+
+      - name: Stage Release Payload
+        if: steps.organize.outputs.status == 'success' && (github.event_name != 'workflow_dispatch' || inputs.release != false)
+        env:
+          GH_REPO: ${{ github.repository }}
+          RELEASE_BRANCH: filogic-wed-25.12
+          RELEASE_TAG: ${{ matrix.tag_prefix }}-${{ env.BUILD_DATE }}-r${{ github.run_id }}-a${{ github.run_attempt }}
+          RELEASE_PASSWALL: ${{ matrix.passwall }}
+          RELEASE_TITLE: "${{ matrix.release_title }} (${{ env.BUILD_DATE }})"
+          RELEASE_NOTES_FILE: release_notes.md
+          FIRMWARE_DIR: ${{ env.FIRMWARE }}
+          CANDIDATE_REF: ${{ inputs.candidate_ref }}
+        run: python3 "$GITHUB_WORKSPACE/.github/scripts/publish-release.py" --stage-fallback
+
+      - name: Upload Staged Release Artifact
+        if: steps.organize.outputs.status == 'success' && (github.event_name != 'workflow_dispatch' || inputs.release != false)
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: release-fallback-${{ matrix.tag_prefix }}-r${{ github.run_id }}-a${{ github.run_attempt }}
+          path: |
+            ${{ steps.prepare.outputs.asset_paths }}
+            ${{ env.FIRMWARE }}/release_notes.md
+            ${{ env.FIRMWARE }}/release-fallback.json
+          if-no-files-found: error
+          retention-days: 1
+
+  release-fallback:
+    name: "Publish Releases [filogic-wed-25.12]"
+    needs: [plan, build]
+    if: ${{ needs.build.result == 'success' && (github.event_name != 'workflow_dispatch' || inputs.release != false) }}
+    concurrency:
+      group: duydoan-release-mutation
+      queue: max
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: write
+      actions: write
+    steps:
+      - name: Check Staged Releases
+        id: check
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          RUN_ID: ${{ github.run_id }}
+          RUN_ATTEMPT: ${{ github.run_attempt }}
+          SOURCE_SHA: ${{ needs.plan.outputs.source_sha }}
+          MATRIX_JSON: ${{ needs.plan.outputs.matrix }}
+          OUT_TSV: ${{ runner.temp }}/fallback_artifacts.tsv
+          RUNNER_TEMP: ${{ runner.temp }}
+        run: |
+          python3 - << 'PYEOF'
+          import hashlib, json, os, re, subprocess, sys, time
+
+          repo = os.environ["GH_REPO"]
+          run_id = os.environ["RUN_ID"]
+          max_att = int(os.environ["RUN_ATTEMPT"])
+          source_sha = os.environ["SOURCE_SHA"].strip().lower()
+          out_tsv = os.environ["OUT_TSV"]
+
+          TS_PREFIX_RE = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z ")
+          RECEIPT_LINE_RE = re.compile(r"^TRUSTED_FALLBACK_RECEIPT=(\{.+\})$")
+          SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
+
+          def gh_pages(endpoint: str):
+              res = subprocess.run(["gh", "api", "--paginate", endpoint], capture_output=True, text=True, check=True, timeout=60)
+              dec, idx, s, out = json.JSONDecoder(), 0, res.stdout.strip(), []
+              while idx < len(s):
+                  while idx < len(s) and s[idx].isspace():
+                      idx += 1
+                  if idx >= len(s):
+                      break
+                  obj, idx = dec.raw_decode(s, idx)
+                  out.append(obj)
+              return out
+
+          def fetch_producer_receipt(job_id: int, pref: str, att: int) -> dict:
+              last_err = ""
+              for wait_s in (0, 3, 6, 10, 15):
+                  if wait_s:
+                      time.sleep(wait_s)
+                  log_res = subprocess.run(
+                      ["gh", "api", "--allow-escape-sequences", f"repos/{repo}/actions/jobs/{job_id}/logs"],
+                      capture_output=True, text=True, timeout=60,
+                  )
+                  if log_res.returncode != 0 or not log_res.stdout:
+                      last_err = (log_res.stderr or f"rc={log_res.returncode}").strip()
+                      continue
+                  receipts = []
+                  for raw_ln in log_res.stdout.splitlines():
+                      ln = TS_PREFIX_RE.sub("", raw_ln.rstrip("\r"))
+                      m = RECEIPT_LINE_RE.fullmatch(ln)
+                      if m:
+                          receipts.append(m.group(1))
+                  if len(receipts) != 1:
+                      last_err = f"expected exactly 1 TRUSTED_FALLBACK_RECEIPT line in job {job_id}, found {len(receipts)}"
+                      continue
+                  rec = json.loads(receipts[0])
+                  rec_att_s = str(rec.get("run_attempt", ""))
+                  rec_att_ok = rec_att_s.isdigit() and (1 <= int(rec_att_s) <= att)
+                  tag_pat = re.compile(rf"^{re.escape(pref)}-\d{{4}}\.\d{{2}}\.\d{{2}}-\d{{4}}-r{re.escape(run_id)}-a{rec_att_s}$") if rec_att_ok else None
+                  if (
+                      rec.get("v") != 2
+                      or str(rec.get("repo", "")).lower() != repo.lower()
+                      or str(rec.get("source_sha", "")).lower() != source_sha
+                      or str(rec.get("run_id", "")) != run_id
+                      or not rec_att_ok
+                      or str(rec.get("tag_prefix", "")) != pref
+                      or not tag_pat.fullmatch(str(rec.get("tag", "")))
+                      or not str(rec.get("expected_stack", "")).strip()
+                      or not all(SHA256_RE.fullmatch(str(rec.get(k, ""))) for k in (
+                          "sha256sums_sha256", "fallback_meta_sha256", "release_notes_sha256", "profiles_sha256"
+                      ))
+                  ):
+                      raise RuntimeError(f"Producer receipt validation failed for Build [{pref}] job {job_id}: {rec}")
+                  return rec
+              raise RuntimeError(f"Cannot fetch valid producer receipt for Build [{pref}] attempt {att} (job {job_id}): {last_err}")
+
+          def verify_existing_published(rel_id: int, tag_name: str, receipt: dict) -> None:
+              if receipt["tag"] != tag_name:
+                  raise RuntimeError(f"Published tag {tag_name} disagrees with producer receipt tag {receipt['tag']}")
+              trusted_cs_hex = receipt["sha256sums_sha256"].lower()
+              trusted_prof_hex = receipt["profiles_sha256"].lower()
+
+              tag_res = subprocess.run(["gh", "api", f"repos/{repo}/git/ref/tags/{tag_name}"], capture_output=True, text=True, timeout=60)
+              if tag_res.returncode != 0:
+                  raise RuntimeError(f"Tag ref missing for {tag_name}")
+              t_obj = json.loads(tag_res.stdout)["object"]
+              if t_obj.get("type") != "commit" or (t_obj.get("sha") or "").lower() != source_sha:
+                  raise RuntimeError(f"Tag {tag_name} does not point to pinned commit {source_sha}")
+
+              rel_res = subprocess.run(["gh", "api", f"repos/{repo}/releases/{rel_id}"], capture_output=True, text=True, timeout=60)
+              if rel_res.returncode != 0:
+                  raise RuntimeError(f"Cannot verify release {rel_id} ({tag_name})")
+              rel_obj = json.loads(rel_res.stdout)
+              if rel_obj.get("draft") is not False or rel_obj.get("tag_name") != tag_name or (rel_obj.get("target_commitish") or "").strip().lower() != source_sha:
+                  raise RuntimeError(f"Release {tag_name} (id={rel_id}) state/target mismatch")
+
+              remote_assets = {}
+              for page in gh_pages(f"repos/{repo}/releases/{rel_id}/assets?per_page=100"):
+                  for a in (page if isinstance(page, list) else []):
+                      d = str(a.get("digest") or "")
+                      if a.get("state") != "uploaded" or not d.startswith("sha256:"):
+                          raise RuntimeError(f"Release {tag_name} asset {a.get('name')} not uploaded/missing digest")
+                      remote_assets[str(a["name"])] = d.split(":", 1)[1].lower()
+              if remote_assets.get("sha256sums") != trusted_cs_hex:
+                  raise RuntimeError(f"Release {tag_name} sha256sums digest disagrees with producer receipt")
+              if remote_assets.get("profiles.json") != trusted_prof_hex:
+                  raise RuntimeError(f"Release {tag_name} profiles.json digest disagrees with producer receipt")
+
+              dl = subprocess.run(["gh", "release", "download", tag_name, "--repo", repo, "-p", "sha256sums", "-O", "-"], capture_output=True, timeout=120)
+              if dl.returncode != 0 or hashlib.sha256(dl.stdout).hexdigest().lower() != trusted_cs_hex:
+                  raise RuntimeError(f"Downloaded sha256sums for {tag_name} failed digest check")
+              expected = {}
+              for line in dl.stdout.decode("utf-8", errors="strict").splitlines():
+                  s = line.strip()
+                  if not s:
+                      continue
+                  ml = re.fullmatch(r"([0-9a-fA-F]{64})\s+\*?(.+)", s)
+                  if not ml:
+                      raise RuntimeError(f"Malformed sha256sums entry in {tag_name}: {s!r}")
+                  expected[ml.group(2).lstrip("./")] = ml.group(1).lower()
+              if not expected or (set(expected.keys()) | {"sha256sums"}) != set(remote_assets.keys()):
+                  raise RuntimeError(f"Asset set mismatch for published release {tag_name}")
+              for fname, exp_hex in expected.items():
+                  if remote_assets.get(fname) != exp_hex:
+                      raise RuntimeError(f"Asset digest mismatch for {fname} in published release {tag_name}")
+
+          planned_prefixes = [
+              str(it["tag_prefix"])
+              for it in json.loads(os.environ.get("MATRIX_JSON", "{}")).get("include", [])
+              if it.get("tag_prefix")
+          ]
+          if not planned_prefixes:
+              print("::error::Empty planned matrix prefixes; refusing release discovery.", file=sys.stderr)
+              sys.exit(1)
+
+          latest_exec = {}
+          for att in range(1, max_att + 1):
+              for page in gh_pages(f"repos/{repo}/actions/runs/{run_id}/attempts/{att}/jobs?per_page=100"):
+                  for job in (page.get("jobs", []) if isinstance(page, dict) else []):
+                      m = re.match(r"^Build\s+\[([A-Za-z0-9._-]+)\]", str(job.get("name") or ""))
+                      if not m:
+                          continue
+                      job_att = int(job.get("run_attempt") or att)
+                      conc = str(job.get("conclusion") or "")
+                      jid = int(job.get("id") or 0)
+                      prev = latest_exec.get(m.group(1))
+                      if prev is None or job_att >= prev[0]:
+                          latest_exec[m.group(1)] = (job_att, conc, jid)
+
+          unresolved = [
+              p for p in planned_prefixes
+              if p not in latest_exec or latest_exec[p][2] <= 0 or not latest_exec[p][1]
+          ]
+          if unresolved:
+              print(f"::error::Missing resolved producer job(s) for planned prefix(es): {', '.join(unresolved)}", file=sys.stderr)
+              sys.exit(1)
+
+          succeeded = {pref: (att, jid) for pref, (att, conc, jid) in latest_exec.items() if pref in planned_prefixes and conc == "success"}
+
+          art_map = {}
+          for page in gh_pages(f"repos/{repo}/actions/runs/{run_id}/artifacts?per_page=100"):
+              for art in (page.get("artifacts", []) if isinstance(page, dict) else []):
+                  if not art.get("expired") and str(art.get("name") or "").startswith("release-fallback-"):
+                      art_map[str(art["name"])] = int(art["id"])
+
+          published = {}
+          tag_re = re.compile(rf"^(.+)-\d{{4}}\.\d{{2}}\.\d{{2}}-\d{{4}}-r{re.escape(run_id)}-a(\d+)$")
+          for page in gh_pages(f"repos/{repo}/releases?per_page=100"):
+              for rel in (page if isinstance(page, list) else []):
+                  if rel.get("draft"):
+                      continue
+                  tname = str(rel.get("tag_name") or "")
+                  m = tag_re.fullmatch(tname)
+                  if m:
+                      published[(m.group(1), int(m.group(2)))] = (int(rel["id"]), tname)
+
+          rows, missing = [], []
+          receipt_dir = os.path.join(os.environ["RUNNER_TEMP"], "producer_receipts")
+          os.makedirs(receipt_dir, exist_ok=True)
+          for pref, (att, jid) in sorted(succeeded.items()):
+              receipt = fetch_producer_receipt(jid, pref, att)
+              prod_att = int(receipt["run_attempt"])
+              aname = f"release-fallback-{pref}-r{run_id}-a{prod_att}"
+              if (pref, prod_att) in published:
+                  rel_id, tname = published[(pref, prod_att)]
+                  verify_existing_published(rel_id, tname, receipt)
+                  print(f">> Verified already-published {tname} (id={rel_id}, producer receipt/tag/assets/digests 100% matched); skipping.", flush=True)
+                  if aname in art_map:
+                      subprocess.run(["gh", "api", "-X", "DELETE", f"repos/{repo}/actions/artifacts/{art_map[aname]}"], check=False, timeout=60)
+              elif aname in art_map:
+                  aid = art_map[aname]
+                  rpath = os.path.join(receipt_dir, f"receipt_{aid}.json")
+                  with open(rpath, "w", encoding="utf-8", newline="\n") as rf:
+                      json.dump(receipt, rf, separators=(",", ":"), sort_keys=True)
+                      rf.write("\n")
+                  rows.append((aid, aname, rpath, receipt["tag"]))
+              else:
+                  missing.append(aname)
+
+          with open(out_tsv, "w", encoding="utf-8", newline="\n") as f:
+              for aid, aname, rpath, tname in rows:
+                  f.write(f"{aid}\t{aname}\t{rpath}\t{tname}\n")
+
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8", newline="\n") as out:
+              out.write(f"has_fallback={'true' if rows else 'false'}\n")
+              out.write(f"has_missing={'true' if missing else 'false'}\n")
+              out.write(f"missing_list={', '.join(missing)}\n")
+          print(f">> Found {len(rows)} staged release artifact(s) to publish.", flush=True)
+          PYEOF
+
+      - name: Checkout Publisher Script
+        if: steps.check.outputs.has_fallback == 'true'
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2 (Node 24)
+        with:
+          ref: ${{ github.event.repository.default_branch || 'master' }}
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+
+      - name: Publish Fallback Releases (Fresh Token)
+        if: steps.check.outputs.has_fallback == 'true'
+        env:
+          ART_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          FALLBACK_GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ secrets.RELEASE_TOKEN || secrets.GITHUB_TOKEN }}
+          OTA_USIGN_SECKEY: ${{ secrets.OTA_USIGN_SECKEY }}
+          HAS_RELEASE_TOKEN: ${{ secrets.RELEASE_TOKEN != '' }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch || 'master' }}
+          EXPECTED_RELEASE_SOURCE_SHA: ${{ needs.plan.outputs.source_sha }}
+          EXPECTED_CANDIDATE_REF: ${{ inputs.candidate_ref }}
+        run: |
+          set -euo pipefail
+          if [[ "$HAS_RELEASE_TOKEN" == "true" ]]; then
+            if ! gh api "repos/$GITHUB_REPOSITORY" --jq '.permissions.push' 2>/dev/null | grep -Fxq 'true'; then
+              echo "::warning::RELEASE_TOKEN invalid/expired; falling back to GITHUB_TOKEN"
+              export GH_TOKEN="$ART_TOKEN"
+              HAS_RELEASE_TOKEN="false"
+            fi
+          fi
+          if [[ "$HAS_RELEASE_TOKEN" != "true" ]]; then
+            wf_src=$(GH_TOKEN="$ART_TOKEN" gh api "repos/$GITHUB_REPOSITORY/contents/.github/workflows?ref=$EXPECTED_RELEASE_SOURCE_SHA" --jq '[.[] | {name, sha}] | sort_by(.name)')
+            wf_def=$(GH_TOKEN="$ART_TOKEN" gh api "repos/$GITHUB_REPOSITORY/contents/.github/workflows?ref=$DEFAULT_BRANCH" --jq '[.[] | {name, sha}] | sort_by(.name)')
+            if [[ "$wf_src" != "$wf_def" ]]; then
+              echo "::error::Workflow drift detected before publish: .github/workflows at $EXPECTED_RELEASE_SOURCE_SHA differs from $DEFAULT_BRANCH and RELEASE_TOKEN is unset/expired (GITHUB_TOKEN would hit HTTP 403)." >&2
+              exit 1
+            fi
+          fi
+          sudo mkdir -p /mnt/fb_work
+          sudo chown "$USER:$USER" /mnt/fb_work
+          if ! command -v aria2c >/dev/null 2>&1 || ! command -v unsquashfs >/dev/null 2>&1; then
+            if [ -s /etc/apt/sources.list.d/ubuntu.sources ] || [ -s /etc/apt/sources.list.d/ubuntu.list ] || grep -qE '^[[:space:]]*deb[[:space:]]' /etc/apt/sources.list 2>/dev/null; then
+              sudo find /etc/apt/sources.list.d -maxdepth 1 -type f ! -name 'ubuntu.sources' ! -name 'ubuntu.list' -delete || true
+            fi
+            apt_ok=0
+            for attempt in 1 2 3; do
+              if sudo DEBIAN_FRONTEND=noninteractive apt-get -o Acquire::Retries=5 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30 -qq update && sudo DEBIAN_FRONTEND=noninteractive apt-get -o Acquire::Retries=5 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30 install -y -qq --no-install-recommends aria2 squashfs-tools; then
+                apt_ok=1
+                break
+              fi
+              sudo rm -rf /var/lib/apt/lists/* || true
+              sleep 10
+            done
+            [ "$apt_ok" -eq 1 ] || exit 1
+          fi
+          python3 "$GITHUB_WORKSPACE/.github/scripts/publish-fallback-batch.py" "${{ runner.temp }}/fallback_artifacts.tsv"
+
+      - name: Fail if Any Staged Sibling Artifact Was Missing
+        if: ${{ !cancelled() && steps.check.outputs.has_missing == 'true' }}
+        run: |
+          echo "::error::Missing staged release artifact(s) for succeeded build(s): ${{ steps.check.outputs.missing_list }}" >&2
+          exit 1
+
+  cache-rollover:
+    name: "Roll Old [filogic-wed-25.12] Caches"
+    permissions:
+      actions: write
+      contents: write
+    concurrency:
+      group: duydoan-toolchain-cache-rollover
+      queue: max
+    needs: [plan, build, release-fallback]
+    if: ${{ always() && !cancelled() && needs.plan.result == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      ART_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      FALLBACK_GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      REL_TOKEN: ${{ secrets.RELEASE_TOKEN || secrets.GITHUB_TOKEN }}
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      GH_REPO: ${{ github.repository }}
+      DEFAULT_BRANCH: ${{ github.event.repository.default_branch || 'master' }}
+    steps:
+      - name: Checkout Cache Helper Script
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2 (Node 24)
+        with:
+          ref: ${{ github.event.repository.default_branch || 'master' }}
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+
+      - name: Publish Staged Toolchains & Prune Superseded Caches
+        run: python3 "$GITHUB_WORKSPACE/.github/scripts/ci-cache-helper.py" rollover --repo "$GH_REPO" --run-id "${{ github.run_id }}"
+
+      - name: Publish Staged ImageBuilders to ib-* Releases
+        if: ${{ !cancelled() && needs.build.result == 'success' && inputs.release != false && inputs.modem_revision == '' }}
+        continue-on-error: true
+        timeout-minutes: 10
+        env:
+          GH_TOKEN: ${{ secrets.RELEASE_TOKEN || secrets.GITHUB_TOKEN }}
+          RUN_ID: ${{ github.run_id }}
+          RUN_ATTEMPT: ${{ github.run_attempt }}
+        run: |
+          python3 - <<'PYEOF'
+          import json, os, re, subprocess, tempfile
+          from pathlib import Path
+
+          repo = os.environ["GH_REPO"]
+          run_id = os.environ["RUN_ID"]
+          run_att = os.environ["RUN_ATTEMPT"]
+          pat = re.compile(rf"^ib-stage-(Duydoan-6\.12-(?:Filogic-MT798[16]-HNAT-WED|Filogic-MT7987-HNAT|FullNSS-IPQ(?:50xx|60xx|807x)))-r{re.escape(run_id)}-a{re.escape(run_att)}$")
+          import urllib.request, urllib.error
+          art_env = os.environ.copy()
+          fb_tok = (art_env.get("ART_TOKEN") or art_env.get("FALLBACK_GITHUB_TOKEN") or "").strip()
+          if fb_tok:
+              art_env["GH_TOKEN"] = fb_tok
+          rel_tok = (os.environ.get("GH_TOKEN") or "").strip()
+          if rel_tok and fb_tok and rel_tok != fb_tok:
+              try:
+                  req = urllib.request.Request(f"https://api.github.com/repos/{repo}", headers={"Authorization": f"Bearer {rel_tok}", "Accept": "application/vnd.github+json", "User-Agent": "duydoan-ib-pub"})
+                  with urllib.request.urlopen(req, timeout=15) as resp:
+                      rdata = json.loads(resp.read().decode("utf-8", errors="ignore") or "{}")
+                      if not bool((rdata.get("permissions") or {}).get("push")):
+                          os.environ["GH_TOKEN"] = fb_tok
+              except urllib.error.HTTPError as exc:
+                  if exc.code in (401, 403):
+                      os.environ["GH_TOKEN"] = fb_tok
+              except Exception:
+                  pass
+          res = subprocess.run(["gh", "api", f"repos/{repo}/actions/runs/{run_id}/artifacts?per_page=100"], check=True, capture_output=True, text=True, env=art_env)
+          artifacts = json.loads(res.stdout).get("artifacts") or []
+          matched = [(m.group(1), a["name"]) for a in artifacts if not a.get("expired") and (m := pat.fullmatch(a["name"]))]
+          if not matched:
+              print(">> [IB] No staged ImageBuilder artifacts found for this run.")
+              raise SystemExit(0)
+          for prefix, aname in matched:
+              tag = f"ib-{prefix}"
+              with tempfile.TemporaryDirectory() as td:
+                  d = Path(td)
+                  subprocess.run(["gh", "run", "download", run_id, "--repo", repo, "--name", aname, "--dir", str(d)], check=True, env=art_env)
+                  subprocess.run(["sha256sum", "--check", "SHA256SUMS"], cwd=d, check=True)
+                  import random, time
+                  all_paths = sorted(p for p in d.iterdir() if p.is_file())
+                  sha_path = d / "SHA256SUMS"
+                  data_paths = [p for p in all_paths if p.name != "SHA256SUMS"]
+                  new_names = {p.name for p in all_paths}
+
+                  def upload_with_retry(paths):
+                      want = {p.name for p in paths}
+                      for attempt in range(1, 4):
+                          if attempt > 1:
+                              chk_a = subprocess.run(["gh", "api", f"repos/{repo}/releases/tags/{tag}"], capture_output=True, text=True)
+                              if chk_a.returncode == 0:
+                                  for a in (json.loads(chk_a.stdout).get("assets") or []):
+                                      if a.get("name") in want and a.get("state") == "starter":
+                                          subprocess.run(["gh", "api", "-X", "DELETE", f"repos/{repo}/releases/assets/{a['id']}"], check=False)
+                          r = subprocess.run(["gh", "release", "upload", tag, *[str(p) for p in paths], "--repo", repo, "--clobber"], capture_output=True, text=True)
+                          if r.returncode == 0:
+                              return
+                          print(f">> [IB] Upload attempt {attempt}/3 failed for {tag}: {(r.stderr or r.stdout).strip()}")
+                          time.sleep(5 * attempt + random.uniform(0.5, 2.0))
+                      raise SystemExit(f"Failed uploading assets to {tag} after 3 attempts")
+
+                  chk = subprocess.run(["gh", "release", "view", tag, "--repo", repo], capture_output=True, text=True)
+                  if chk.returncode != 0:
+                      subprocess.run([
+                          "gh", "release", "create", tag, *[str(p) for p in data_paths],
+                          "--repo", repo, "--prerelease",
+                          "--title", f"ImageBuilder · {prefix}",
+                          "--notes", f"Standalone ImageBuilder exported automatically from run {run_id} (attempt {run_att}). Protected from Auto-Clean.",
+                      ], check=True)
+                  else:
+                      upload_with_retry(data_paths)
+                  upload_with_retry([sha_path])
+                  remote = {}
+                  for v_try in range(1, 4):
+                      info = json.loads(subprocess.check_output(["gh", "release", "view", tag, "--repo", repo, "--json", "assets"], text=True))
+                      remote = {a["name"]: (int(a["size"]), a.get("state", "uploaded")) for a in info.get("assets", [])}
+                      if all(remote.get(p.name) == (p.stat().st_size, "uploaded") for p in all_paths):
+                          break
+                      if v_try == 3:
+                          raise SystemExit(f"Asset verification failed on {tag}: {[(p.name, remote.get(p.name), p.stat().st_size) for p in all_paths]}")
+                      time.sleep(2 * v_try + random.uniform(0.5, 2.0))
+                  for old_name in sorted(remote):
+                      if old_name not in new_names and old_name.startswith("imagebuilder") and (".tar.zst" in old_name or old_name == "imagebuilder.sha256"):
+                          subprocess.run(["gh", "release", "delete-asset", tag, old_name, "--repo", repo, "--yes"], check=False)
+                          print(f">> [IB] Removed stale asset {old_name} from {tag}.")
+                  if chk.returncode == 0:
+                      subprocess.run(["gh", "release", "edit", tag, "--repo", repo, "--prerelease", "--notes", f"Standalone ImageBuilder updated from run {run_id} (attempt {run_att}). Protected from Auto-Clean."], check=True)
+                  print(f">> [IB_STATUS] IB_PUBLISHED {tag} ({len(all_paths)} assets verified)")
+                  if os.environ.get("GITHUB_STEP_SUMMARY"):
+                      with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as sf:
+                          sf.write(f"- **IB_PUBLISHED**: `{tag}` ({len(all_paths)} asset(s) verified, `state=uploaded`)\n")
+          PYEOF
+
+      - name: Sync Firmware Finder Portal (Standalone Build Only)
+        if: >-
+          needs.build.result == 'success' &&
+          (needs.release-fallback.result == 'success' || needs.release-fallback.result == 'skipped') &&
+          (github.event_name != 'workflow_dispatch' || (inputs.release != false && inputs.release != 'false'))
+        continue-on-error: true
+        timeout-minutes: 2
+        run: |
+          orch=$(gh run list --repo "$GH_REPO" --workflow nightly-orchestrator.yml --status in_progress --limit 1 --json databaseId --jq 'length' 2>/dev/null || echo 0)
+          if [ "${orch:-0}" -gt 0 ]; then
+            echo "Nightly Orchestrator active -> deferring single portal refresh to end of wave."
+            exit 0
+          fi
+          gh api -X POST "repos/${GH_REPO}/actions/workflows/firmware-finder-pages.yml/dispatches" \
+            -H "Accept: application/vnd.github+json" \
+            --input - <<< '{"ref":"master","inputs":{"sync_releases":"true"}}' >/dev/null && \
+            echo "Dispatched firmware-finder-pages.yml to sync portal with newly built firmware."
+
+  hermes_audit:
+    permissions:
+      actions: read
+      contents: read
+    name: "Hermes Sentinel Report [filogic-wed-25.12] (Kernel 6.12)"
+    needs: [plan, build, release-fallback]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Signal Debian VM Hermes Sentinel (Build Completed)
+        id: vm_signal
+        env:
+          BUILD_RESULT: ${{ (needs.build.result == 'success' && (needs.release-fallback.result == 'success' || needs.release-fallback.result == 'skipped')) && 'success' || needs.build.result == 'cancelled' && 'cancelled' || 'failure' }}
+          REPO: ${{ github.repository }}
+          RUN_ID: ${{ github.run_id }}
+          RUN_ATTEMPT: ${{ github.run_attempt }}
+          MATRIX_JSON: ${{ needs.plan.outputs.matrix }}
+          BRANCH: "filogic-wed-25.12"
+          WORKFLOW_NAME: ${{ github.workflow }}
+          VM_WEBHOOK_URL: ${{ secrets.VM_WEBHOOK_URL }}
+          VM_WEBHOOK_SECRET: ${{ secrets.VM_WEBHOOK_SECRET }}
+        run: |
+          python3 - << 'PYEOF'
+          import hashlib, hmac, json, os, time, urllib.request
+
+          out_path = os.environ.get("GITHUB_OUTPUT", "")
+          def set_out(k, v):
+              if out_path:
+                  with open(out_path, "a", encoding="utf-8") as f:
+                      f.write(f"{k}={v}\n")
+
+          url = os.environ.get("VM_WEBHOOK_URL", "").strip()
+          if not url:
+              set_out("delivered", "false")
+              raise SystemExit(0)
+
+          secret = os.environ.get("VM_WEBHOOK_SECRET", "").strip().encode("utf-8")
+          repo = os.environ.get("REPO", "")
+          run_id = os.environ.get("RUN_ID", "")
+          run_attempt = os.environ.get("RUN_ATTEMPT", "1")
+          try:
+              expected_prefixes = [str(it["tag_prefix"]) for it in json.loads(os.environ.get("MATRIX_JSON", "{}")).get("include", []) if it.get("tag_prefix")]
+          except Exception:
+              expected_prefixes = []
+          delivered = False
+          for attempt in range(1, 4):
+              payload = {
+                  "event": "build_completed",
+                  "repo": repo,
+                  "run_id": run_id,
+                  "run_attempt": run_attempt,
+                  "expected_tag_prefixes": expected_prefixes,
+                  "branch": "filogic-wed-25.12",
+                  "workflow": os.environ.get("WORKFLOW_NAME", ""),
+                  "result": os.environ.get("BUILD_RESULT", "unknown"),
+                  "run_url": f"https://github.com/{repo}/actions/runs/{run_id}",
+                  "ts": int(time.time()),
+              }
+              body = json.dumps(payload, separators=(",", ":")).encode("utf-8")
+              headers = {"Content-Type": "application/json"}
+              if secret:
+                  sig = hmac.new(secret, body, hashlib.sha256).hexdigest()
+                  headers["X-Sentinel-Signature"] = f"sha256={sig}"
+              try:
+                  req = urllib.request.Request(url, data=body, headers=headers, method="POST")
+                  with urllib.request.urlopen(req, timeout=15) as resp:
+                      if 200 <= resp.status < 300:
+                          delivered = True
+                          break
+              except Exception:
+                  if attempt < 3:
+                      time.sleep(5)
+          set_out("delivered", "true" if delivered else "false")
+          PYEOF
+
+      - name: Send Direct Telegram Build Report
+        if: always()
+        env:
+          BUILD_RESULT: ${{ (needs.build.result == 'success' && (needs.release-fallback.result == 'success' || needs.release-fallback.result == 'skipped')) && 'success' || needs.build.result == 'cancelled' && 'cancelled' || 'failure' }}
+          REPO: ${{ github.repository }}
+          RUN_ID: ${{ github.run_id }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TG_BOT_TOKEN: ${{ secrets.TG_BOT_TOKEN }}
+          TG_CHAT_ID: ${{ secrets.TG_CHAT_ID }}
+        run: |
+          python3 - << 'PYEOF'
+          import html, os, json, urllib.request
+          tg_token = os.environ.get("TG_BOT_TOKEN", "").strip()
+          tg_chat_id = os.environ.get("TG_CHAT_ID", "").strip()
+          if not tg_token or not tg_chat_id:
+              raise SystemExit(0)
+          res = os.environ.get("BUILD_RESULT", "unknown")
+          rid = os.environ.get("RUN_ID", "")
+          repo = os.environ.get("REPO", "")
+          gh_tok = os.environ.get("GITHUB_TOKEN", "").strip()
+          label = "Nhánh filogic-wed-25.12 (Kernel 6.12 • MT7981/MT7986)"
+          emoji = "✅" if res == "success" else ("⛔" if res == "cancelled" else "❌")
+          status_vn = "HOÀN TẤT THÀNH CÔNG" if res == "success" else ("ĐÃ HỦY" if res == "cancelled" else "CÓ LỖI")
+          lines = [
+              f"{emoji} <b>ĐÃ BUILD XONG {html.escape(label)} — {status_vn}</b>",
+              f"📌 Run ID: <a href='https://github.com/{repo}/actions/runs/{rid}'>{rid}</a>",
+          ]
+          try:
+              req_j = urllib.request.Request(
+                  f"https://api.github.com/repos/{repo}/actions/runs/{rid}/jobs?per_page=50",
+                  headers={"Authorization": f"Bearer {gh_tok}", "Accept": "application/vnd.github+json"} if gh_tok else {"Accept": "application/vnd.github+json"},
+              )
+              with urllib.request.urlopen(req_j, timeout=10) as r:
+                  jobs = json.loads(r.read().decode("utf-8")).get("jobs", [])
+              icon = {"success": "✅", "failure": "❌", "cancelled": "⛔", "skipped": "⏭️"}
+              details = []
+              for j in jobs:
+                  jn = j.get("name", "")
+                  if jn.startswith("Build ") or jn.startswith("Publish "):
+                      jc = j.get("conclusion") or j.get("status") or "unknown"
+                      details.append(f"  {icon.get(jc, '•')} {html.escape(jn)}: <code>{html.escape(jc)}</code>")
+              if details:
+                  lines.append("📦 <b>Chi tiết Target:</b>\n" + "\n".join(details))
+          except Exception:
+              pass
+          lines.append(f"🏷 Releases: https://github.com/{repo}/releases")
+          msg = "\n".join(lines)
+          try:
+              req = urllib.request.Request(
+                  f"https://api.telegram.org/bot{tg_token}/sendMessage",
+                  data=json.dumps({"chat_id": tg_chat_id, "text": msg, "parse_mode": "HTML", "disable_web_page_preview": True}).encode("utf-8"),
+                  headers={"Content-Type": "application/json"},
+              )
+              urllib.request.urlopen(req, timeout=10)
+          except Exception:
+              pass
+          PYEOF
+# [/VERIFIED-GOLDEN]
