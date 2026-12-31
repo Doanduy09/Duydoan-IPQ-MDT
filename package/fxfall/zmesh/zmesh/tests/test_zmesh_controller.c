@@ -11,6 +11,16 @@
 #include <stdlib.h>
 #include <string.h>
 
+/* glibc unloads an unreferenced DSO on dlclose. Other loaders may keep it. */
+#if defined(__GLIBC__) && !defined(ZMESH_STATIC_ONLY) && !defined(ZMESH_BUILTIN_MOD_AIMESH)
+#define TEST_AIMESH_UNLOAD
+#include <dlfcn.h>
+#include <errno.h>
+#include <fcntl.h>
+#include <limits.h>
+#include <sys/socket.h>
+#endif
+
 static void test_wsc_m1_m2_roundtrip(void)
 {
 	struct zmesh_wsc_session *enrollee = calloc(1U, sizeof(*enrollee));
@@ -533,7 +543,7 @@ static void test_stage_z2_foundation(void)
 		struct zmeshd_ir_ctx ctx;
 		struct zmesh_mod_desc bad_desc = g_mock_desc;
 
-		assert(sizeof(struct zmesh_proto_ops) == 10U * sizeof(void *));
+		assert(sizeof(struct zmesh_proto_ops) == 12U * sizeof(void *));
 		zmeshd_ir_init(&ctx);
 		bad_desc.struct_size = (uint32_t)(sizeof(struct zmesh_mod_desc) + 8U);
 		assert(zmeshd_ir_register_builtin(&ctx, &bad_desc) == ZMESH_ERR_ABI_MISMATCH);
@@ -1097,6 +1107,140 @@ static void test_tplink_topo_link_metric_ap_cap_replies(void)
 }
 #endif
 
+#ifdef ZMESH_BUILTIN_MOD_ZMESH_EXT
+static uint8_t g_compat_tx[512];
+static size_t  g_compat_tx_len;
+static int compat_mock_send_l2(void *ctx, const uint8_t dst[6], uint16_t et,
+			       const uint8_t *buf, size_t len)
+{
+	(void)ctx; (void)dst; (void)et;
+	if (len > sizeof(g_compat_tx))
+		return -1;
+	memcpy(g_compat_tx, buf, len);
+	g_compat_tx_len = len;
+	return 0;
+}
+#endif
+
+static void test_xxeasymesh_and_ext_compat(void)
+{
+	struct zmeshd_ir_ctx ctx;
+	struct zmesh_intent_ir intent, parsed_int;
+	struct zmesh_cmdu_writer w;
+	struct zmesh_tlv_index tlvs;
+	uint8_t buf[1024];
+	size_t blen = 0U, plen = 0U;
+	const uint8_t *p;
+
+	/* 1. Split-band EXT intent put -> parse roundtrip */
+	memset(&intent, 0, sizeof(intent));
+	intent.tx_id = 91U;
+	intent.akm_mask = ZMESH_AKM_PSK2;
+	intent.split_band = true;
+	(void)snprintf(intent.ssid, sizeof(intent.ssid), "Ctrl-2G");
+	(void)snprintf(intent.passphrase, sizeof(intent.passphrase), "pass2g12345");
+	(void)snprintf(intent.ssid_5g, sizeof(intent.ssid_5g), "Ctrl-5G");
+	(void)snprintf(intent.passphrase_5g, sizeof(intent.passphrase_5g), "pass5g67890");
+	intent.akm_mask_5g = ZMESH_AKM_SAE;
+	zmesh_cmdu_init(&w, buf, sizeof(buf), ZMESH_CMDU_VENDOR_SPECIFIC, 11U,
+			ZMESH_1905_FLAG_LAST_FRAG);
+	assert(zmesh_ext_put_intent(&w, &intent, 0U) == ZMESH_OK);
+	assert(zmesh_cmdu_finish(&w, &blen) == ZMESH_OK);
+	assert(zmesh_tlv_scan(buf + ZMESH_1905_HDR_LEN, blen - ZMESH_1905_HDR_LEN, &tlvs) == ZMESH_OK);
+	p = zmesh_ext_find_sub(&tlvs, ZMESH_EXT_SUB_INTENT_DELTA, NULL, &plen);
+	assert(p != NULL && zmesh_ext_parse_intent(p, plen, &parsed_int) == ZMESH_OK);
+	assert(parsed_int.n_band_creds == 2U);
+	assert(parsed_int.band_creds[0].band_bit == 0U && strcmp(parsed_int.band_creds[0].ssid, "Ctrl-2G") == 0);
+	assert(parsed_int.band_creds[1].band_bit == 1U && strcmp(parsed_int.band_creds[1].ssid, "Ctrl-5G") == 0);
+	assert(parsed_int.band_creds[1].akm_mask == ZMESH_AKM_SAE);
+
+	zmeshd_ir_init(&ctx);
+#ifdef ZMESH_BUILTIN_MOD_XXEASYMESH
+	assert(zmeshd_ir_register_builtin(&ctx, zmesh_mod_xxeasymesh_desc()) == ZMESH_OK);
+	{
+		struct zmesh_node_ir nd;
+		struct zmesh_wsc_session sess;
+
+		memset(&nd, 0, sizeof(nd));
+		memset(&sess, 0, sizeof(sess));
+		assert(zmeshd_ir_identify_node(&ctx, &nd, "H3C", "NX30Pro") > 0);
+		assert(strcmp(nd.proto_id, "xxeasymesh") == 0);
+		assert(zmeshd_ir_prepare_m2(&ctx, &nd, &sess) == ZMESH_OK);
+		assert(sess.m2_ov.active);
+	}
+#endif
+#ifdef ZMESH_BUILTIN_MOD_ZMESH_EXT
+	assert(zmeshd_ir_register_builtin(&ctx, zmesh_mod_zmesh_ext_desc()) == ZMESH_OK);
+	{
+		struct zmesh_mod_host_api host;
+		struct zmesh_node_ir nd;
+		struct zmesh_action_ir act;
+
+		memset(&host, 0, sizeof(host));
+		host.send_l2 = compat_mock_send_l2;
+
+		/* Legacy OS agent (no NODE_TAKEOVER) -> emits 0x0E / 0x0F / 0x0C */
+		memset(&nd, 0, sizeof(nd));
+		(void)snprintf(nd.proto_id, sizeof(nd.proto_id), "zmesh_ext");
+		nd.ext_caps = ZMESH_EXT_CAP_LED | ZMESH_EXT_CAP_REBOOT | ZMESH_EXT_CAP_RADIO_CFG;
+		memset(&act, 0, sizeof(act));
+		act.kind = ZMESH_ACT_LED_OFF;
+		g_compat_tx_len = 0U;
+		assert(zmeshd_ir_exec_action(&ctx, &host, &nd, &act) == ZMESH_OK);
+		assert(g_compat_tx_len > ZMESH_1905_HDR_LEN);
+		assert(zmesh_tlv_scan(g_compat_tx + ZMESH_1905_HDR_LEN,
+				      g_compat_tx_len - ZMESH_1905_HDR_LEN, &tlvs) == ZMESH_OK);
+		assert(zmesh_ext_find_sub(&tlvs, ZMESH_EXT_SUB_LED_CTRL, NULL, NULL) != NULL);
+
+		act.kind = ZMESH_ACT_REBOOT;
+		g_compat_tx_len = 0U;
+		assert(zmeshd_ir_exec_action(&ctx, &host, &nd, &act) == ZMESH_OK);
+		assert(zmesh_tlv_scan(g_compat_tx + ZMESH_1905_HDR_LEN,
+				      g_compat_tx_len - ZMESH_1905_HDR_LEN, &tlvs) == ZMESH_OK);
+		assert(zmesh_ext_find_sub(&tlvs, ZMESH_EXT_SUB_NODE_REBOOT, NULL, NULL) != NULL);
+
+		/* Unified v2 agent (with NODE_TAKEOVER) -> emits 0x1F / 0x19 */
+		nd.ext_caps |= ZMESH_EXT_CAP_NODE_TAKEOVER;
+		act.kind = ZMESH_ACT_LED_ON;
+		g_compat_tx_len = 0U;
+		assert(zmeshd_ir_exec_action(&ctx, &host, &nd, &act) == ZMESH_OK);
+		assert(zmesh_tlv_scan(g_compat_tx + ZMESH_1905_HDR_LEN,
+				      g_compat_tx_len - ZMESH_1905_HDR_LEN, &tlvs) == ZMESH_OK);
+		assert(zmesh_ext_find_sub(&tlvs, ZMESH_EXT_SUB_LED_CTRL_V2, NULL, NULL) != NULL);
+	}
+#endif
+	zmeshd_ir_destroy(&ctx);
+	printf("[PASS] Split-band EXT wire, xxeasymesh M2 hook, and legacy/v2 zmesh_ext compat\n");
+}
+
+#ifdef TEST_AIMESH_UNLOAD
+static void test_aimesh_unload(const char *mod_dir)
+{
+	struct zmeshd_ir_ctx ctx;
+	void (*attach)(int, int);
+	void *second;
+	char path[PATH_MAX];
+	int pair[2], n;
+
+	n = snprintf(path, sizeof(path), "%s/mod_aimesh.so", mod_dir);
+	assert(n > 0 && (size_t)n < sizeof(path));
+	zmeshd_ir_init(&ctx);
+	assert(zmeshd_ir_load_plugin_file(&ctx, path) == ZMESH_OK);
+	attach = dlsym(ctx.modules[0].dl_handle, "zmesh_aimesh_attach_test_sockets");
+	assert(attach);
+	second = dlopen(path, RTLD_NOW | RTLD_LOCAL);
+	assert(second);
+	assert(socketpair(AF_UNIX, SOCK_DGRAM, 0, pair) == 0);
+	attach(pair[0], pair[1]);
+	zmeshd_ir_destroy(&ctx);
+	assert(fcntl(pair[0], F_GETFD) >= 0 && fcntl(pair[1], F_GETFD) >= 0);
+	assert(dlclose(second) == 0);
+	assert(fcntl(pair[0], F_GETFD) == -1 && errno == EBADF);
+	assert(fcntl(pair[1], F_GETFD) == -1 && errno == EBADF);
+	printf("[PASS] AiMesh sockets released only on final module unload\n");
+}
+#endif
+
 int main(int argc, char **argv)
 {
 	const char *mod_dir = (argc > 1) ? argv[1] : "/tmp/zmesh-controller-build/modules";
@@ -1108,6 +1252,10 @@ int main(int argc, char **argv)
 	test_zmesh_ext_hmac_and_udp();
 	test_stateful_dispatch_and_1905_tlvs();
 	test_translator_routing(mod_dir, prof_dir);
+#ifdef TEST_AIMESH_UNLOAD
+	test_aimesh_unload(mod_dir);
+#endif
+	test_xxeasymesh_and_ext_compat();
 #ifdef ZMESH_BUILTIN_MOD_TPLINK_TPDS
 	test_tplink_cap_announce_not_adopted();
 	test_tplink_topo_link_metric_ap_cap_replies();

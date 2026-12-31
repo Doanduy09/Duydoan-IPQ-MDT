@@ -24,6 +24,7 @@
  * (ZWRT 7-package boundary) while locking binary ABI sizes via _Static_assert.
  */
 
+#define FP_NNP_CTL_DEV_PATH		"/dev/nnp"
 #define FP_NPU_CTL_DEV_PATH		"/dev/zx279133-ctl"
 #define FP_DEFAULT_SHM_DIR		"/tmp/flowproxy"
 
@@ -76,6 +77,64 @@ _Static_assert(sizeof(struct zte_npu_flows_req) == 32,
 
 #define ZTE_NPU_CTL_IOC_DUMP_FLOWS	_IOWR(ZTE_NPU_CTL_IOC_MAGIC, 0x03, struct zte_npu_flows_req)
 #define ZTE_NPU_CTL_IOC_GET_FLOWS	ZTE_NPU_CTL_IOC_DUMP_FLOWS
+
+/* /dev/nnp native UAPI subset (matches package/kernel/nnp/src/nnp_uapi.h) */
+#define NNP_IOC_MAGIC			'V'
+#define NNP_HOOK_COUNT			3U
+
+#define ZTE_NPU_TUN_OP_GET		0U
+#define ZTE_NPU_TUN_CMD_MAX		512U
+
+struct zte_npu_tun_op_req {
+	uint32_t version;
+	uint32_t op;
+	uint32_t flags;
+	uint32_t reserved0;
+	uint8_t  enabled;
+	uint8_t  active;
+	uint8_t  auto_discover;
+	uint8_t  route_fib;
+	uint8_t  ppu_armed;
+	uint8_t  rss_isolated;
+	uint8_t  esp_rss_active;
+	uint8_t  dev_count;
+	uint64_t rx_xmit_packets;
+	uint64_t rx_xmit_bytes;
+	uint64_t rx_csum_valid;
+	uint64_t rx_route_hits;
+	uint64_t rx_bypass_hits;
+	uint64_t rx_ring_drops;
+	uint64_t rx_fallbacks;
+	uint64_t rx_esp_hash_packets;
+	uint32_t cmd_len;
+	uint32_t reserved;
+	char     cmd[ZTE_NPU_TUN_CMD_MAX];
+};
+_Static_assert(sizeof(struct zte_npu_tun_op_req) == 608,
+	       "zte_npu_tun_op_req ABI size mismatch");
+
+struct nnp_info {
+	uint32_t version;
+	uint16_t abi_major;
+	uint16_t abi_minor;
+	uint16_t chip_id;
+	uint8_t  has_pon;
+	uint8_t  fw_loaded;
+	uint32_t bmu_free;
+	uint32_t supported_feature_mask;
+	uint32_t active_flows;
+	uint16_t hook_pc[NNP_HOOK_COUNT];
+	uint16_t hook_ret_pc[NNP_HOOK_COUNT];
+	uint16_t ext_pool_start_pc;
+	uint16_t ext_pool_end_pc;
+	uint16_t ext_pool_free_slots;
+	uint16_t reserved;
+};
+_Static_assert(sizeof(struct nnp_info) == 44,
+	       "nnp_info ABI size mismatch");
+
+#define NNP_IOC_TUN_OP			_IOWR(NNP_IOC_MAGIC, 0x0a, struct zte_npu_tun_op_req)
+#define NNP_IOC_GET_INFO		_IOR(NNP_IOC_MAGIC, 0x0e, struct nnp_info)
 
 /*
  * 64-byte cacheline-sized wait-free per-slot seqlock entry:

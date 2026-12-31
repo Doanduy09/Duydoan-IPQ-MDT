@@ -1,6 +1,6 @@
 # ZTE ZXHN G7715V5 持久化刷写与已知问题
 
-2026-12-14 / 12-15：G7715V5 在上游 `next` 采用与 G7615AV5 相同的 nand-ubi 布局并开启双路 USB xHCI，实机验证持久化、重启自恢复、sysupgrade、PON O5、PPPoE 与 USB 存储枚举。
+2026-12-14 / 12-15：G7715V5 采用与 G7615AV5 相同的 nand-ubi 布局并开启双路 USB xHCI，实机验证持久化、重启自恢复、sysupgrade、PON O5、PPPoE 与 USB 存储枚举。
 
 ## 一、分区布局（8 分区）
 

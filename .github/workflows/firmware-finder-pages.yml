@@ -119,6 +119,34 @@ jobs:
           print(f">> [CUSTOM-INDEX] Wrote {len(assets)} assets and {len(evidence)} evidence records.")
           PYEOF
 
+      - name: Fetch Recovery Bootloaders Index (Isolated from OTA/Sysupgrade)
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          python3 - <<'PYEOF'
+          import json, os, urllib.request
+          from pathlib import Path
+
+          repo = os.environ["GH_REPO"]
+          tag = "Duydoan-Recovery-Bootloaders"
+          out_path = Path("portal-dist/data/recovery-bootloaders.json")
+          out_path.parent.mkdir(parents=True, exist_ok=True)
+          url = f"https://github.com/{repo}/releases/download/{tag}/recovery-bootloaders.json"
+          try:
+              req = urllib.request.Request(url, headers={"User-Agent": "Duydoan-Portal"})
+              data = json.loads(urllib.request.urlopen(req, timeout=20).read().decode("utf-8"))
+              if isinstance(data, dict) and isinstance(data.get("devices"), dict):
+                  out_path.write_text(json.dumps(data, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+                  print(f">> [BOOTLOADERS] Wrote {len(data['devices'])} device entries from {tag}")
+              else:
+                  print(">> [BOOTLOADERS] Invalid schema, skipping.")
+          except Exception as exc:
+              print(f">> [BOOTLOADERS] Not published yet or skipped: {exc}")
+              out_path.write_text('{"schema":1,"devices":{}}', encoding="utf-8")
+          PYEOF
+
       - name: Setup GitHub Pages
         uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6.0.0
 
@@ -211,6 +239,34 @@ jobs:
               "evidence": evidence,
           }, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
           print(f">> [CUSTOM-INDEX] Wrote {len(assets)} assets and {len(evidence)} evidence records.")
+          PYEOF
+
+      - name: Fetch Recovery Bootloaders Index (Isolated from OTA/Sysupgrade)
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          python3 - <<'PYEOF'
+          import json, os, urllib.request
+          from pathlib import Path
+
+          repo = os.environ["GH_REPO"]
+          tag = "Duydoan-Recovery-Bootloaders"
+          out_path = Path("portal-dist/data/recovery-bootloaders.json")
+          out_path.parent.mkdir(parents=True, exist_ok=True)
+          url = f"https://github.com/{repo}/releases/download/{tag}/recovery-bootloaders.json"
+          try:
+              req = urllib.request.Request(url, headers={"User-Agent": "Duydoan-Portal"})
+              data = json.loads(urllib.request.urlopen(req, timeout=20).read().decode("utf-8"))
+              if isinstance(data, dict) and isinstance(data.get("devices"), dict):
+                  out_path.write_text(json.dumps(data, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+                  print(f">> [BOOTLOADERS] Wrote {len(data['devices'])} device entries from {tag}")
+              else:
+                  print(">> [BOOTLOADERS] Invalid schema, skipping.")
+          except Exception as exc:
+              print(f">> [BOOTLOADERS] Not published yet or skipped: {exc}")
+              out_path.write_text('{"schema":1,"devices":{}}', encoding="utf-8")
           PYEOF
 
       - name: Setup GitHub Pages

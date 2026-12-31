@@ -527,10 +527,18 @@ driver_pon_initialized() {
 }
 
 sync_npu_pon_initial_mode() {
-	local mod_file="/etc/modules.d/32-zte-npu-pon"
-	local en="${1:-}" cur_mode mode_id want_line cur_line mode_arg=""
+	local mod_file="" mod_name=""
+	local en="${1:-}" cur_mode mode_id want_line cur_line base_line="" tok="" mode_arg=""
 
-	[ -f "$mod_file" ] || return 0
+	if [ -f /etc/modules.d/30-nnp ]; then
+		mod_file="/etc/modules.d/30-nnp"
+		mod_name="nnp"
+	elif [ -f /etc/modules.d/32-zte-npu-pon ]; then
+		mod_file="/etc/modules.d/32-zte-npu-pon"
+		mod_name="npu-pon"
+	else
+		return 0
+	fi
 	if [ -z "$en" ]; then
 		if pon_master_enabled; then
 			en="1"
@@ -539,23 +547,30 @@ sync_npu_pon_initial_mode() {
 		fi
 	fi
 	cur_line="$(head -n 1 "$mod_file" 2>/dev/null || true)"
+	for tok in $cur_line; do
+		case "$tok" in
+			initial_mode=*|disable_tx=*) ;;
+			*) base_line="${base_line:+$base_line }$tok" ;;
+		esac
+	done
+	[ -n "$base_line" ] || base_line="$mod_name"
 	if [ "$en" != "1" ]; then
 		mode_arg="$(printf '%s\n' "$cur_line" | sed -n 's/.*[[:space:]]\(initial_mode=[0-9][0-9]*\).*/\1/p')"
-		want_line="npu-pon${mode_arg:+ $mode_arg} disable_tx=1"
+		want_line="${base_line}${mode_arg:+ $mode_arg} disable_tx=1"
 	elif has_dual_bob_optics; then
-		# On dual-BoB boards, 32-zte-npu-pon loads in kmodloader before 59-i2c-gpio
-		# and before MTD BoB calibration; always keep early module probe at default
-		# xgpon and let S45zte-pond switch modes safely after userspace bring-up.
-		want_line="npu-pon disable_tx=0"
+		# On dual-BoB boards, 30-nnp / 32-zte-npu-pon loads in kmodloader before
+		# 59-i2c-gpio and before MTD BoB calibration; always keep early module
+		# probe at default xgpon and let S45zte-pond switch modes safely.
+		want_line="${base_line} disable_tx=0"
 	else
 		cur_mode="$(clamp_supported_pon_mode "$(configured_pon_mode)")"
 		mode_id="$(pon_mode_to_id "$cur_mode")"
 		if [ "$mode_id" = "7" ]; then
-			want_line="npu-pon disable_tx=0"
+			want_line="${base_line} disable_tx=0"
 		elif driver_pon_mode_ready "$mode_id"; then
-			want_line="npu-pon initial_mode=$mode_id disable_tx=0"
+			want_line="${base_line} initial_mode=$mode_id disable_tx=0"
 		else
-			want_line="npu-pon disable_tx=0"
+			want_line="${base_line} disable_tx=0"
 		fi
 	fi
 	if [ "$cur_line" != "$want_line" ]; then
@@ -575,6 +590,24 @@ prepare_pon_mode_switch() {
 		snapshot_pon_subdevs_up "$pon_dev"
 		ip link set dev "$pon_dev" down >/dev/null 2>&1 || true
 	fi
+}
+
+# Report the disabled setting only when this boot has no successful record.
+# A module may retain its calibration across power cycles.
+warn_bosa_calibration_disabled() {
+	local auto_cal
+	auto_cal="$(uci -q get pon.main.auto_calibrate 2>/dev/null)" || return 0
+	case "$auto_cal" in
+		0|[Ff][Aa][Ll][Ss][Ee]|[Nn][Oo]|[Oo][Ff][Ff]|[Dd][Ii][Ss][Aa][Bb][Ll][Ee][Dd]) ;;
+		*) return 0 ;;
+	esac
+	grep -Eq '^calib_status=(applied|already_calibrated)[[:space:]]*$' "$CALIB_STATE" 2>/dev/null && return 0
+
+	# /var/run is volatile. Concurrent starts share one warning per boot.
+	mkdir "$CALIB_STATE.warned" 2>/dev/null || return 0
+	logger -t zte-pond -p daemon.warn \
+		"BOSA auto-calibration is disabled by pon.main.auto_calibrate. No calibration recorded this boot. Some modules may fail to register after power loss." \
+		2>/dev/null || rmdir "$CALIB_STATE.warned" 2>/dev/null || true
 }
 
 calib_was_newly_applied() {
@@ -745,7 +778,11 @@ start_service() {
 	fi
 
 	if [ ! -c /dev/zte-pon ]; then
-		modprobe npu-pon disable_tx=0 >/dev/null 2>&1 || true
+		if [ -f /etc/modules.d/30-nnp ]; then
+			modprobe nnp disable_tx=0 >/dev/null 2>&1 || true
+		else
+			modprobe npu-pon disable_tx=0 >/dev/null 2>&1 || true
+		fi
 	fi
 
 	pon_dev="$(find_pon_netdev 2>/dev/null || echo pon)"
@@ -758,6 +795,9 @@ start_service() {
 	[ -x /usr/libexec/zte-pon-mgmt ] && /usr/libexec/zte-pon-mgmt restore >/dev/null 2>&1
 
 	mkdir -p /var/run
+	if [ -x /usr/sbin/zte-pon-calibrate ]; then
+		warn_bosa_calibration_disabled
+	fi
 	procd_open_instance
 	procd_set_param command "$PROG" -c /etc/config/pon -d /dev/zte-pon -s /var/run/zte-pond.sock
 	procd_set_param respawn 3600 2 5

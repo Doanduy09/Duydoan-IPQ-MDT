@@ -28,8 +28,8 @@ untouched.
 +#define YTPHY_LED_FORCE_EN(idx)			BIT((idx) * 3 + 2)
 +/* YT8821 has no documented 2500M speed bit in LEDn_CFG (0xA00C..0xA00E),
 + * so link-up at 2.5G (and at 10/100/1000M) is signalled by the duplex
-+ * "link on" bits.  ZTE's yt8821_phy.ko programs 0x1E00 = this plus TX/RX
-+ * activity blink on its boards.
++ * "link on" bits. On ZX279133/ZX279132 boards, 0x1E00 selects this plus
++ * TX/RX activity blink.
 + */
 +#define YT8821_LED_LINK_ON			(YT8521_LED_FDX_ON_EN | \
 +						 YT8521_LED_HDX_ON_EN)
@@ -116,13 +116,13 @@ untouched.
 +	if (yt8821) {
 +		/*
 +		 * YT8821 LEDn_CFG (EXT 0xA00C + index):
-+		 *  bit13 ACT_BLK_IND (left clear like OEM yt8821_phy.ko so TX/RX
++		 *  bit13 ACT_BLK_IND (left clear so TX/RX
 +		 *        blink only while the link-on condition holds),
 +		 *  bit12 FDX_ON_EN, bit11 HDX_ON_EN, bit10 TXACT_BLK_EN,
 +		 *  bit9 RXACT_BLK_EN, bits 6/5/4 1000M/100M/10M link on.
 +		 * There is no 2500M speed bit: use the duplex bits as the
 +		 * generic "link up" condition (covers 10M..2.5G), matching the
-+		 * 0x1E00 the OEM driver writes.
++		 * 0x1E00 board LED configuration value.
 +		 */
 +		if (test_bit(TRIGGER_NETDEV_LINK, &rules) ||
 +		    test_bit(TRIGGER_NETDEV_LINK_10, &rules) ||
@@ -178,8 +178,8 @@ untouched.
 +	phy_lock_mdio_bus(phydev);
 +
 +	if (yt8821) {
-+		/* Drop any forced state (e.g. left by the bootloader, OEM
-+		 * driver, or led_brightness_set) so the rules take effect.
++		/* Drop any forced state (e.g. left by the bootloader, previous
++		 * init, or led_brightness_set) so the rules take effect.
 +		 */
 +		ret = ytphy_modify_ext(phydev, YTPHY_LED_GENERAL_CFG_REG,
 +				       YTPHY_LED_FORCE_MASK(index), 0);

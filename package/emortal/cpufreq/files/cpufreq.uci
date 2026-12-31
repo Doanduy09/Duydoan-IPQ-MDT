@@ -84,14 +84,10 @@ case "$DISTRIB_TARGET" in
 		esac
 		;;
 	"zte/zx279133")
-		case "$SOC" in
-		"zte,zx279132")
-			uci_write_config 0 schedutil 500000 1300000
-			;;
-		*)
-			uci_write_config 0 schedutil 500000 1000000
-			;;
-		esac
+		uci_write_config 0 schedutil 500000 1000000
+		;;
+	"zte/zx279132")
+		uci_write_config 0 schedutil 500000 1300000
 		;;
 esac
 

@@ -128,7 +128,7 @@ var callUpgrade = slaveCall('upgrade', [ 'mac', 'path', 'autoreboot', 'confirm' 
 var callWanled = slaveCall('wanled', [ 'mac', 'state' ]);
 
 /*
- * SET_FU_RADIO_INFO FrequencyWidth values (G1615 mf_mqtt handler 0x24120).
+ * SET_FU_RADIO_INFO FrequencyWidth values for MF/MQTT channels.
  * 80M and 160M are the ZSCP names of the last two; the module sends each
  * channel its own.
  */

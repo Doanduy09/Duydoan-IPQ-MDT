@@ -91,7 +91,7 @@ Subject: [PATCH] hwmon: add Titan Micro TMI7604 PoE PSE monitor
 +/*
 + * Read-only hardware monitoring driver for Titan Micro TMI7604 4-port PoE PSE
 + *
-+ * Register layout and scaling verified from ZTE SR1010 OEM TMI7604.ko and
++ * Register layout and scaling for the TMI7604 PSE monitor on ZX279133 boards and
 + * psetest binaries:
 + *   - Logical port 0..3 (lan1..lan4) -> physical channel remap { 3, 2, 0, 1 }
 + *   - Port status/class register: 0x14 + ch

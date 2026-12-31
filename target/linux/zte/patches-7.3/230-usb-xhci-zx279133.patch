@@ -341,8 +341,8 @@ Subject: [PATCH] usb: xhci: support the ZX279133 controller
 +	/*
 +	 * Match USB AXI DMA attributes (0x1500001c/0x15000020) to Linux DMA
 +	 * coherency: 0x20022002 (shareable/coherent) only when hardware CCI
-+	 * snoop is verified, or 0x00020002 (OEM EL1 non-coherent, sg351 @
-+	 * 0x48fa4) for software-managed non-coherent DMA (MT_NORMAL_NC rings
++	 * snoop is verified, or 0x00020002 (EL1 non-coherent mode) for
++	 * software-managed non-coherent DMA (MT_NORMAL_NC rings
 +	 * + dc cvac/ivac), bypassing CCI-400 S2 completely.
 +	 */
 +	axi_target = coherent ? ZX_USB_AXI_COHERENT_VAL :
@@ -481,7 +481,7 @@ Subject: [PATCH] usb: xhci: support the ZX279133 controller
 +		usleep_range(1600, 2000);
 +	}
 +
-+	/* Staged PHY power/POR/PLL release (matches OEM U-Boot init) */
++	/* Staged PHY power/POR/PLL release (matching U-Boot bring-up) */
 +	regmap_read(usb_top, phy_ctrl_off, &v0);
 +	regmap_write(usb_top, phy_ctrl_off, v0 | ZX_USB_PHY_CTRL_STEP1);
 +	usleep_range(1600, 2000);

@@ -2,8 +2,8 @@
 /*
  * ZTE ZX279133/ZX279132 stateless NPU MAC client-limits control applet.
  *
- * Drives /dev/zx279133-ctl directly via ZTE_NPU_CTL_IOC_GET_CLIENTS and
- * ZTE_NPU_CTL_IOC_SET_CLIENT with zero UCI, ARP, or /etc/config/sqm-npu
+ * Drives /dev/nnp directly via NNP_IOC_GET_CLIENTS and
+ * NNP_IOC_SET_CLIENT with zero UCI, ARP, or /etc/config/sqm-npu
  * side effects.
  */
 #include "zte_core.h"
@@ -20,7 +20,8 @@ static void client_limits_usage(FILE *out)
 	fprintf(out,
 		"Usage:\n"
 		"  zte-core client-limits [list]\n"
-		"  zte-core client-limits set <MAC> <upload_bps> <download_bps> [burst_bytes]\n"
+		"  zte-core client-limits set <MAC> <upload_bytes_s> <download_bytes_s> [burst_bytes]\n"
+		"    (rates are Bytes/sec: 125000 = 1 Mbps, 5000000 = 40 Mbps)\n"
 		"  zte-core client-limits clear <MAC>\n");
 }
 
@@ -100,8 +101,8 @@ static int cmd_list(void)
 		return 1;
 	}
 
-	resp->version = ZTE_NPU_CTL_VERSION;
-	int rc = zc_npu_ctl_call(ZTE_NPU_CTL_IOC_GET_CLIENTS, resp, false);
+	resp->version = NNP_UAPI_VERSION;
+	int rc = zc_npu_ctl_call(NNP_IOC_GET_CLIENTS, resp, false);
 	if (rc < 0) {
 		fprintf(stderr, "client-limits: get failed: %s\n", strerror(-rc));
 		free(resp);
@@ -109,8 +110,8 @@ static int cmd_list(void)
 	}
 
 	uint32_t count = resp->count;
-	if (count > ZTE_NPU_CTL_MAX_CLIENTS)
-		count = ZTE_NPU_CTL_MAX_CLIENTS;
+	if (count > NNP_MAX_CLIENTS)
+		count = NNP_MAX_CLIENTS;
 
 	struct zc_buf b;
 	zc_buf_init(&b, 1024U);
@@ -176,7 +177,7 @@ static int apply_client_limit(const uint8_t mac[6], uint64_t up_bps,
 		return 1;
 	}
 
-	int rc = zc_npu_ctl_ioctl(fd, ZTE_NPU_CTL_IOC_SET_CLIENT, &req);
+	int rc = zc_npu_ctl_ioctl(fd, NNP_IOC_SET_CLIENT, &req);
 	if (rc == -EOPNOTSUPP && !is_clear) {
 		/*
 		 * Kernels default experimental_mac_limits=false at module load;
@@ -185,13 +186,13 @@ static int apply_client_limit(const uint8_t mac[6], uint64_t up_bps,
 		 */
 		struct zte_npu_qos_op_req fl;
 		memset(&fl, 0, sizeof(fl));
-		fl.version = ZTE_NPU_CTL_VERSION;
+		fl.version = NNP_UAPI_VERSION;
 		fl.op = ZTE_NPU_QOS_OP_SET_FLAGS;
 		fl.flags_mask = ZTE_NPU_QOS_F_MAC_LIMIT_ENABLED;
 		fl.flags_val = ZTE_NPU_QOS_F_MAC_LIMIT_ENABLED;
 
-		if (zc_npu_ctl_ioctl(fd, ZTE_NPU_CTL_IOC_QOS_OP, &fl) == 0)
-			rc = zc_npu_ctl_ioctl(fd, ZTE_NPU_CTL_IOC_SET_CLIENT, &req);
+		if (zc_npu_ctl_ioctl(fd, NNP_IOC_QOS_OP, &fl) == 0)
+			rc = zc_npu_ctl_ioctl(fd, NNP_IOC_SET_CLIENT, &req);
 	}
 	zc_npu_ctl_close(fd);
 

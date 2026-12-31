@@ -15,6 +15,8 @@ define Device/zte_g301
   DEVICE_PACKAGES += \
 	kmod-mt7915e \
 	kmod-mt7916-firmware \
+	kmod-zte-nnp-wed \
+	zte-nnp-wed-diag \
 	wpad-openssl \
 	zte-wlan-caldata
   IMAGES := sysupgrade.bin

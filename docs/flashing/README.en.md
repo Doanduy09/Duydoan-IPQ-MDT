@@ -1,8 +1,8 @@
-# Flashing Safety Rules, Partition Schemes & 34-Board Index
+# Flashing Safety Rules, Partition Schemes & Board Index
 
 [简体中文](README.md) | **English** · [Back to Project Root](../../README.en.md) · [Documentation](../README.en.md)
 
-This directory covers **UART-TTL safety precautions, the five bootloader/partition schemes, and per-board flashing guides** for all **34 supported boards**.
+This directory covers **UART-TTL safety precautions, the five bootloader/partition schemes, and per-board flashing guides** for supported boards (live NNP bench progress is tracked in [`README.en.md`](../../README.en.md#current-hardware-test-progress-testing)).
 
 > [!WARNING]
 > **Five Mandatory Safety Rules Before Flashing**
@@ -26,7 +26,7 @@ This directory covers **UART-TTL safety precautions, the five bootloader/partiti
 
 ---
 
-## 2. 34-Board Flashing Index
+## 2. Board Flashing Index
 
 > Status badges: <kbd>🟢 Verified</kbd> (15) · <kbd>🟡 Partial</kbd> (6) · <kbd>🔵 Testing</kbd> (8) · <kbd>🧪 RAM-only</kbd> (5)
 
@@ -34,8 +34,8 @@ This directory covers **UART-TTL safety precautions, the five bootloader/partiti
 
 | Model | Target Profile | Status | Flash / Boot Scheme | Default Artifacts | Guide |
 | :--- | :--- | :--- | :--- | :--- | :--- |
-| **ZTE ZXSLC SR1010** | `zte_zxslc-sr1010` | <kbd>🟢 Verified</kbd> | Vendor dual-slot (`41M×2` + `Plugin/.owrt`) | `sysupgrade.bin` + `initramfs.itb` | [ttl-flash-sr1010.md](ttl-flash-sr1010.md) |
-| **ZTE ZXSLC SR1010 Max** | `zte_zxslc-sr1010-max` | <kbd>🟢 Verified</kbd> | Merged single-slot (`16M kernel + 106M ubi`) | `sysupgrade.bin` + `initramfs.itb` | [ttl-flash-sr1010.md](ttl-flash-sr1010.md) |
+| **ZTE ZXSLC SR1010** | `zte_zxslc-sr1010` | <kbd>🟢 Verified</kbd> | Vendor dual-slot (`41M×2` + `Plugin/.owrt`) | `initramfs.itb` (`sysupgrade.bin` with external blobs) | [ttl-flash-sr1010.md](ttl-flash-sr1010.md) |
+| **ZTE ZXSLC SR1010 Max** | `zte_zxslc-sr1010-max` | <kbd>🟢 Verified</kbd> | Merged single-slot (`16M kernel + 106M ubi`) | `initramfs.itb` (`sysupgrade.bin` with external blobs) | [ttl-flash-sr1010.md](ttl-flash-sr1010.md) |
 | **ZTE ZXHN Z500** | `zte_zxhn-z500` (`zx279128`) | <kbd>🟡 Partial</kbd> | `kernel2(mtd8) + openwrt(mtd9) + vendor_header(mtd13)` | `sysupgrade.bin` + `initramfs.uImage` | [ttl-flash-zxhn-z500.md](ttl-flash-zxhn-z500.md) |
 | **ZTE ZXSLC SR7420** *(BE7200 MAX)* | `zte_zxslc-sr7420` | <kbd>🟡 Partial</kbd> | Vendor dual-slot (`80M×2` + `Plugin/.owrt`, Slot A stock fallback) | `sysupgrade.bin` (with external blobs) | [ttl-flash-sr7420.md](ttl-flash-sr7420.md) · [Notes](sr7420.md) |
 
@@ -51,7 +51,7 @@ This directory covers **UART-TTL safety precautions, the five bootloader/partiti
 | **ZTE ZXHN F7005MV3** *(CMCC)* | `zte_f7005mv3` | <kbd>🟢 Verified</kbd> | `nand-ubi` env-switch (`16M + 233M UBI`) | `sysupgrade.bin` + `initramfs.itb` | [ttl-flash-f7005mv3.md](ttl-flash-f7005mv3.md) |
 | **ZTE ZXHN F7005TV3** *(CT `vid=4`)* | `zte_f7005tv3` | <kbd>🟢 Verified</kbd> | `nand-ubi` env-switch (`16M @0x1700000 + 216M UBI`) | `sysupgrade.bin` + `initramfs.itb` | [ttl-flash-f7005tv3.md](ttl-flash-f7005tv3.md) |
 | **ZTE ZXHN F7015MV3** *(CMCC `vid=2`)* | `zte_f7015mv3` | <kbd>🔵 Testing</kbd> | `nand-ubi` env-switch (`16M @0x1700000 + 216M UBI`) | `sysupgrade.bin` + `initramfs.itb` | Sister flow: [ttl-flash-f7015uv3b.md](ttl-flash-f7015uv3b.md) (verify `/proc/mtd`) |
-| **ZTE ZXHN F7015TV3** *(CT `vid=1`)* | `zte_f7015tv3` | <kbd>🟡 Partial</kbd> | `nand-ubi` env-switch (`16M @0x900000 + 230M UBI`, 4M RO `parameter tags`) | `sysupgrade.bin` + `initramfs.itb` | Standard `nand-ubi` flow (**kernel at `0x900000`, back up first**) |
+| **ZTE ZXHN F7015TV3** *(CT `vid=1`)* | `zte_f7015tv3` | <kbd>🟡 Partial</kbd> | `nand-ubi` env-switch (`16M @0x900000 + 230M UBI`, 4M RO `parameter tags`) | `sysupgrade.bin` + `initramfs.itb` | [ttl-flash-f7015tv3.md](ttl-flash-f7015tv3.md) (no-TTL guide, **kernel at `0x900000`**) |
 | **ZTE ZXHN F7015UV3b** *(CU `vid=80`)* | `zte_f7015uv3b` | <kbd>🔵 Testing</kbd> | `nand-ubi` env-switch (`16M @0x1700000 + 216M UBI`) | `sysupgrade.bin` + `initramfs.itb` | [ttl-flash-f7015uv3b.md](ttl-flash-f7015uv3b.md) |
 | **STAR SG651H** | `star_sg651h` | <kbd>🟢 Verified</kbd> | `nand-ubi` (`12M @0x200000 + 224M UBI`) | `sysupgrade.bin` + `initramfs.itb` | Standard `nand-ubi` flow (keeps OEM `usercfg`/`parameter tags` RO) |
 
@@ -71,6 +71,7 @@ This directory covers **UART-TTL safety precautions, the five bootloader/partiti
 | **ZTE ZXHN G7615V2** *(CU FTTR `vid=77`)* | `zte_g7615v2` | <kbd>🔵 Testing</kbd> | `nand-ubi` env-switch (`16M @0x1700000 + 216M UBI`) | `sysupgrade.bin` + `initramfs.itb` | [ttl-flash-g7615v2.md](ttl-flash-g7615v2.md) |
 | **ZTE ZXHN F7615UV3b** *(CU FTTR `vid=63`)* | `zte_f7615uv3b` | <kbd>🔵 Testing</kbd> | `nand-ubi` env-switch (`16M @0x1700000 + 216M UBI`) | `sysupgrade.bin` + `initramfs.itb` | [ttl-flash-f7615uv3b.md](ttl-flash-f7615uv3b.md) |
 | **Skyworth SK-D849N CU** *(CU `vid=2`)* | `skyworth_sk-d849n-cu` | <kbd>🔵 Testing</kbd> | `nand-ubi` env-switch (`22M @0x200000 + 224M UBI`) | `sysupgrade.bin` + `initramfs.itb` | [ttl-flash-sk-d849n-cu.md](ttl-flash-sk-d849n-cu.md) |
+| **Skyworth SK-D849N CM** *(CMCC `vid=2`)* | `skyworth_sk-d849n-cm` | <kbd>🟢 Verified</kbd> | Stock `zxboot-ubi` (raw FIT `kernel1` 32M @ `0x02200000` + 196M concatenated UBI), no env edits | `initramfs.itb` + `squashfs-sysupgrade.bin` | [ttl-flash-sk-d849n-cm.md](ttl-flash-sk-d849n-cm.md) |
 | **CMDC DCMG150** *(Parallel NAND FTTR)* | `cmdc_dcmg150` | <kbd>🟡 Partial</kbd> | Stock `zxboot-ubi` (32 MiB kernel + 185 MiB UBI), persistent install and cold boot verified | `sysupgrade.bin` + `initramfs.itb` | [ttl-flash-dcmg150.md](ttl-flash-dcmg150.md) |
 | **CMCC FXM6000** *(Parallel NAND FTTR)* | `cmcc_fxm6000` | <kbd>🟢 Verified</kbd> | Stock `zxboot-ubi` (32 MiB kernel + 185 MiB UBI), persistent cold boot and `sysupgrade` verified | `sysupgrade.bin` + `initramfs.itb` | [ttl-flash-fxm6000.md](ttl-flash-fxm6000.md) |
 | **ZTE ZXHN G7611V2** *(4×1G + FTTR `vid=81`)* | `zte_g7611v2` | <kbd>🧪 RAM-only</kbd> | TFTP RAM boot (all OEM partitions RO) | `initramfs.itb` only | Section 3 generic TFTP RAM boot |

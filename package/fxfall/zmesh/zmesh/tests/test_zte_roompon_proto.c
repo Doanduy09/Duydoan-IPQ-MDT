@@ -40,7 +40,7 @@ static void t_frame(void)
 
 	rp_frame_header(buf, RP_TYPE_JSON, strlen(js));
 	memcpy(buf + 5, js, strlen(js));
-	/* u32 BE length counts the type byte (AV5 lm_Post_resp 0x186ec). */
+	/* u32 BE length counts the type byte. */
 	CHECK(buf[0] == 0 && buf[1] == 0 && buf[2] == 0 && buf[3] == 8);
 	CHECK(buf[4] == 1);
 	CHECK(rp_frame_parse(buf, 4, RP_MAX_FRAME, &f) == 0);
@@ -244,7 +244,7 @@ static void t_zscp_req(void)
 	};
 	char *js;
 
-	/* lowercase "parameter", string id, string values (G1615 sub_284FC/sub_2844C) */
+	/* lowercase "parameter", string id, string values */
 	js = rp_zscp_req_build("zwrt7", "GET_FSU_INFO", "7", kv, 1);
 	CHECK(js && !strcmp(js, "{\"id\":\"zwrt7\",\"jsonrpc\":\"2.0\",\"parameter\":"
 			  "{\"CmdType\":\"GET_FSU_INFO\",\"SequenceId\":\"7\","
@@ -269,7 +269,7 @@ static void t_zscp_body(void)
 	size_t ol;
 	char *out;
 
-	/* plain: cJSON_Print text, no NUL (G1615 sub_29D60) */
+	/* plain: JSON text, no trailing NUL */
 	out = rp_zscp_body_text((const uint8_t *)js, strlen(js), RP_MAX_INFLATE, &ol);
 	CHECK(out && ol == strlen(js) && !strcmp(out, js));
 	free(out);

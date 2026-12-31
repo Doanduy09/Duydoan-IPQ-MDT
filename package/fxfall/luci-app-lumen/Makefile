@@ -4,7 +4,7 @@ include $(TOPDIR)/rules.mk
 
 PKG_NAME:=luci-app-lumen
 PKG_VERSION:=1.2.1
-PKG_RELEASE:=9
+PKG_RELEASE:=11
 PKG_LICENSE:=MIT
 
 PKG_BUILD_DIR:=$(BUILD_DIR)/$(PKG_NAME)-$(PKG_VERSION)
@@ -16,7 +16,7 @@ define Package/luci-app-lumen
   CATEGORY:=LuCI
   SUBMENU:=3. Applications
   TITLE:=LuCI Lightweight Pure-C Edge Gateway (Lumen)
-  DEPENDS:=+luci-base +rpcd +ucode +ucode-mod-fs +ucode-mod-uci +ucode-mod-ubus +libopenssl +libuci +libjson-c +nftables-json +ca-bundle
+  DEPENDS:=+luci-base +libopenssl +libuci +libjson-c +nftables-json +ca-bundle
   DEFAULT:=n
 endef
 

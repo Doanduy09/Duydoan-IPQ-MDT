@@ -4,7 +4,7 @@ include $(TOPDIR)/rules.mk
 
 PKG_NAME:=zte-iptv-epg-shanghai
 PKG_VERSION:=1.0.0
-PKG_RELEASE:=2
+PKG_RELEASE:=3
 
 PKG_MAINTAINER:=OpenWrt ZTE Port <dev@openwrt.org>
 PKG_LICENSE:=Apache-2.0
@@ -17,8 +17,8 @@ define Package/zte-iptv-epg-shanghai
   CATEGORY:=Network
   TITLE:=Shanghai Telecom EPG playlist fetcher and web player for zte-iptv-msd
   # udhcpc is a BusyBox applet on ZWRT (there is no standalone udhcpc package).
-  DEPENDS:=+luci-app-zte-iptv +zte-iptv-msd +ucode +ucode-mod-fs +ucode-mod-uci \
-	+curl +openssl-util +ip-full +ip-bridge +kmod-macvlan
+  DEPENDS:=+luci-app-zte-iptv +zte-iptv-msd \
+	+curl +openssl-util +ip-full +kmod-macvlan
 endef
 
 define Package/zte-iptv-epg-shanghai/description

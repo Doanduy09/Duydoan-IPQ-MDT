@@ -66,13 +66,13 @@ the user-space LED state machine can drive the factory scenes.
 + *   byte 6: reserved
 + *   byte 7: reserved
 + *
-+ * Factory frames seen in the vendor dmesg (ledboard.ko printk):
++ * Observed 8-byte MCU I2C LED control frames:
 + *   00 ff 00 00 64 05 00 00  (boot,  solid red,   100 %, slow)
 + *   04 ff ff ff 64 05 00 00  (ready, flow white,  100 %, slow)
 + *   fe 00 00 00 00 04 00 00  (all off, cspd LedBoardActionOff)
 + *
-+ * Vendor stack: cspd -> /dev/led_board ioctl(2) -> ledboard.ko ->
-+ * ledboard_gpio_i2c_write_data(0x38) -> bit-banged I2C on GPIO7/GPIO8
++ * Hardware path: I2C slave 0x38 on GPIO7/GPIO8 (p0-6/p0-7).
++ * On ZWRT the same MCU sits on the SoC i2c0 controller
 + * (p0-6/p0-7).  On ZWRT the same MCU sits on the SoC i2c0 controller
 + * (p0-6/p0-7), so this driver is a plain i2c client.  It exposes a
 + * multicolor LED ("sr7420:rgb") plus a raw "frame" sysfs knob for the

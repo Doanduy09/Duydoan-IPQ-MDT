@@ -29,13 +29,29 @@ mkdir "$tmp/hotplug.d"
 	"$here/test_fttr_event.c" "$src/fttr_event.c"
 "$tmp/test_fttr_event"
 
-# linux/zte_pon.h only exists as a kernel patch: take it from there
-mkdir -p "$tmp/include/linux"
-awk '/^--- / { on = 0 }
-	on && /^\+/ { print substr($0, 2) }
-	/^\+\+\+ b\/include\/uapi\/linux\/zte_pon\.h/ { on = 1 }' \
-	"$here"/../../../../target/linux/zte/patches-*/420-net-zx279133-pon.patch \
-	> "$tmp/include/linux/zte_pon.h"
+# linux/zte_pon.h comes from nnp (Slot C) or 420-net-zx279133-pon.patch
+mkdir -p "$tmp/include/linux" "$tmp/include/zte"
+uapi_hdr="$here/../../../kernel/nnp/src/zte_pon_uapi.h"
+if [ -r "$uapi_hdr" ]; then
+	cp "$uapi_hdr" "$tmp/include/linux/zte_pon.h"
+else
+	awk '/^--- / { on = 0 }
+		on && /^\+/ { print substr($0, 2) }
+		/^\+\+\+ b\/include\/uapi\/linux\/zte_pon\.h/ { on = 1 }' \
+		"$here"/../../../../target/linux/zte/patches-*/420-net-zx279133-pon.patch \
+		> "$tmp/include/linux/zte_pon.h"
+fi
+npu_uapi_hdr="$here/../../../kernel/nnp/src/nnp_uapi.h"
+if [ -r "$npu_uapi_hdr" ]; then
+	cp "$npu_uapi_hdr" "$tmp/include/zte/nnp_uapi.h"
+	for fa in "$here"/../../../../staging_dir/target-*/usr/include/linux/zte_flow_audit.h \
+	          "$here"/../../../../build_dir/target-*/linux-zte_*/linux-*/include/uapi/linux/zte_flow_audit.h; do
+		if [ -r "$fa" ]; then
+			cp "$fa" "$tmp/include/linux/zte_flow_audit.h"
+			break
+		fi
+	done
+fi
 
 host_os="$(uname -s)"
 host_extra_inc=""
@@ -199,6 +215,35 @@ assert_eq() {
 		assert_eq "$(clamp_supported_pon_mode xgspon)" "xgpon" "init $asym_chip clamp xgspon"
 		assert_eq "$(clamp_supported_pon_mode 10gepon_sym)" "10gepon_asym" "init $asym_chip clamp 10gepon_sym"
 	done
+)
+
+# A disabled setting must not generate a warning if a calibration is recorded.
+(
+	# shellcheck source=/dev/null
+	. "$init_script"
+	CALIB_STATE="$tmp/disabled.state"
+	uci() {
+		[ "$*" = "-q get pon.main.auto_calibrate" ] && [ "$setting" != missing ] || return 1
+		printf '%s\n' "$setting"
+	}
+	warnings=0
+	logger() {
+		[ "$1 $2 $3 $4" = "-t zte-pond -p daemon.warn" ] || exit 1
+		warnings=$((warnings + 1))
+	}
+	for setting in missing 1 '' invalid; do
+		warn_bosa_calibration_disabled
+	done
+	setting=0
+	for status in applied already_calibrated; do
+		printf 'calib_status=%s\n' "$status" > "$CALIB_STATE"
+		warn_bosa_calibration_disabled
+	done
+	assert_eq "$warnings" 0 "init auto-calibration enabled, unknown or already recorded"
+	rm "$CALIB_STATE"
+	warn_bosa_calibration_disabled
+	warn_bosa_calibration_disabled
+	assert_eq "$warnings" 1 "init disabled auto-calibration without state warns once"
 )
 
 # 2) zte-pon-mgr capabilities JSON & helper checks

@@ -89,11 +89,11 @@ int cmd_status_json(void)
 	int fd = zc_npu_ctl_open(false);
 	bool avail = false;
 	if (fd >= 0) {
-		qst->version = ZTE_NPU_CTL_VERSION;
-		if (zc_npu_ctl_ioctl(fd, ZTE_NPU_CTL_IOC_GET_QOS_STATUS, qst) == 0)
+		qst->version = NNP_UAPI_VERSION;
+		if (zc_npu_ctl_ioctl(fd, NNP_IOC_GET_QOS_STATUS, qst) == 0)
 			avail = true;
 
-		snap->version = ZTE_NPU_CTL_VERSION;
+		snap->version = NNP_UAPI_VERSION;
 		snap->max_whitelist = wl_cap;
 		snap->whitelist_ptr = (uint64_t)(uintptr_t)wls;
 		snap->max_app_hits = ZTE_NPU_SQM_MAX_APPHIT_BATCH;
@@ -104,10 +104,10 @@ int cmd_status_json(void)
 		snap->clients_ptr = (uint64_t)(uintptr_t)cls;
 		snap->max_ports = port_cap;
 		snap->ports_ptr = (uint64_t)(uintptr_t)pts;
-		(void)zc_npu_ctl_ioctl(fd, ZTE_NPU_CTL_IOC_SQM_SNAP, snap);
+		(void)zc_npu_ctl_ioctl(fd, NNP_IOC_SQM_SNAP, snap);
 
-		cl_resp->version = ZTE_NPU_CTL_VERSION;
-		(void)zc_npu_ctl_ioctl(fd, ZTE_NPU_CTL_IOC_GET_CLIENTS, cl_resp);
+		cl_resp->version = NNP_UAPI_VERSION;
+		(void)zc_npu_ctl_ioctl(fd, NNP_IOC_GET_CLIENTS, cl_resp);
 		zc_npu_ctl_close(fd);
 	}
 
@@ -212,11 +212,11 @@ int cmd_status_json(void)
 			if (sc->weights[q] > 0)
 				weights[q] = sc->weights[q];
 		}
-		strict_mask = sc->strict_mask ? sc->strict_mask :
-			      ((sc->strict_queue == 0U) ? 1U : 0U);
+		strict_mask = (sc->strict_queue < 8U) ?
+			      (uint8_t)(0xffU << sc->strict_queue) : 0U;
 		strict_q0 = (strict_mask & 1U) != 0U;
-		hw_secsch_en = sc->secsch_en;
-		hw_secsch_sp = sc->secsch_sp_mask;
+		hw_secsch_en = 0U;
+		hw_secsch_sp = 0U;
 	}
 
 	uint32_t custom_lines = count_custom_oaf_lines(ZTE_CUSTOM_OAF_DEFAULT_PATH);
@@ -447,9 +447,7 @@ int cmd_status_json(void)
 			zc_buf_puts(&jb, ",");
 		zc_buf_puts(&jb, "{\"iface\":");
 		zc_buf_json_str(&jb, sh->ifname);
-		if (sh->queue == ZTE_NPU_QOS_QUEUE_WAN_DL_PIPE)
-			zc_buf_puts(&jb, ",\"queue\":\"wan_dl_pipe\"");
-		else if (sh->queue >= 8U)
+		if (sh->queue >= 8U)
 			zc_buf_puts(&jb, ",\"queue\":\"port\"");
 		else
 			zc_buf_printf(&jb, ",\"queue\":%u", (unsigned int)sh->queue);
@@ -661,12 +659,12 @@ int cmd_hist_flush(bool force, bool emit_json, bool if_active)
 			rc = 0;
 		} else {
 			memset(&mreq, 0, sizeof(mreq));
-			mreq.version = ZTE_NPU_CTL_VERSION;
+			mreq.version = NNP_UAPI_VERSION;
 			mreq.max_macs = SQM_HIST_MAX_MACS;
 			mreq.macs_ptr = (uint64_t)(uintptr_t)macs;
 
 			uint32_t live_cnt = 0U;
-			if (zc_npu_ctl_call(ZTE_NPU_CTL_IOC_SQM_MAC_SNAP, &mreq, false) == 0) {
+			if (zc_npu_ctl_call(NNP_IOC_SQM_MAC_SNAP, &mreq, false) == 0) {
 				live_cnt = mreq.out_macs <= SQM_HIST_MAX_MACS ?
 					   mreq.out_macs : SQM_HIST_MAX_MACS;
 			}
@@ -924,7 +922,7 @@ int cmd_mac_snap_json(int argc, char **argv)
 	}
 
 	memset(&mreq, 0, sizeof(mreq));
-	mreq.version = ZTE_NPU_CTL_VERSION;
+	mreq.version = NNP_UAPI_VERSION;
 	mreq.max_macs = SQM_HIST_MAX_MACS;
 	mreq.macs_ptr = (uint64_t)(uintptr_t)macs;
 	mreq.max_rules = ZTE_NPU_SQM_MAX_MPOL_BATCH;
@@ -932,16 +930,16 @@ int cmd_mac_snap_json(int argc, char **argv)
 	mreq.max_audits = ZTE_NPU_SQM_MAX_AUDIT_BATCH;
 	mreq.audits_ptr = (uint64_t)(uintptr_t)audits;
 
-	fsnap->version = ZTE_NPU_CTL_VERSION;
+	fsnap->version = NNP_UAPI_VERSION;
 	fsnap->max_flow_caps = 512U;
 	fsnap->flow_caps_ptr = (uint64_t)(uintptr_t)fcaps;
-	(void)zc_npu_ctl_call(ZTE_NPU_CTL_IOC_SQM_SNAP, fsnap, false);
+	(void)zc_npu_ctl_call(NNP_IOC_SQM_SNAP, fsnap, false);
 
 	struct zc_uci_doc doc;
 	bool have_uci = (zc_uci_load(SQM_UCI_PATH, &doc) == 0);
 
 	int hsh = sqm_hist_lock_acquire_shared();
-	bool ok = (zc_npu_ctl_call(ZTE_NPU_CTL_IOC_SQM_MAC_SNAP, &mreq, false) == 0);
+	bool ok = (zc_npu_ctl_call(NNP_IOC_SQM_MAC_SNAP, &mreq, false) == 0);
 	if (!ok) {
 		struct tm lt;
 		mreq.tz_offset_min = local_tz_offset_minutes(&lt);

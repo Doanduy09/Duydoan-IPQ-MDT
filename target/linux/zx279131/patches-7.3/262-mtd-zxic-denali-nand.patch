@@ -83,7 +83,7 @@ Subject: [PATCH] mtd: rawnand: denali: add ZTE ZX279133 single-bank PIO and part
 +	target_oob = mtd->oobsize;
 +
 +	/*
-+	 * Priority 1: Match the live ECC geometry programmed by OEM U-Boot
++	 * Priority 1: Match the live ECC geometry programmed by U-Boot
 +	 * (which must read kernel1 at boot). Also align OOB size if Linux's
 +	 * generic ID table differs (e.g. Toshiba 98:da:90:15:76 HTA00 vs ETA00).
 +	 */

@@ -1188,6 +1188,21 @@ size_t collect_uci_mac_policies(const struct zc_uci_doc *doc,
 	return n;
 }
 
+/*
+ * A rule that blocks a whole device needs nothing of SQM. The other rules need
+ * its queues, policers, accounting or application data.
+ */
+size_t keep_device_block_policies(struct parsed_mac_pol *pols, size_t npol)
+{
+	size_t n = 0;
+
+	for (size_t i = 0; i < npol; i++) {
+		if (pols[i].action == 1U && !pols[i].has_l7_or_quota)
+			pols[n++] = pols[i];
+	}
+	return n;
+}
+
 static size_t collect_uci_app_limits(const struct zc_uci_doc *doc,
 				     struct parsed_app_limit *out, size_t cap)
 {
@@ -1379,13 +1394,13 @@ int reconcile_orphan_mac_policers(const struct zc_uci_doc *doc,
 	if (!resp)
 		return -ENOMEM;
 	has_cl = (zc_uci_load("/etc/config/client_limits", &cl_doc) == 0);
-	resp->version = ZTE_NPU_CTL_VERSION;
-	int grc = zc_npu_ctl_call(ZTE_NPU_CTL_IOC_GET_CLIENTS, resp, false);
+	resp->version = NNP_UAPI_VERSION;
+	int grc = zc_npu_ctl_call(NNP_IOC_GET_CLIENTS, resp, false);
 	if (grc < 0) {
 		err = grc;
 	} else {
 		for (uint32_t i = 0;
-		     i < resp->count && i < ZTE_NPU_CTL_MAX_CLIENTS; i++) {
+		     i < resp->count && i < NNP_MAX_CLIENTS; i++) {
 			const struct zte_npu_client_entry *ce = &resp->entries[i];
 			bool in_skip = false;
 
@@ -1420,7 +1435,7 @@ int reconcile_orphan_mac_policers(const struct zc_uci_doc *doc,
 				creq.download_bps = want_dn;
 				creq.burst_bytes = (want_up > 0ULL || want_dn > 0ULL) ?
 						   want_burst : 0U;
-				int src = zc_npu_ctl_call(ZTE_NPU_CTL_IOC_SET_CLIENT,
+				int src = zc_npu_ctl_call(NNP_IOC_SET_CLIENT,
 							  &creq, true);
 				if (src < 0 && src != -ENOENT)
 					err = src;
@@ -1437,7 +1452,7 @@ int reconcile_orphan_mac_policers(const struct zc_uci_doc *doc,
  * Synchronize active time-scheduled MAC policies to:
  *   1. Kernel timezone offset (`config tz_offset_min=...`)
  *   2. fw4 / nftables `inet zte_sqm` `@zte_mac_block`, `@zte_block_ip4`, `@zte_block_ip6`, `@zte_mac_vip`, `@zte_mac_q0..q7`
- *   3. ZX279133 NPU hardware MAC policer (`ZTE_NPU_CTL_IOC_SET_CLIENT`) for `low` mode
+ *   3. ZTE NPU hardware MAC policer (`NNP_IOC_SET_CLIENT`) for `low` mode
  * Zero NAND writes: state cache lives exclusively in `/var/run/sqm-npu-mac-pol.state`.
  */
 
@@ -1731,12 +1746,12 @@ int sync_mac_policy_collect_and_apply_policers(const struct zc_uci_doc *doc,
 		zc_uci_free(&cl_doc);
 	if (need_mac_flag) {
 		struct zte_npu_qos_op_req fl = {
-			.version = ZTE_NPU_CTL_VERSION,
+			.version = NNP_UAPI_VERSION,
 			.op = ZTE_NPU_QOS_OP_SET_FLAGS,
 			.flags_mask = ZTE_NPU_QOS_F_MAC_LIMIT_ENABLED,
 			.flags_val = ZTE_NPU_QOS_F_MAC_LIMIT_ENABLED,
 		};
-		int frc = zc_npu_ctl_call(ZTE_NPU_CTL_IOC_QOS_OP, &fl, true);
+		int frc = zc_npu_ctl_call(NNP_IOC_QOS_OP, &fl, true);
 		if (frc < 0) {
 			fprintf(stderr,
 				"sqm-npu-ctl: enable mac_limit flag failed: %s\n",
@@ -1752,7 +1767,7 @@ int sync_mac_policy_collect_and_apply_policers(const struct zc_uci_doc *doc,
 		creq.download_bps = eff_dn_bps[i];
 		creq.burst_bytes = (eff_up_bps[i] > 0ULL || eff_dn_bps[i] > 0ULL) ?
 				   eff_burst[i] : 0U;
-		int crc = zc_npu_ctl_call(ZTE_NPU_CTL_IOC_SET_CLIENT, &creq, true);
+		int crc = zc_npu_ctl_call(NNP_IOC_SET_CLIENT, &creq, true);
 		if (crc < 0 && crc != -ENOENT) {
 			char ms[20];
 			format_mac_str(eff[i].mac, ms);
@@ -1776,8 +1791,8 @@ static bool sqm_is_queue_split_active(void)
 
 	if (!qst)
 		return false;
-	qst->version = ZTE_NPU_CTL_VERSION;
-	if (zc_npu_ctl_call(ZTE_NPU_CTL_IOC_GET_QOS_STATUS, qst, false) == 0)
+	qst->version = NNP_UAPI_VERSION;
+	if (zc_npu_ctl_call(NNP_IOC_GET_QOS_STATUS, qst, false) == 0)
 		active = (qst->flags & ZTE_NPU_QOS_F_QUEUE_SPLIT) != 0U;
 	free(qst);
 	return active;
@@ -1828,7 +1843,9 @@ int sync_mac_policy_runtime(const struct zc_uci_doc *opt_doc, bool force_apply)
 	const struct zc_uci_sec *wan = zc_uci_find_named(doc, "wan", "wan");
 	bool wan_en = wan && zc_uci_get_bool(wan, "enabled", false);
 	bool is_smart = wan_en && sqm_is_queue_split_active();
-	if (!wan_en) {
+	if (!wan_en)
+		npol = keep_device_block_policies(pols, npol);
+	if (!wan_en && npol == 0U) {
 		char st_rel[384], gf_rel[384];
 		const char *st_path = zc_rel_path(MAC_GUARD_STATE_PATH, st_rel, sizeof(st_rel));
 		const char *gf_path = zc_rel_path(MAC_GUARD_FLAG_PATH, gf_rel, sizeof(gf_rel));
@@ -1926,8 +1943,8 @@ int sync_mac_policy_runtime(const struct zc_uci_doc *opt_doc, bool force_apply)
 		zc_buf_free(&kb);
 	}
 
-	/* 2. Apply MAC policers & clear orphans */
-	if (sync_mac_policy_collect_and_apply_policers(doc, eff, neff) < 0)
+	/* 2. Apply MAC policers & clear orphans (none belongs to a block rule) */
+	if (wan_en && sync_mac_policy_collect_and_apply_policers(doc, eff, neff) < 0)
 		err = 1;
 
 	/* 3. Single-transaction atomic flush + add on nftables MAC sets */
@@ -2035,7 +2052,7 @@ void append_host_limits_json(struct zc_buf *jb,
 
 	zc_buf_puts(jb, "[");
 	uint32_t emitted = 0;
-	for (uint32_t i = 0; cl_resp && i < cl_resp->count && i < ZTE_NPU_CTL_MAX_CLIENTS; i++) {
+	for (uint32_t i = 0; cl_resp && i < cl_resp->count && i < NNP_MAX_CLIENTS; i++) {
 		const struct zte_npu_client_entry *ce = &cl_resp->entries[i];
 		char mac_s[20], ip_s[64] = "";
 

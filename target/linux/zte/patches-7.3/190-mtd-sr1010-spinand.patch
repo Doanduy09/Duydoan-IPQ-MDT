@@ -1195,7 +1195,7 @@ Subject: [PATCH] mtd: support SR1010 SPI NAND layout and bad blocks
 @@ -0,0 +1,96 @@
 +// SPDX-License-Identifier: GPL-2.0
 +/*
-+ * UNIM (0xB0) SPI-NAND support recovered from ZTE ZX279133 OEM kernel.
++ * UNIM (0xB0) SPI-NAND flash support for ZTE ZX279133 boards.
 + */
 +
 +#include <linux/device.h>

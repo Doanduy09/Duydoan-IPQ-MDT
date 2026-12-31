@@ -1231,9 +1231,45 @@ static int cmd_npu_status(void)
 
 	int prism_tun_active = (tun_buf[0] != '\0' && parse_kv_ull(tun_buf, "enabled") == 1ULL) ? 1 : 0;
 
-	uint32_t zcam_flows = 0, ddr_flows = 0;
-	int ctl_fd = open(FP_NPU_CTL_DEV_PATH, O_RDONLY);
+	uint32_t zcam_flows = 0, ddr_flows = 0, total_hw_flows = 0;
+	int is_nnp_dev = 0;
+	int nnp_info_ok = 0;
+	int dump_ok = 0;
+	struct nnp_info ninfo;
+	memset(&ninfo, 0, sizeof(ninfo));
+
+	int ctl_fd = open(FP_NNP_CTL_DEV_PATH, O_RDONLY | O_CLOEXEC);
 	if (ctl_fd >= 0) {
+		is_nnp_dev = 1;
+	} else {
+		ctl_fd = open(FP_NPU_CTL_DEV_PATH, O_RDONLY | O_CLOEXEC);
+	}
+	if (ctl_fd >= 0) {
+		if (is_nnp_dev) {
+			if (ioctl(ctl_fd, NNP_IOC_GET_INFO, &ninfo) == 0) {
+				nnp_info_ok = 1;
+				npu_present = 1;
+				if (ninfo.fw_loaded) {
+					npu_ready = 1;
+					if (ppu_ver[0] == '\0') {
+						snprintf(ppu_ver, sizeof(ppu_ver), "nnp-v%u.%u",
+							 (unsigned)ninfo.abi_major,
+							 (unsigned)ninfo.abi_minor);
+					}
+				}
+			}
+			if (!prism_tun_active) {
+				struct zte_npu_tun_op_req treq;
+				memset(&treq, 0, sizeof(treq));
+				treq.version = ZTE_NPU_CTL_VERSION;
+				treq.op = ZTE_NPU_TUN_OP_GET;
+				if (ioctl(ctl_fd, NNP_IOC_TUN_OP, &treq) == 0) {
+					if (treq.enabled || treq.active)
+						prism_tun_active = 1;
+				}
+			}
+		}
+
 		struct zte_npu_flow_record one_rec;
 		struct zte_npu_flows_req freq;
 		memset(&one_rec, 0, sizeof(one_rec));
@@ -1242,12 +1278,15 @@ static int cmd_npu_status(void)
 		freq.max_records = 1U;
 		freq.records_ptr = (uint64_t)(uintptr_t)&one_rec;
 		if (ioctl(ctl_fd, ZTE_NPU_CTL_IOC_DUMP_FLOWS, &freq) == 0) {
+			dump_ok = 1;
 			npu_present = 1;
 			zcam_flows = freq.total_zcam;
 			ddr_flows = freq.total_ddr;
 		}
 		close(ctl_fd);
 	}
+	total_hw_flows = dump_ok ? (zcam_flows + ddr_flows)
+				 : (nnp_info_ok ? ninfo.active_flows : 0U);
 
 	const char *ab_storage = "none";
 	uint32_t ab_bytes = 0, ab_rules = 0, ab_allows = 0, ab_updated = 0;
@@ -1321,7 +1360,7 @@ static int cmd_npu_status(void)
 	       ",\"adblock_rules\":%u,\"adblock_allows\":%u,\"adblock_updated\":%u"
 	       ",\"queries_total\":%llu,\"adblock_hits\":%llu,\"direct_hits\":%llu"
 	       ",\"aaaa_filtered\":%llu,\"recent_blocked\":[",
-	       ikey_depth, zcam_flows, ddr_flows, zcam_flows + ddr_flows,
+	       ikey_depth, zcam_flows, ddr_flows, total_hw_flows,
 	       prism_tun_active, ab_storage, ab_bytes, ab_rules, ab_allows, ab_updated,
 	       (unsigned long long)q_total, (unsigned long long)ab_hits,
 	       (unsigned long long)dir_hits, (unsigned long long)aaaa_filt);

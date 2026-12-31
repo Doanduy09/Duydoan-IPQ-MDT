@@ -1,0 +1,310 @@
+msgid ""
+msgstr ""
+"Content-Type: text/plain; charset=UTF-8\n"
+"Language: zh_Hans\n"
+
+msgid "SFP Optical Port"
+msgstr "SFP 光口管理"
+
+msgid "SFP / SFP+ Optical Port"
+msgstr "SFP / SFP+ 光口管理"
+
+msgid "SFP+ / 2.5G Combo Port"
+msgstr "10G SFP+ / 2.5G 电口复用管理"
+
+msgid "Inspect inserted SFP/SFP+ transceivers, live DDM optical diagnostics, and manually choose link speed (Auto prioritizes 10 Gbps)."
+msgstr "查看已插入的 SFP/SFP+ 光模块 / DAC / AOC 信息与 DDM 实时光功率诊断，并手动选择协商速率（自动模式优先协商 10 Gbps）。"
+
+msgid "Switch multiplexed ports between 10G SFP+ optical and 2.5G RJ45 copper media, inspect transceiver EEPROM / DDM telemetry, and configure SFP+ link speed (Auto prioritizes 10 Gbps)."
+msgstr "在 10G SFP+ 光口与 2.5G RJ45 电口之间切换硬件复用介质，查看光模块 EEPROM / DDM 实时光功率诊断，并设置 SFP+ 协商速率（自动模式优先协商 10 Gbps）。"
+
+msgid "No SFP/SFP+ capable network interface detected on this device."
+msgstr "当前设备未检测到支持 SFP/SFP+ 的网口。"
+
+msgid "Auto (10G Priority)"
+msgstr "自动（优先 10G / 最高速率）"
+
+msgid "10 Gbps (10GBASE-R Full)"
+msgstr "10 Gbps (10GBASE-R 全双工)"
+
+msgid "2.5 Gbps (2500BASE-X Full)"
+msgstr "2.5 Gbps (2500BASE-X 全双工)"
+
+msgid "1 Gbps (1000BASE-X, Autoneg On)"
+msgstr "1 Gbps (1000BASE-X 开启自协商)"
+
+msgid "1 Gbps (1000BASE-X, Forced No-AN)"
+msgstr "1 Gbps (1000BASE-X 强制无自协商)"
+
+msgid "10G SFP+ Optical Port"
+msgstr "10G SFP+ 光口"
+
+msgid "2.5G RJ45 Copper Port"
+msgstr "2.5G 电口"
+
+msgid "Full Duplex"
+msgstr "全双工"
+
+msgid "Half Duplex"
+msgstr "半双工"
+
+msgid "2.5GBASE-T Copper (RTL8221B)"
+msgstr "板载 2.5G 电口 (RTL8221B)"
+
+msgid "N/A (Copper Mode)"
+msgstr "不适用（电口模式）"
+
+msgid "Auto-Negotiation (2.5G / 1G / 100M / 10M)"
+msgstr "自动协商 (2.5G / 1G / 100M / 10M)"
+
+msgid "Port Media"
+msgstr "接口介质"
+
+msgid "Switch hardware SerDes mux between the 10G SFP+ optical cage and the 2.5G RJ45 copper port."
+msgstr "在 10G SFP+ 光模块笼与板载 2.5G RJ45 电口之间切换高速 SerDes 硬件复用通道。"
+
+msgid "Copper Negotiation"
+msgstr "电口协商方式"
+
+msgid "IEEE 802.3 Auto-Negotiation (2.5G / 1G / 100M / 10M, Forced 10G Optical Speeds Disabled)"
+msgstr "IEEE 802.3 自动协商（支持 2.5G / 1G / 100M / 10M，已自动禁用 10G 光口强制速率选项）"
+
+msgid "Link Speed Mode"
+msgstr "速率模式"
+
+msgid "Auto prefers 10 Gbps when supported by the module, preventing fallback to 1 Gbps. Only speeds supported by this SFP port and module are listed."
+msgstr "自动模式在模块支持 10G 时优先协商 10 Gbps，防止被误降速至 1 Gbps。列表仅显示当前光口与模块支持的速率。"
+
+msgid "Configure Speed"
+msgstr "选择速率"
+
+msgid "Switch Media / Speed"
+msgstr "切换介质 / 速率"
+
+msgid "Configure SFP Speed (%s)"
+msgstr "设置 SFP 速率 (%s)"
+
+msgid "Configure Port Media & Speed (%s)"
+msgstr "设置接口介质与速率 (%s)"
+
+msgid "Cancel"
+msgstr "取消"
+
+msgid "Save & Apply"
+msgstr "保存并应用"
+
+msgid "Failed to apply SFP speed setting."
+msgstr "应用 SFP 速率配置失败。"
+
+msgid "Failed to apply port configuration."
+msgstr "应用网口介质或速率配置失败。"
+
+msgid "Failed to save speed setting."
+msgstr "保存速率配置失败。"
+
+msgid "Failed to save port setting."
+msgstr "保存网口配置失败。"
+
+msgid "SFP speed for %s set to %s."
+msgstr "网口 %s 的 SFP 速率已设置为 %s。"
+
+msgid "Port %s switched to 2.5G RJ45 copper mode."
+msgstr "网口 %s 已切换为 2.5G 电口模式。"
+
+msgid "Port %s switched to 10G SFP+ mode (%s)."
+msgstr "网口 %s 已切换为 10G SFP+ 光口模式（%s）。"
+
+msgid "Port: %s"
+msgstr "网口：%s"
+
+msgid "SFP Port Overview"
+msgstr "SFP 光口总览"
+
+msgid "Combo & SFP Port Overview"
+msgstr "光电复用网口总览"
+
+msgid "Port"
+msgstr "网口"
+
+msgid "SFP Port"
+msgstr "SFP 光口"
+
+msgid "Active Media"
+msgstr "当前介质"
+
+msgid "Active Port Media"
+msgstr "当前接口介质"
+
+msgid "Status"
+msgstr "状态"
+
+msgid "Current Speed"
+msgstr "当前速率"
+
+msgid "Module"
+msgstr "模块型号"
+
+msgid "Transceiver / PHY"
+msgstr "模块 / 电口芯片"
+
+msgid "Optical / Temp"
+msgstr "光功率 / 温度"
+
+msgid "Speed Policy"
+msgstr "速率策略"
+
+msgid "Actions"
+msgstr "操作"
+
+msgid "Port Details: %s"
+msgstr "网口详情：%s"
+
+msgid "Connected"
+msgstr "已连接"
+
+msgid "No Cable"
+msgstr "未插网线"
+
+msgid "No Link"
+msgstr "未协商链路"
+
+msgid "No Module"
+msgstr "未插模块"
+
+msgid "Unknown"
+msgstr "未知"
+
+msgid "Policy: %s"
+msgstr "策略：%s"
+
+msgid "Link & Speed Negotiation"
+msgstr "链路与速率协商"
+
+msgid "Interface State"
+msgstr "接口状态"
+
+msgid "Autoneg"
+msgstr "自协商"
+
+msgid "Current Link"
+msgstr "当前速率"
+
+msgid "Down"
+msgstr "未连接"
+
+msgid "Configured Speed Policy"
+msgstr "已配置速率策略"
+
+msgid "Supported Link Modes"
+msgstr "支持速率模式"
+
+msgid "Advertised Link Modes"
+msgstr "当前通告速率"
+
+msgid "2.5G RJ45 Copper Media Information"
+msgstr "2.5G 电口物理层信息"
+
+msgid "Physical Transceiver"
+msgstr "物理层芯片"
+
+msgid "Rate Adaptation"
+msgstr "SerDes 速率适配"
+
+msgid "Dynamic 2500BASE-X (2.5G) / SGMII (1G / 100M / 10M)"
+msgstr "动态切换 2500BASE-X (2.5G) / SGMII (1G / 100M / 10M)"
+
+msgid "Optical Telemetry Status"
+msgstr "光诊断状态说明"
+
+msgid "SFP+ optical DDM diagnostics and forced 10G optical speed options are hidden while 2.5G RJ45 copper mode is active."
+msgstr "当前处于 2.5G RJ45 电口模式，已隐藏仅适用于 SFP+ 光口的 DDM 光功率诊断与 10G 强制速率选项；切换回 10G SFP+ 光口后自动恢复显示。"
+
+msgid "SFP / SFP+ Module Information"
+msgstr "SFP / SFP+ 模块信息"
+
+msgid "Vendor / Part Number"
+msgstr "厂商 / 型号"
+
+msgid "Serial Number / Date"
+msgstr "序列号 / 出厂日期"
+
+msgid "Module Type / Connector"
+msgstr "封装类型 / 接口"
+
+msgid "Transceiver Compliance"
+msgstr "协议标准"
+
+msgid "Nominal Bitrate"
+msgstr "标称速率"
+
+msgid "Wavelength"
+msgstr "中心波长"
+
+msgid "Supported Reach"
+msgstr "传输距离"
+
+msgid "Module EEPROM"
+msgstr "模块 EEPROM"
+
+msgid "EEPROM unavailable"
+msgstr "无法读取模块 EEPROM"
+
+msgid "No SFP/SFP+ transceiver inserted"
+msgstr "未插入 SFP/SFP+ 光模块或线缆"
+
+msgid "Hardware State & Pins"
+msgstr "硬件状态与引脚信号"
+
+msgid "Module / Main State"
+msgstr "模块 / 状态机"
+
+msgid "Signalling Rate"
+msgstr "信号波特率"
+
+msgid "Signal Pins"
+msgstr "硬件引脚"
+
+msgid "Present"
+msgstr "在位"
+
+msgid "Absent"
+msgstr "未插"
+
+msgid "Asserted"
+msgstr "丢光(LOS)"
+
+msgid "Clear"
+msgstr "正常"
+
+msgid "Fault"
+msgstr "故障"
+
+msgid "OK"
+msgstr "正常"
+
+msgid "Disabled"
+msgstr "已禁用"
+
+msgid "Enabled"
+msgstr "已启用"
+
+msgid "Optical DDM Diagnostics"
+msgstr "DDM 实时光诊断"
+
+msgid "Module Temperature"
+msgstr "模块温度"
+
+msgid "Supply Voltage"
+msgstr "供电电压"
+
+msgid "Laser Bias Current"
+msgstr "激光偏置电流"
+
+msgid "TX Optical Power"
+msgstr "发射光功率 (TX)"
+
+msgid "RX Optical Power"
+msgstr "接收光功率 (RX)"
+
+msgid "Alarm"
+msgstr "告警"

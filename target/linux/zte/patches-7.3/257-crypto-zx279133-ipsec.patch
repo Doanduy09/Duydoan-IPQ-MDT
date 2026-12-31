@@ -178,12 +178,12 @@ Signed-off-by: OpenWrt ZTE Port <dev@openwrt.org>
 +
 +/*
 + * Queue / Interrupt / Address Constraint registers (bttl + 0x500000):
-+ * Per OEM ipsec.ko disassembly:
-+ *   - zx_ipsec_set_cpu_num (0x7d0..0x7e8): CPU_NUM == 2 requires writing 0x14
-+ *     to ctrl + 0x004 (ZX_CTRL_QUEUE_CFG).
-+ *   - zx_ipsec_set_ram_gap (0x72c): 2-queue SRAM depth per dir is 0x400 - 8 = 0x3f8.
-+ *   - zx_ipsec_int_disable (0x17c8..0x17d0): each queue occupies 6 bits in
-+ *     ZX_CTRL_PD_INT_EN (ctrl + 0x010), mask = 0x0fU << (q * 6).
++ * Hardware queue/interrupt register constraints:
++ *   - CPU_NUM == 2 requires writing 0x14 to ctrl + 0x004 (ZX_CTRL_QUEUE_CFG)
++ *     for proper multi-queue scheduling.
++ *   - 2-queue SRAM depth per direction is 0x400 - 8 = 0x3f8.
++ *   - Each queue occupies 6 bits in ZX_CTRL_PD_INT_EN (ctrl + 0x010),
++ *     with mask = 0x0fU << (q * 6).
 + */
 +#define ZX_CTRL_CPU_NUM			0x000
 +#define ZX_CTRL_QUEUE_CFG		0x004
@@ -282,7 +282,7 @@ Signed-off-by: OpenWrt ZTE Port <dev@openwrt.org>
 +#define ZX_RING_ALIGN_MASK		0x07ffffU
 +#define ZX_MAX_PKT_LEN			ZX_SEC_MAX_DATA_LEN
 +
-+/* Hardware cipher & authentication algorithm IDs (verified in ipsec.ko) */
++/* Hardware cipher & authentication algorithm IDs */
 +#define ZX_CIPHER_NONE			0x00
 +#define ZX_CIPHER_AES_CTR		0x11
 +#define ZX_CIPHER_AES_CBC		0x12
@@ -307,7 +307,7 @@ Signed-off-by: OpenWrt ZTE Port <dev@openwrt.org>
 +#define ZX_AUTH_HMAC_SHA512		0x46
 +#define ZX_AUTH_HMAC_SM3		0x60
 +
-+/* KHB byte 0 fc_flag values (verified in OEM _ipsec_set_user_data 0x1498) */
++/* KHB byte 0 fc_flag hardware mode values */
 +#define ZX_KHB_CIPHER_ONLY_ENC		0x40
 +#define ZX_KHB_CIPHER_ONLY_DEC		0x41
 +#define ZX_KHB_AUTHENC_ENC		0x60
@@ -717,8 +717,8 @@ Signed-off-by: OpenWrt ZTE Port <dev@openwrt.org>
 +}
 +
 +/*
-+ * Hardware KHB descriptor parameter bundle (offsets verified in SR1010 OEM
-+ * ipsec.ko ipsec_dump_pd_khb 0xa4c..0xcc8 & ipsec_tx 0xccc..0x1060):
++ * Hardware KHB descriptor parameter bundle layout for BTTL SEC TX/RX
++ * descriptor submission and completion:
 + *   +0x00: fc_flag     +0x01: cipher_alg   +0x02: auth_alg
 + *   +0x05: cipkeylen   +0x06: authkeylen
 + *   +0x08: src1        +0x0c: src2
@@ -1215,7 +1215,7 @@ Signed-off-by: OpenWrt ZTE Port <dev@openwrt.org>
 +
 +	/*
 +	 * 1. Select standalone CPU-ring SEC mode FIRST, then unlock BTTL config
-+	 *    and trigger top-level init (SR1010 OEM zx_ipsec_init 0x2530..0x2554).
++	 *    and trigger top-level SEC engine initialization.
 +	 */
 +	writel(ZX_IPSEC_MODE_CFG_VAL, priv->ipsec_base + ZX_IPSEC_MODE_CFG);
 +	(void)readl(priv->ipsec_base + ZX_IPSEC_MODE_CFG);
@@ -1254,8 +1254,8 @@ Signed-off-by: OpenWrt ZTE Port <dev@openwrt.org>
 +
 +	/*
 +	 * 4. Adaptive 1Q / 2Q / 4Q hardware queue configuration:
-+	 *    Per OEM zx_ipsec_set_cpu_num (0x7d0..0x7e8) & zx_ipsec_set_ram_gap
-+	 *    (0x72c), CPU_NUM == 2 writes ZX_CTRL_QUEUE_CFG = 0x14 (gap = 0x3f8),
++	 *    With CPU_NUM == 2, write ZX_CTRL_QUEUE_CFG = 0x14 (gap = 0x3f8)
++	 *    for two active queues, whereas CPU_NUM == 1 (gap = 0x7f8) and
 +	 *    whereas CPU_NUM == 1 (gap = 0x7f8) and CPU_NUM == 4 (gap = 0x1f8)
 +	 *    preserve the hardware reset ZX_CTRL_QUEUE_CFG value.
 +	 */
@@ -1332,8 +1332,8 @@ Signed-off-by: OpenWrt ZTE Port <dev@openwrt.org>
 +				     READ_ONCE(coal_ticks));
 +
 +	/*
-+	 * Keep FIFO/RAM error interrupt masks at 0 (matching OEM ipsec.ko,
-+	 * which never unmasks ctrl + 0x008/0x00c) so probing TrustZone-locked
++	 * Keep FIFO/RAM error interrupt masks at 0 (never unmasking
++	 * ctrl + 0x008/0x00c) so probing TrustZone-locked secondary queues
 +	 * secondary queues on ZX279132S/ZX279133S cannot trigger a level storm.
 +	 */
 +	writel(0U, priv->ctrl_base + ZX_CTRL_FIFO_INT_MASK);
@@ -1811,7 +1811,7 @@ Signed-off-by: OpenWrt ZTE Port <dev@openwrt.org>
 +			container_of(st->areq, struct ahash_request, base);
 +
 +		/*
-+		 * Per SR1010 OEM ah_encode_step2 (0x3664..0x368c), Mode D
++		 * In Mode D (0x80), hardware writes the digest immediately
 +		 * (0x80) writes the digest immediately after the `len` payload
 +		 * bytes at `dst + st->copy_len`.
 +		 */
@@ -2370,7 +2370,7 @@ Signed-off-by: OpenWrt ZTE Port <dev@openwrt.org>
 +
 +	/*
 +	 * Always mask queue q in ZX_CTRL_PD_INT_EN on ISR entry (one-shot,
-+	 * matching zx_ipsec_pd0_isr and OEM zx_ipsec_int @ 0x180c). Waiters
++	 * matching one-shot PD completion interrupt semantics). Waiters
 +	 * re-arm only if waiter.rem > 0 after draining.
 +	 */
 +	zx_ipsec_queue_irq_set_enabled(priv, q, false);

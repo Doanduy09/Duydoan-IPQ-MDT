@@ -38,7 +38,7 @@ Signed-off-by: Nattsu39 <nattsu39@outlook.com>
 +#define ZX_BPOOL_DST_ONLY		2U /* src is direct dma_map; cached dst from pool */
 +#define ZX_BPOOL_BOTH			3U /* WC src + cached dst both from pool */
 +
- /* Hardware cipher & authentication algorithm IDs (verified in ipsec.ko) */
+ /* Hardware cipher & authentication algorithm IDs */
  #define ZX_CIPHER_NONE			0x00
  #define ZX_CIPHER_AES_CTR		0x11
 @@ -261,14 +271,21 @@

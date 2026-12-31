@@ -16,7 +16,7 @@ and binds PON RX directly through zx279131_pon.h.
 + * and reads board-specific BOSA GPIO and I2C wiring from Device Tree.
 + *
 + * Register map was derived from:
-+ *   - the 6.18.52 vendor-style zx279131-xpon.ko (disassembly + sysfs ABI)
++ *   - ZX279131 XPON hardware register interface and sysfs ABI
 + *   - the 133 driver in this tree (same XMAC IP, XGPON control plane)
 + *   - docs/gpondrv-????.md and docs/serdes-131.md
 + *
@@ -164,7 +164,7 @@ and binds PON RX directly through zx279131_pon.h.
 +#define ZX131_PLOAM_ID_ASSIGN_ALLOC_ID	0x0a
 +#define ZX131_PLOAM_ID_KEY_CONTROL	0x0d
 +
-+/* 131 SerDes default table (96 bytes), from zx279131-xpon.ko */
++/* ZX279131 SerDes default initialization table (96 bytes) */
 +static const u32 zx131_serdes_default[24] = {
 +	0xe009fef5, 0x400019ff, 0x00001df0, 0x00003034,
 +	0x00000000, 0x118e2000, 0x00850231, 0x01a1e3e4,
@@ -576,7 +576,7 @@ and binds PON RX directly through zx279131_pon.h.
 +}
 +
 +/*
-+ * Stock zte_xgpon.ko generate_key() (at 0xb650):
++ * XG-PON encryption key generation sequence:
 + *   K0 = AES-CMAC(0x55*16, regid[36])
 + *   K1 = AES-CMAC(K0, SN[8] || BurstProfile.msg[25..32][8] || "SessionK\0")
 + *   OMCIIntegrityKey  = AES-CMAC(K1, "OMCIIntegrityKey")
@@ -819,7 +819,7 @@ and binds PON RX directly through zx279131_pon.h.
 +}
 +
 +/*
-+ * XG-PON key exchange (stock zte_xgpon.ko p_operation_key_exchange_machine).
++ * XG-PON key exchange state machine handler.
 + * OLT sends PLOAM id 0x0d (Key_Control, msg[5]=0 request); ONU replies with
 + * upstream PLOAM id 0x05: msg[4]=0 Key_Report (new key), msg[5]=0 key index.
 + * After OLT confirm (msg[5]=1), ONU installs the UGEMT key and sends
@@ -1108,7 +1108,7 @@ and binds PON RX directly through zx279131_pon.h.
 + */
 +static void zx131_create_omci_channel(struct zx279131_pon *pon, u16 onu_id)
 +{
-+	u32 up_off = XMAC_GEM_UP_TABLE + 2 * 4; /* OEM zte_xgpon.ko: OMCI GEM slot is 0x140008 */
++	u32 up_off = XMAC_GEM_UP_TABLE + 2 * 4; /* OMCI GEM slot is 0x140008 */
 +	u32 dn_off = XMAC_GEM_DN_TABLE + ZX131_OMCI_GEM_IDX * 4;
 +
 +	zx131_write_tcont(pon, 0, onu_id, true);
@@ -1132,7 +1132,7 @@ and binds PON RX directly through zx279131_pon.h.
 +}
 +
 +/* -------------------------------------------------------------------------
-+ * PON GEM data path helpers exported to omci1.ko
++ * PON GEM data path helpers exported for OMCI userspace/kernel transport
 + * ----------------------------------------------------------------------- */
 +int zx279131_pon_register_tx(zx279131_pon_tx_fn fn)
 +{

@@ -1,0 +1,86 @@
+# ZWRT NNP Precompiled Binary Firmware License (`LicenseRef-ZWRT-NNP-Firmware`)
+
+Copyright (c) 2026 ZWRT Project Contributors. All rights reserved.
+
+---
+
+## English
+
+### 1. Covered Software & Originality
+This license applies strictly to the precompiled NNP runtime microcode binary
+files distributed in `package/firmware/zte/files/nnp/` (`nnp.bin`, `nnp-eth.bin`,
+and their accompanying `SHA256SUMS` manifests, collectively referred to as the
+**"Firmware"**).
+
+The Firmware is independently developed by the ZWRT project from scratch and
+does **not** contain, derive from, or redistribute any proprietary vendor/OEM
+firmware, binary blobs, or copyrighted code from ZTE Corporation or any third
+party.
+
+### 2. Relationship with the GPLv2 Kernel & Toolchain Notice
+- The Firmware is a standalone binary data payload loaded into the hardware
+  packet processor at runtime by the open-source Linux kernel driver (`kmod-nnp`,
+  licensed under `GPL-2.0-only`) via the standard Linux `request_firmware()`
+  interface. It is not linked into the Linux kernel and is licensed separately
+  from the GPL-2.0-only kernel drivers and userspace tools.
+- The microcode compiler, assembler, and build toolchain used to generate the
+  Firmware are **not** open-sourced and are not covered by this license.
+
+### 3. Permitted Use & Non-Commercial Redistribution
+Permission is hereby granted, free of charge, to any person obtaining a copy of
+the Firmware to use, copy, and redistribute the Firmware in unmodified binary
+form solely for **non-commercial** personal, educational, research, or
+community firmware distribution purposes alongside the ZWRT / ImmortalWrt
+project, provided that:
+1. This license file (`LICENSE.nnp-firmware`) and the copyright notice above are
+   retained in all copies or distributions of the Firmware;
+2. The Firmware binaries (`nnp.bin`, `nnp-eth.bin`) are not modified or
+   repackaged in a manner that misrepresents their origin or license status.
+
+### 4. Restrictions
+Without prior written authorization from the copyright holders, you may **not**:
+1. **Commercial Use / Sale**: Sell, rent, lease, sublicense, bundle in
+   commercial hardware/firmware products, or otherwise exploit the Firmware for
+   commercial purposes (including paid flashing services or commercial firmware
+   subscriptions);
+2. **Reverse Engineering**: Decompile, disassemble, reverse engineer, extract
+   microcode instructions, or attempt to reconstruct the source code or
+   compiler internals of the Firmware, except to the extent expressly permitted
+   by applicable mandatory law;
+3. **Modification & Derivative Binaries**: Patch, alter, or create derivative
+   works from the Firmware binaries.
+
+### 5. Disclaimer of Warranty & Limitation of Liability
+THE FIRMWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE, AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES, OR OTHER
+LIABILITY ARISING FROM, OUT OF, OR IN CONNECTION WITH THE FIRMWARE OR THE USE
+OR OTHER DEALINGS IN THE FIRMWARE.
+
+---
+
+## 中文声明（与英文条款具有同等效力）
+
+### 一、适用范围与原创性声明
+本许可证仅适用于 `package/firmware/zte/files/nnp/` 目录下分发的预编译 NNP 运行时微码二进制文件（`nnp.bin`、`nnp-eth.bin` 及其配套 `SHA256SUMS` 校验清单，以下统称**“本固件”**）。
+
+本固件为 ZWRT 项目团队完全独立自研生成，**不包含、不衍生且不再分发**中兴通讯股份有限公司或任何第三方的原厂固件代码、私有二进制文件或受版权保护的内容。
+
+### 二、与 GPLv2 内核驱动的隔离及工具链说明
+- 本固件为独立的纯数据二进制载荷，在系统运行时由开源 Linux 内核驱动（`kmod-nnp`，采用 `GPL-2.0-only` 许可证）通过标准 `request_firmware()` 接口加载至硬件报文处理器。本固件不与 Linux 内核静态或动态链接，与项目其余 `GPL-2.0-only` 开源驱动及用户态工具实行许可证隔离。
+- 用于生成本固件的微码编译器、汇编器及相关构建工具链**暂不开源**，亦不在本许可证授权范围内。
+
+### 三、许可的免费非商业使用与再分发
+特此向任何合法获取本固件的个人或社区免费授予非独占许可：允许您仅出于**非商业**目的（个人使用、学习研究或随 ZWRT / ImmortalWrt 社区固件免费分享），以未经修改的原始二进制形式使用、复制与再分发本固件，前提是必须满足以下全部条件：
+1. 在所有副本或再分发包中完整保留本许可证文件（`LICENSE.nnp-firmware`）与上述版权声明；
+2. 不得篡改本固件二进制文件（`nnp.bin`、`nnp-eth.bin`），亦不得以任何方式误导或隐瞒其来源及许可属性。
+
+### 四、禁止事项
+未经版权持有人事先书面许可，严禁任何个人或组织实施以下行为：
+1. **禁止商业售卖与商用**：不得将本固件用于任何商业目的，包括但不限于直接或变相售卖、租赁、再授权、集成至商业硬件/商业固件产品、或用于付费刷机及付费固件分发服务；
+2. **禁止反编译与逆向工程**：除适用强制性法律明确允许的范围外，不得对本固件进行反编译、反汇编、逆向分析、指令提取或试图还原其源码与编译器内部实现；
+3. **禁止修改与二次衍生**：不得对本固件二进制文件进行打补丁、篡改或制作衍生二进制版本。
+
+### 五、免责声明
+本固件按“现状（AS IS）”提供，不附带任何明示或默示的担保（包括但不限于适销性、特定用途适用性及不侵权担保）。在任何情况下，作者或版权持有人均不对因使用或无法使用本固件而引发的任何直接、间接、附带或衍生损害承担责任。

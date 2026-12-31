@@ -38,7 +38,7 @@
  *              3x 1GbE   Internal GE PHYs 0xb..0xd (@ MDIO0 -> SMAC1..3 -> lan2..lan4)
  *  - Optical:  Multi-protocol (XG-PON / GPON / XGS-PON / 1G-EPON / 10G-EPON) &
  *              multi-BOSA adaptive optical interface on hardware &i2c0 (p0-7/p0-8;
- *              &i2c1 on p0-9/p0-10 is permanently locked for A53 Vcore Buck PWM),
+ *              &i2c1 on p0-9/p0-10 is muxed for FTTR OLT BOSA via zx279132-fttr-olt.dtsi),
  *              txp-gpios = gpio2.2 (active-low), opsd-gpios = gpio2.1 (active-low),
  *              pon_ben = p2-3
  *  - USB:      Dual non-coherent USB 3.0 xHCI (&usb2 @ 0x15008000 + &usb3 @ 0x15010000)
@@ -49,6 +49,7 @@
 #include <dt-bindings/input/input.h>
 #include <dt-bindings/leds/common.h>
 #include "zx279132-xgpon-onu.dtsi"
+#include "zx279132-fttr-olt.dtsi"
 
 / {
 	model = "ZTE ZXHN HX5-FM1Pro";
@@ -396,7 +397,28 @@
  * on this board (14c3:7906 Gen1 + 14c3:790a Gen1); pcie2 stays disabled.
  */
 &msi0 { status = "okay"; };
-&pcie0 { status = "okay"; };
+&pcie0 {
+	status = "okay";
+
+	pcie@0,0 {
+		device_type = "pci";
+		reg = <0x0000 0 0 0 0>;
+		#address-cells = <3>;
+		#size-cells = <2>;
+		ranges;
+
+		wifi@0,0 {
+			compatible = "mediatek,mt76";
+			reg = <0x0000 0 0 0 0>;
+			/*
+			 * MT7916 primary endpoint (0000:01:00.0, 14c3:7906);
+			 * staged in preinit by 86_zte_wlan_caldata from JFFS2
+			 * "wlan" partition. Falls back to eFuse/default if missing.
+			 */
+			mediatek,eeprom-file = "mediatek/mt7916_eeprom.bin";
+		};
+	};
+};
 &msi1 { status = "okay"; };
 &pcie1 { status = "okay"; };
 

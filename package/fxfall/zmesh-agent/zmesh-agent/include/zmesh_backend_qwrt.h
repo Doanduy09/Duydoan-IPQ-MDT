@@ -5,8 +5,7 @@
  * Unifies QWRT Qualcomm (QSDK 12.x qcawificfg80211 / wifiX / athX / NSS-ECM),
  * QWRT MediaTek (mtwifi / mt_dbdc / l1profile.dat / raX / raxX / apcliX / PPE),
  * and Airoha AN7581 (an7581-bsp-eth + MT7916/7992) into one zero-dependency
- * compatibility layer ("qwrt", with seamless "qwrt-qcom" / "qwrt-mtk" aliases),
- * absorbing verified mechanisms from QWRT R26.12.20 QMesh.
+ * compatibility layer ("qwrt", with seamless "qwrt-qcom" / "qwrt-mtk" aliases).
  */
 #ifndef ZMESH_BACKEND_QWRT_H
 #define ZMESH_BACKEND_QWRT_H

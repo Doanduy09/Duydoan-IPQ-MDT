@@ -3,9 +3,8 @@
  * test_zte_oem_acd.c — ZTE ACD vendor query responder (proto_zte_oem.c)
  *
  * Drives the module through its descriptor with a capturing host. Reply
- * layouts are the stock G1615 multiapd server ones (acdsGetBandConf,
- * acdsGetSSIDConf, acdsGetAclConf); queries are what its client builds
- * (acdcBuildFreqBandQry, acdcGetSSIDConf, acdcGetAclConf).
+ * and query wire layouts follow the OUI 00:19:C6 ACD vendor extension
+ * format (band config, SSID config, ACL config).
  */
 #include "zmesh_1905.h"
 #include "zmeshd_ir.h"
@@ -210,7 +209,7 @@ static void test_abi(void)
 	struct zmeshd_ir_ctx ctx;
 	struct zmesh_mod_desc d = *zmesh_mod_zte_oem_desc();
 
-	assert(ZMESH_MOD_ABI_VERSION == 4U);
+	assert(ZMESH_MOD_ABI_VERSION == 5U);
 	assert(d.abi_version == ZMESH_MOD_ABI_VERSION);
 	zmeshd_ir_init(&ctx);
 	d.abi_version = 1U;

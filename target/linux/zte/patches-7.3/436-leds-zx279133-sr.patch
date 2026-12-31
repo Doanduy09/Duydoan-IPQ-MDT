@@ -9,7 +9,7 @@ valid for trigger-sources (e.g. ledtrig-usbport).
 
 --- /dev/null
 +++ b/Documentation/devicetree/bindings/leds/zte,zx279133-led-sr.yaml
-@@ -0,0 +1,69 @@
+@@ -0,0 +1,111 @@
 +# SPDX-License-Identifier: (GPL-2.0-only OR BSD-2-Clause)
 +%YAML 1.2
 +---
@@ -46,6 +46,40 @@ valid for trigger-sources (e.g. ledtrig-usbport).
 +    description: Optional GPIO connected to the shift register output enable.
 +    maxItems: 1
 +
++  reset-gpios:
++    description: Optional active-low GPIO connected to shift register SRCLR#.
++    maxItems: 1
++
++  zte,shared-spi:
++    description:
++      Optional phandle to a SPI controller whose pads are transiently borrowed
++      for shift-register clock/latch under spi_bus_lock().
++    $ref: /schemas/types.yaml#/definitions/phandle
++
++  zte,shared-spi-pinctrl-state:
++    description:
++      Pinctrl state name on the shared SPI controller that muxes the borrowed
++      clock/latch pads to GPIO (defaults to "led-gpio").
++    $ref: /schemas/types.yaml#/definitions/string
++
++  zte,shared-gpio-bank:
++    description:
++      Phandle to the ZX279133/ZX279132 GPIO bank owning the shared clock and
++      latch pads (required when zte,shared-spi is set).
++    $ref: /schemas/types.yaml#/definitions/phandle
++
++  zte,shared-clock-bit:
++    description: Bit offset (0..15) in zte,shared-gpio-bank for the shared clock pad.
++    $ref: /schemas/types.yaml#/definitions/uint32
++    minimum: 0
++    maximum: 15
++
++  zte,shared-latch-bit:
++    description: Bit offset (0..15) in zte,shared-gpio-bank for the shared latch pad.
++    $ref: /schemas/types.yaml#/definitions/uint32
++    minimum: 0
++    maximum: 15
++
 +  num-leds:
 +    description: Number of shift-register outputs.
 +    $ref: /schemas/types.yaml#/definitions/uint32
@@ -72,11 +106,19 @@ valid for trigger-sources (e.g. ledtrig-usbport).
 +required:
 +  - compatible
 +  - data-gpios
-+  - clock-gpios
-+  - latch-gpios
 +  - num-leds
 +  - "#address-cells"
 +  - "#size-cells"
++
++oneOf:
++  - required:
++      - clock-gpios
++      - latch-gpios
++  - required:
++      - zte,shared-spi
++      - zte,shared-gpio-bank
++      - zte,shared-clock-bit
++      - zte,shared-latch-bit
 +
 +additionalProperties: false
 --- a/drivers/leds/Kconfig
@@ -114,31 +156,48 @@ valid for trigger-sources (e.g. ledtrig-usbport).
  
 --- /dev/null
 +++ b/drivers/leds/leds-zx279133-sr.c
-@@ -0,0 +1,260 @@
+@@ -0,0 +1,624 @@
 +// SPDX-License-Identifier: GPL-2.0-only
 +/*
 + * ZTE ZX279133 front-panel LED shift register
 + *
 + * Drives a serial shift-register LED panel over DATA/CLK/LATCH (and optional
-+ * output-enable) GPIOs. One refresh shifts all configured bits out LSB first
-+ * and latches them. The panel is wired active low: a 0 bit sinks current and
-+ * lights the LED, so the driver tracks "bit set = LED on" internally and
-+ * inverts on the wire.
++ * output-enable / reset) GPIOs. One refresh shifts all configured bits out
++ * LSB first and latches them. The panel is wired active low: a 0 bit sinks
++ * current and lights the LED, so the driver tracks "bit set = LED on"
++ * internally and inverts on the wire.
++ *
++ * Boards where CLK/LATCH physically share pads with the SPI flash controller
++ * (e.g. ZX279132 G100: p3-9=gpio3.4/LE_LATCH, p3-11=gpio3.6/LED_CLK) specify
++ * zte,shared-spi so each refresh runs in a dedicated workqueue under
++ * spi_bus_lock(), transiently muxes the shared pads to GPIO via the SPI
++ * controller's pinctrl handle, shifts via atomic GPIO SET/CLEAR writes, and
++ * immediately restores the default SPIFC pinctrl state before unlocking.
 + */
 +
 +#include <linux/bitops.h>
++#include <linux/delay.h>
 +#include <linux/gpio/consumer.h>
++#include <linux/io.h>
 +#include <linux/kstrtox.h>
 +#include <linux/leds.h>
 +#include <linux/module.h>
 +#include <linux/of.h>
++#include <linux/of_address.h>
++#include <linux/pinctrl/consumer.h>
 +#include <linux/platform_device.h>
 +#include <linux/slab.h>
++#include <linux/spi/spi.h>
 +#include <linux/spinlock.h>
 +#include <linux/string.h>
 +#include <linux/sysfs.h>
++#include <linux/workqueue.h>
 +
-+#define ZXSR_MAX_LEDS	32
++#define ZXSR_MAX_LEDS		32
++#define ZXSR_GPIO_DIR		0x00
++#define ZXSR_GPIO_SET		0x18
++#define ZXSR_GPIO_CLEAR		0x1c
++#define ZXSR_GPIO_LINES		16
 +
 +struct zxsr;
 +
@@ -155,13 +214,29 @@ valid for trigger-sources (e.g. ledtrig-usbport).
 +	struct gpio_desc *clk;
 +	struct gpio_desc *latch;
 +	struct gpio_desc *oe;
++	struct gpio_desc *rst;
 +	spinlock_t lock;
 +	unsigned int nleds;
 +	u32 bits;		/* 1 = LED on */
++	bool shared_spi;
++	bool dirty;
++	bool quiesced;
++	bool shutting_down;
++#if IS_ENABLED(CONFIG_SPI)
++	struct spi_controller *spi_ctlr;
++	struct pinctrl *spi_pinctrl;
++	struct pinctrl_state *spi_default_state;
++	struct pinctrl_state *spi_gpio_state;
++	void __iomem *shared_gpio_base;
++	u16 shared_clk_mask;
++	u16 shared_latch_mask;
++	struct workqueue_struct *wq;
++	struct work_struct work;
++#endif
 +	struct zxsr_led leds[];
 +};
 +
-+/* Called with p->lock held. */
++/* Called with p->lock held (non-shared legacy GPIO mode). */
 +static void zxsr_shift(struct zxsr *p)
 +{
 +	unsigned int i;
@@ -181,6 +256,123 @@ valid for trigger-sources (e.g. ledtrig-usbport).
 +		gpiod_set_value(p->oe, 0);
 +}
 +
++#if IS_ENABLED(CONFIG_SPI)
++static void zxsr_put_spi_ctlr(void *data)
++{
++	struct spi_controller *ctlr = data;
++
++	put_device(&ctlr->dev);
++}
++
++static void zxsr_put_pinctrl(void *data)
++{
++	struct pinctrl *pinctrl = data;
++
++	pinctrl_put(pinctrl);
++}
++
++static void zxsr_stop_shared_work(void *data)
++{
++	struct zxsr *p = data;
++	unsigned long flags;
++
++	spin_lock_irqsave(&p->lock, flags);
++	p->shutting_down = true;
++	spin_unlock_irqrestore(&p->lock, flags);
++
++	cancel_work_sync(&p->work);
++	destroy_workqueue(p->wq);
++}
++
++/*
++ * Shift all bits out while holding spi_bus_lock() so SPI-NAND transactions
++ * cannot race with transient PINMUX switching on shared CLK/LATCH pads.
++ * Process context only.
++ */
++static void zxsr_shift_shared(struct zxsr *p, u32 bits)
++{
++	unsigned int i;
++	int ret;
++
++	spi_bus_lock(p->spi_ctlr);
++
++	/*
++	 * Pre-clear GPIO output latches before muxing away from SPIFC so
++	 * switching pads to GPIO cannot create a spurious rising edge on
++	 * SHCP (clock) or STCP (latch).
++	 */
++	writew(p->shared_latch_mask | p->shared_clk_mask,
++	       p->shared_gpio_base + ZXSR_GPIO_CLEAR);
++
++	ret = pinctrl_select_state(p->spi_pinctrl, p->spi_gpio_state);
++	if (ret) {
++		dev_err_ratelimited(p->dev,
++				    "failed to select shared GPIO pinctrl state: %d\n",
++				    ret);
++		pinctrl_select_state(p->spi_pinctrl, p->spi_default_state);
++		spi_bus_unlock(p->spi_ctlr);
++		return;
++	}
++
++	/* Active low panel: a 0 bit lights the LED, shifted LSB first. */
++	for (i = 0; i < p->nleds; i++) {
++		gpiod_set_value(p->data, !(bits & BIT(i)));
++		writew(p->shared_clk_mask,
++		       p->shared_gpio_base + ZXSR_GPIO_CLEAR);
++		udelay(1);
++		writew(p->shared_clk_mask,
++		       p->shared_gpio_base + ZXSR_GPIO_SET);
++		udelay(1);
++	}
++
++	/* Rising edge on STCP latches the shifted state into the outputs. */
++	writew(p->shared_latch_mask, p->shared_gpio_base + ZXSR_GPIO_SET);
++	udelay(1);
++
++	/*
++	 * Both shared lines are left HIGH so handing the pads back to SPIFC
++	 * produces either steady HIGH or a falling edge, never a rising edge.
++	 */
++	ret = pinctrl_select_state(p->spi_pinctrl, p->spi_default_state);
++	if (ret)
++		dev_err_ratelimited(p->dev,
++				    "failed to restore SPIFC pinctrl state: %d\n",
++				    ret);
++
++	if (p->oe)
++		gpiod_set_value(p->oe, 0);
++
++	spi_bus_unlock(p->spi_ctlr);
++}
++
++static void zxsr_shared_work(struct work_struct *work)
++{
++	struct zxsr *p = container_of(work, struct zxsr, work);
++	unsigned long flags;
++	u32 bits;
++
++	for (;;) {
++		spin_lock_irqsave(&p->lock, flags);
++		if (!p->dirty || p->quiesced || p->shutting_down) {
++			spin_unlock_irqrestore(&p->lock, flags);
++			break;
++		}
++		bits = p->bits;
++		p->dirty = false;
++		spin_unlock_irqrestore(&p->lock, flags);
++
++		zxsr_shift_shared(p, bits);
++	}
++}
++
++static void zxsr_queue_shared_locked(struct zxsr *p)
++{
++	p->dirty = true;
++	if (!p->shutting_down && !p->quiesced)
++		queue_work(p->wq, &p->work);
++}
++#endif
++
 +static void zxsr_led_set(struct led_classdev *cdev, enum led_brightness value)
 +{
 +	struct zxsr_led *led = container_of(cdev, struct zxsr_led, cdev);
@@ -192,7 +384,12 @@ valid for trigger-sources (e.g. ledtrig-usbport).
 +		p->bits |= BIT(led->bit);
 +	else
 +		p->bits &= ~BIT(led->bit);
-+	zxsr_shift(p);
++#if IS_ENABLED(CONFIG_SPI)
++	if (p->shared_spi)
++		zxsr_queue_shared_locked(p);
++	else
++#endif
++		zxsr_shift(p);
 +	spin_unlock_irqrestore(&p->lock, flags);
 +}
 +
@@ -225,19 +422,82 @@ valid for trigger-sources (e.g. ledtrig-usbport).
 +
 +	spin_lock_irqsave(&p->lock, flags);
 +	p->bits = bits & GENMASK(p->nleds - 1, 0);
-+	zxsr_shift(p);
++#if IS_ENABLED(CONFIG_SPI)
++	if (p->shared_spi)
++		zxsr_queue_shared_locked(p);
++	else
++#endif
++		zxsr_shift(p);
 +	for (i = 0; i < p->nleds; i++) {
 +		if (p->leds[i].registered)
 +			p->leds[i].cdev.brightness = !!(p->bits & BIT(i));
 +	}
 +	spin_unlock_irqrestore(&p->lock, flags);
 +
++#if IS_ENABLED(CONFIG_SPI)
++	if (p->shared_spi)
++		flush_work(&p->work);
++#endif
++
 +	return count;
 +}
 +static DEVICE_ATTR_RW(bits);
 +
++static ssize_t quiesce_show(struct device *dev, struct device_attribute *attr,
++			    char *buf)
++{
++	struct zxsr *p = dev_get_drvdata(dev);
++	unsigned long flags;
++	bool quiesced;
++
++	spin_lock_irqsave(&p->lock, flags);
++	quiesced = p->quiesced;
++	spin_unlock_irqrestore(&p->lock, flags);
++
++	return sysfs_emit(buf, "%u\n", quiesced ? 1U : 0U);
++}
++
++static ssize_t quiesce_store(struct device *dev, struct device_attribute *attr,
++			     const char *buf, size_t count)
++{
++	bool val;
++	int ret;
++
++	ret = kstrtobool(buf, &val);
++	if (ret)
++		return ret;
++
++#if IS_ENABLED(CONFIG_SPI)
++	{
++		struct zxsr *p = dev_get_drvdata(dev);
++		unsigned long flags;
++
++		if (!p->shared_spi)
++			return val ? -EOPNOTSUPP : count;
++
++		spin_lock_irqsave(&p->lock, flags);
++		p->quiesced = val;
++		if (!val && p->dirty && !p->shutting_down)
++			queue_work(p->wq, &p->work);
++		spin_unlock_irqrestore(&p->lock, flags);
++
++		/*
++		 * When quiescing, wait for any in-flight shared shift to finish
++		 * and restore SPIFC pinctrl before returning. When resuming,
++		 * flush the latest latched LED state immediately.
++		 */
++		flush_work(&p->work);
++		return count;
++	}
++#else
++	return val ? -EOPNOTSUPP : count;
++#endif
++}
++static DEVICE_ATTR_RW(quiesce);
++
 +static struct attribute *zxsr_attrs[] = {
 +	&dev_attr_bits.attr,
++	&dev_attr_quiesce.attr,
 +	NULL,
 +};
 +
@@ -245,10 +505,111 @@ valid for trigger-sources (e.g. ledtrig-usbport).
 +	.attrs = zxsr_attrs,
 +};
 +
++#if IS_ENABLED(CONFIG_SPI)
++static int zxsr_setup_shared_spi(struct device *dev, struct zxsr *p,
++				 struct device_node *spi_np)
++{
++	const char *state_name = "led-gpio";
++	struct device_node *gpio_np;
++	struct resource res;
++	u32 clk_bit, latch_bit;
++	u16 dir, need;
++	int ret;
++
++	p->spi_ctlr = of_find_spi_controller_by_node(spi_np);
++	if (!p->spi_ctlr)
++		return -EPROBE_DEFER;
++
++	ret = devm_add_action_or_reset(dev, zxsr_put_spi_ctlr, p->spi_ctlr);
++	if (ret)
++		return ret;
++
++	if (!p->spi_ctlr->dev.parent)
++		return dev_err_probe(dev, -ENODEV,
++				     "shared SPI controller has no parent device\n");
++
++	p->spi_pinctrl = pinctrl_get(p->spi_ctlr->dev.parent);
++	if (IS_ERR(p->spi_pinctrl))
++		return dev_err_probe(dev, PTR_ERR(p->spi_pinctrl),
++				     "failed to get shared SPI pinctrl\n");
++
++	ret = devm_add_action_or_reset(dev, zxsr_put_pinctrl, p->spi_pinctrl);
++	if (ret)
++		return ret;
++
++	of_property_read_string(dev->of_node, "zte,shared-spi-pinctrl-state",
++				&state_name);
++
++	p->spi_default_state = pinctrl_lookup_state(p->spi_pinctrl,
++						    PINCTRL_STATE_DEFAULT);
++	if (IS_ERR(p->spi_default_state))
++		return dev_err_probe(dev, PTR_ERR(p->spi_default_state),
++				     "failed to lookup shared SPI default state\n");
++
++	p->spi_gpio_state = pinctrl_lookup_state(p->spi_pinctrl, state_name);
++	if (IS_ERR(p->spi_gpio_state))
++		return dev_err_probe(dev, PTR_ERR(p->spi_gpio_state),
++				     "failed to lookup shared SPI state '%s'\n",
++				     state_name);
++
++	gpio_np = of_parse_phandle(dev->of_node, "zte,shared-gpio-bank", 0);
++	if (!gpio_np)
++		return dev_err_probe(dev, -EINVAL, "missing zte,shared-gpio-bank\n");
++
++	ret = of_address_to_resource(gpio_np, 0, &res);
++	of_node_put(gpio_np);
++	if (ret)
++		return dev_err_probe(dev, ret,
++				     "failed to resolve zte,shared-gpio-bank resource\n");
++
++	p->shared_gpio_base = devm_ioremap(dev, res.start, resource_size(&res));
++	if (!p->shared_gpio_base)
++		return -ENOMEM;
++
++	ret = of_property_read_u32(dev->of_node, "zte,shared-clock-bit",
++				   &clk_bit);
++	if (ret || clk_bit >= ZXSR_GPIO_LINES)
++		return dev_err_probe(dev, ret ? ret : -EINVAL,
++				     "invalid zte,shared-clock-bit\n");
++
++	ret = of_property_read_u32(dev->of_node, "zte,shared-latch-bit",
++				   &latch_bit);
++	if (ret || latch_bit >= ZXSR_GPIO_LINES || latch_bit == clk_bit)
++		return dev_err_probe(dev, ret ? ret : -EINVAL,
++				     "invalid zte,shared-latch-bit\n");
++
++	p->shared_clk_mask = BIT(clk_bit);
++	p->shared_latch_mask = BIT(latch_bit);
++
++	/*
++	 * Ensure both shared GPIO bits are configured as outputs once during
++	 * probe; runtime updates exclusively use atomic W1S/W1C SET/CLEAR.
++	 */
++	spi_bus_lock(p->spi_ctlr);
++	need = p->shared_clk_mask | p->shared_latch_mask;
++	dir = readw(p->shared_gpio_base + ZXSR_GPIO_DIR);
++	if ((dir & need) != need)
++		writew(dir | need, p->shared_gpio_base + ZXSR_GPIO_DIR);
++	spi_bus_unlock(p->spi_ctlr);
++
++	p->wq = alloc_ordered_workqueue("leds-zx279133-sr", 0);
++	if (!p->wq)
++		return -ENOMEM;
++
++	INIT_WORK(&p->work, zxsr_shared_work);
++	ret = devm_add_action_or_reset(dev, zxsr_stop_shared_work, p);
++	if (ret)
++		return ret;
++
++	p->shared_spi = true;
++	return 0;
++}
++#endif
++
 +static int zxsr_probe(struct platform_device *pdev)
 +{
 +	struct device *dev = &pdev->dev;
-+	struct device_node *child;
++	struct device_node *child, *spi_np;
 +	struct zxsr *p;
 +	u32 nleds = 16;
 +	int ret;
@@ -269,17 +630,37 @@ valid for trigger-sources (e.g. ledtrig-usbport).
 +	if (IS_ERR(p->data))
 +		return dev_err_probe(dev, PTR_ERR(p->data), "failed to get data gpio\n");
 +
-+	p->clk = devm_gpiod_get(dev, "clock", GPIOD_OUT_LOW);
-+	if (IS_ERR(p->clk))
-+		return dev_err_probe(dev, PTR_ERR(p->clk), "failed to get clock gpio\n");
-+
-+	p->latch = devm_gpiod_get(dev, "latch", GPIOD_OUT_LOW);
-+	if (IS_ERR(p->latch))
-+		return dev_err_probe(dev, PTR_ERR(p->latch), "failed to get latch gpio\n");
-+
 +	p->oe = devm_gpiod_get_optional(dev, "output-enable", GPIOD_OUT_HIGH);
 +	if (IS_ERR(p->oe))
 +		return dev_err_probe(dev, PTR_ERR(p->oe), "failed to get oe gpio\n");
++
++	p->rst = devm_gpiod_get_optional(dev, "reset", GPIOD_OUT_LOW);
++	if (IS_ERR(p->rst))
++		return dev_err_probe(dev, PTR_ERR(p->rst), "failed to get reset gpio\n");
++
++	spi_np = of_parse_phandle(dev->of_node, "zte,shared-spi", 0);
++	if (spi_np) {
++#if IS_ENABLED(CONFIG_SPI)
++		ret = zxsr_setup_shared_spi(dev, p, spi_np);
++		of_node_put(spi_np);
++		if (ret)
++			return ret;
++#else
++		of_node_put(spi_np);
++		return dev_err_probe(dev, -EOPNOTSUPP,
++				     "zte,shared-spi requires CONFIG_SPI\n");
++#endif
++	} else {
++		p->clk = devm_gpiod_get(dev, "clock", GPIOD_OUT_LOW);
++		if (IS_ERR(p->clk))
++			return dev_err_probe(dev, PTR_ERR(p->clk),
++					     "failed to get clock gpio\n");
++
++		p->latch = devm_gpiod_get(dev, "latch", GPIOD_OUT_LOW);
++		if (IS_ERR(p->latch))
++			return dev_err_probe(dev, PTR_ERR(p->latch),
++					     "failed to get latch gpio\n");
++	}
 +
 +	platform_set_drvdata(pdev, p);
 +
@@ -295,9 +676,16 @@ valid for trigger-sources (e.g. ledtrig-usbport).
 +			p->bits |= BIT(reg);
 +	}
 +
-+	spin_lock_irq(&p->lock);
-+	zxsr_shift(p);
-+	spin_unlock_irq(&p->lock);
++#if IS_ENABLED(CONFIG_SPI)
++	if (p->shared_spi) {
++		zxsr_shift_shared(p, p->bits);
++	} else
++#endif
++	{
++		spin_lock_irq(&p->lock);
++		zxsr_shift(p);
++		spin_unlock_irq(&p->lock);
++	}
 +
 +	/*
 +	 * Register only DT-declared LED children while holding the node
@@ -354,8 +742,25 @@ valid for trigger-sources (e.g. ledtrig-usbport).
 +	if (ret)
 +		return dev_err_probe(dev, ret, "failed to add sysfs group\n");
 +
-+	dev_info(dev, "ZX279133 panel LED shift register, %u bits\n", nleds);
++	dev_info(dev, "ZX279133 panel LED shift register, %u bits%s\n",
++		 nleds, p->shared_spi ? " (shared SPIFC)" : "");
 +	return 0;
++}
++
++static void zxsr_shutdown(struct platform_device *pdev)
++{
++#if IS_ENABLED(CONFIG_SPI)
++	struct zxsr *p = platform_get_drvdata(pdev);
++	unsigned long flags;
++
++	if (!p || !p->shared_spi)
++		return;
++
++	spin_lock_irqsave(&p->lock, flags);
++	p->shutting_down = true;
++	spin_unlock_irqrestore(&p->lock, flags);
++	cancel_work_sync(&p->work);
++#endif
 +}
 +
 +static const struct of_device_id zxsr_of_match[] = {
@@ -366,6 +771,7 @@ valid for trigger-sources (e.g. ledtrig-usbport).
 +
 +static struct platform_driver zxsr_driver = {
 +	.probe = zxsr_probe,
++	.shutdown = zxsr_shutdown,
 +	.driver = {
 +		.name = "leds-zx279133-sr",
 +		.of_match_table = zxsr_of_match,

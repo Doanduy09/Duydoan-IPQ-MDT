@@ -34,7 +34,9 @@
 #include <time.h>
 #include <unistd.h>
 
-#define NPU_CTL_DEV_PATH		"/dev/zx279133-ctl"
+#include <zte/nnp_uapi.h>
+
+#define NPU_CTL_DEV_PATH		NNP_DEV_PATH
 #define AUTORATE_ARGS_PATH		"/var/run/sqm-npu-autorate.args"
 #define STATE_OUT_PATH			"/var/run/sqm-npu-autorate.state"
 #define STATE_TMP_PATH			"/var/run/sqm-npu-autorate.state.tmp"
@@ -46,45 +48,8 @@
 #define MAX_PORTS			8
 #define MAX_REFLECTORS			8
 
-#ifndef ZTE_NPU_CTL_IOC_MAGIC
-#define ZTE_NPU_CTL_VERSION		2U
-#define ZTE_NPU_CTL_IOC_MAGIC		'N'
-#define ZTE_NPU_QOS_OP_SET_SHAPER	1U
-#define ZTE_NPU_QOS_OP_WAN_DL_PIPE_SET	6U
-#define ZTE_NPU_QOS_QUEUE_WAN_DL_PIPE	9U
-#define ZTE_NPU_QOS_PIPE_F_ECN_MARK	(1U << 0)
-
-struct zte_npu_qos_op_req {
-	uint32_t version;
-	uint32_t op;
-	char     ifname[16];
-	uint8_t  queue;
-	uint8_t  strict_queue;
-	uint8_t  strict_mask;
-	uint8_t  pipe_flags;
-	uint32_t rate_kbps;
-	uint32_t cap_raw;
-	uint32_t flags_mask;
-	uint32_t flags_val;
-	uint32_t cir_kbps;
-	uint32_t weights[8];
-};
-
 _Static_assert(sizeof(struct zte_npu_qos_op_req) == 80,
 	       "zte_npu_qos_op_req ABI size mismatch");
-
-#define ZTE_NPU_CTL_IOC_QOS_OP		_IOW(ZTE_NPU_CTL_IOC_MAGIC, 0x05, struct zte_npu_qos_op_req)
-
-struct zte_npu_sqm_cmd_req {
-	uint32_t version;
-	uint32_t flags;
-	uint32_t len;
-	uint32_t reserved;
-	uint64_t buf_ptr;
-};
-
-#define ZTE_NPU_CTL_IOC_SQM_CMD		_IOW(ZTE_NPU_CTL_IOC_MAGIC, 0x08, struct zte_npu_sqm_cmd_req)
-#endif
 
 #ifdef ZTE_CORE_MULTICALL
 extern int sqm_npu_ctl_main(int argc, char **argv);
@@ -93,29 +58,12 @@ extern void sqm_hist_lock_release(int tok);
 extern const char *zc_rel_path(const char *abs_path, char *buf, size_t buf_sz);
 #endif
 
-#ifndef ZTE_NPU_CTL_IOC_GET_QOS_TELEMETRY
-#define ZTE_NPU_QOS_TELEM_F_HW_READY	(1U << 0)
-#define ZTE_NPU_QOS_TELEM_F_RED_VALID	(1U << 1)
-
-struct zte_npu_qos_telemetry {
-	uint32_t version;
-	uint32_t flags;
-	uint64_t mono_ns;
-	uint64_t ul_tx_bytes;
-	uint64_t dl_tx_bytes;
-	uint32_t usch_red_qlen_max;
-	uint32_t ssch_red_qlen_max;
-	uint32_t usch_red_qlen_sum;
-	uint32_t ssch_red_qlen_sum;
-	uint32_t plcr_active_buckets;
-	uint32_t plcr_max_buckets;
-	uint64_t rx_sqm_port_hints;
-	uint16_t usch_q_blocks[8];
-	uint16_t ssch_q_blocks[8];
-};
-
-#define ZTE_NPU_CTL_IOC_GET_QOS_TELEMETRY \
-	_IOR(ZTE_NPU_CTL_IOC_MAGIC, 0x0d, struct zte_npu_qos_telemetry)
+/* Older kernels leave the source masks clear. */
+#ifndef ZTE_NPU_QOS_TELEM_DL_SHIFT
+#define ZTE_NPU_QOS_TELEM_DL_SHIFT	16U
+#endif
+#ifndef ZTE_NPU_QOS_TELEM_SOURCES_MASK
+#define ZTE_NPU_QOS_TELEM_SOURCES_MASK	(0xffffffU << 8)
 #endif
 
 _Static_assert(sizeof(struct zte_npu_qos_telemetry) == 96,
@@ -133,6 +81,7 @@ struct icmp_echo_pkt {
 struct port_set {
 	char names[MAX_PORTS][32];
 	int tx_fds[MAX_PORTS];
+	uint32_t tx_valid;
 	int count;
 };
 
@@ -411,21 +360,31 @@ static void close_port_set(struct port_set *ps)
 	}
 }
 
-static uint64_t read_port_set_tx_bytes(const struct port_set *ps)
+static uint64_t read_port_set_tx_bytes(struct port_set *ps)
 {
 	uint64_t sum = 0;
 
+	ps->tx_valid = 0;
+
 	for (int i = 0; i < ps->count; i++) {
-		char buf[40];
+		char buf[40], *end;
+		uint64_t bytes;
 		ssize_t n;
 
 		if (ps->tx_fds[i] < 0)
 			continue;
-		n = pread(ps->tx_fds[i], buf, sizeof(buf) - 1, 0);
-		if (n <= 0)
+		do {
+			n = pread(ps->tx_fds[i], buf, sizeof(buf) - 1, 0);
+		} while (n < 0 && errno == EINTR && !g_stop);
+		if (n <= 0 || buf[0] < '0' || buf[0] > '9')
 			continue;
 		buf[n] = '\0';
-		sum += strtoull(buf, NULL, 10);
+		errno = 0;
+		bytes = strtoull(buf, &end, 10);
+		if (errno || (*end && strcmp(end, "\n")))
+			continue;
+		ps->tx_valid |= 1U << i;
+		sum += bytes;
 	}
 	return sum;
 }
@@ -480,13 +439,13 @@ static int write_npu_qos_rate(int ctl_fd, const struct port_set *ps,
 		struct zte_npu_qos_op_req req;
 
 		memset(&req, 0, sizeof(req));
-		req.version = ZTE_NPU_CTL_VERSION;
+		req.version = NNP_UAPI_VERSION;
 		req.op = ZTE_NPU_QOS_OP_SET_SHAPER;
 		snprintf(req.ifname, sizeof(req.ifname), "%.15s", ps->names[i]);
-		req.queue = 8U;
+		req.queue = 0xffU;
 		req.rate_kbps = target_kbps;
 		req.cap_raw = 0U;
-		if (autorate_ctl_ioctl(ctl_fd, ZTE_NPU_CTL_IOC_QOS_OP, &req) == 0) {
+		if (autorate_ctl_ioctl(ctl_fd, NNP_IOC_QOS_OP, &req) == 0) {
 			any_ok = true;
 			if (q_caps && base_kbps > 0U) {
 				for (uint32_t q = 0; q < 8U; q++) {
@@ -505,7 +464,7 @@ static int write_npu_qos_rate(int ctl_fd, const struct port_set *ps,
 					req.op = ZTE_NPU_QOS_OP_SET_SHAPER;
 					req.queue = (uint8_t)q;
 					req.rate_kbps = cap_kbps;
-					(void)autorate_ctl_ioctl(ctl_fd, ZTE_NPU_CTL_IOC_QOS_OP, &req);
+					(void)autorate_ctl_ioctl(ctl_fd, NNP_IOC_QOS_OP, &req);
 				}
 			}
 		}
@@ -513,64 +472,34 @@ static int write_npu_qos_rate(int ctl_fd, const struct port_set *ps,
 	return any_ok ? 1 : -1;
 }
 
-static int write_npu_dl_pipe_rate(int ctl_fd, uint32_t target_kbps,
+static int write_npu_dl_pipe_rate(int ctl_fd, const struct port_set *lan_ports,
+				  uint32_t target_kbps,
 				  uint32_t current_kbps, uint32_t base_kbps,
 				  uint32_t min_kbps, uint32_t max_kbps,
 				  bool ecn_ce_mark, uint32_t ecn_cir_pct)
 {
-	uint32_t diff, thresh, cir_kbps;
-	bool force_edge;
-	struct zte_npu_qos_op_req req;
-
-	if (target_kbps == 0U || ctl_fd < 0)
-		return -1;
-
-	force_edge = (target_kbps != current_kbps) &&
-		     ((base_kbps > 0U && target_kbps == base_kbps) ||
-		      (min_kbps > 0U && target_kbps == min_kbps) ||
-		      (max_kbps > 0U && target_kbps == max_kbps));
-	if (!force_edge) {
-		diff = target_kbps > current_kbps ?
-		       (target_kbps - current_kbps) : (current_kbps - target_kbps);
-		thresh = (current_kbps * 3U) / 100U;
-		if (thresh < 200U)
-			thresh = 200U;
-		if (diff < thresh)
-			return 0;
-	}
-
-	cir_kbps = ecn_ce_mark ?
-		   (uint32_t)(((uint64_t)target_kbps * (uint64_t)ecn_cir_pct) / 100ULL) :
-		   target_kbps;
-	if (cir_kbps < 64U)
-		cir_kbps = target_kbps < 64U ? target_kbps : 64U;
-
-	memset(&req, 0, sizeof(req));
-	req.version = ZTE_NPU_CTL_VERSION;
-	req.op = ZTE_NPU_QOS_OP_WAN_DL_PIPE_SET;
-	req.queue = ZTE_NPU_QOS_QUEUE_WAN_DL_PIPE;
-	req.rate_kbps = target_kbps;
-	req.cir_kbps = cir_kbps;
-	req.pipe_flags = ecn_ce_mark ? ZTE_NPU_QOS_PIPE_F_ECN_MARK : 0U;
-	return autorate_ctl_ioctl(ctl_fd, ZTE_NPU_CTL_IOC_QOS_OP, &req) == 0 ? 1 : -1;
+	(void)ecn_ce_mark;
+	(void)ecn_cir_pct;
+	return write_npu_qos_rate(ctl_fd, lan_ports, target_kbps, current_kbps,
+				  base_kbps, min_kbps, max_kbps, NULL);
 }
 
 static bool
 read_qos_telemetry(int ctl_fd, struct zte_npu_qos_telemetry *snap)
 {
 	memset(snap, 0, sizeof(*snap));
-	if (autorate_ctl_ioctl(ctl_fd, ZTE_NPU_CTL_IOC_GET_QOS_TELEMETRY, snap) != 0)
+	if (autorate_ctl_ioctl(ctl_fd, NNP_IOC_GET_QOS_TELEMETRY, snap) != 0)
 		return false;
-	return snap->version == ZTE_NPU_CTL_VERSION &&
+	return snap->version == NNP_UAPI_VERSION &&
 	       (snap->flags & ZTE_NPU_QOS_TELEM_F_HW_READY) != 0U &&
 	       snap->mono_ns != 0ULL;
 }
 
 static bool
 autorate_sample_counters(int ctl_fd,
-			 const struct port_set *wan_ports,
-			 const struct port_set *lan_ports,
-			 bool *have_telem,
+			 struct port_set *wan_ports,
+			 struct port_set *lan_ports,
+			 bool *have_telem, uint32_t *prev_sources,
 			 uint64_t *prev_telem_ns,
 			 uint64_t *prev_ul_b, uint64_t *prev_dl_b,
 			 uint64_t *prev_ns, uint64_t now_ns,
@@ -585,8 +514,14 @@ autorate_sample_counters(int ctl_fd,
 	*dl_qlen_out = 0U;
 
 	if (read_qos_telemetry(ctl_fd, &snap)) {
-		if (!*have_telem) {
+		uint32_t sources = snap.flags & ZTE_NPU_QOS_TELEM_SOURCES_MASK;
+
+		/* A cached sample can predate a WAN switch, even on daemon
+		 * startup. Never subtract totals belonging to different ports.
+		 */
+		if (!*have_telem || sources != *prev_sources) {
 			*have_telem = true;
+			*prev_sources = sources;
 			*prev_telem_ns = snap.mono_ns;
 			*prev_ul_b = snap.ul_tx_bytes;
 			*prev_dl_b = snap.dl_tx_bytes;
@@ -617,9 +552,19 @@ autorate_sample_counters(int ctl_fd,
 		*prev_ns = now_ns;
 		return false;
 	} else {
+		uint32_t wan_valid = wan_ports->tx_valid;
+		uint32_t lan_valid = lan_ports->tx_valid;
+
 		dt_ns = (now_ns > *prev_ns) ? (now_ns - *prev_ns) : 1000000000ULL;
 		ul_b = read_port_set_tx_bytes(wan_ports);
 		dl_b = read_port_set_tx_bytes(lan_ports);
+		/* A failed sysfs read or its recovery changes the sum's members. */
+		if (wan_valid != wan_ports->tx_valid || lan_valid != lan_ports->tx_valid) {
+			*prev_ul_b = ul_b;
+			*prev_dl_b = dl_b;
+			*prev_ns = now_ns;
+			return false;
+		}
 	}
 
 	*dt_ns_out = dt_ns ? dt_ns : 1000000000ULL;
@@ -672,8 +617,9 @@ static void autorate_idle_recover_step(int ctl_fd,
 			next_down = base_down;
 		}
 		int wr = dl_use_plcr ?
-			 write_npu_dl_pipe_rate(ctl_fd, next_down, *applied_down,
-						base_down, min_down, max_down,
+			 write_npu_dl_pipe_rate(ctl_fd, lan_ports, next_down,
+						*applied_down, base_down,
+						min_down, max_down,
 						ecn_ce_mark, ecn_cir_pct) :
 			 write_npu_qos_rate(ctl_fd, lan_ports, next_down,
 					    *applied_down, base_down, min_down,
@@ -768,7 +714,8 @@ static int open_icmp_socket(int family, bool *is_raw)
 	return -1;
 }
 
-static uint32_t
+/* Positive RTT, zero for a sent probe that expired, negative on local error. */
+static int
 probe_icmp_rtt_us(int fd4, bool raw4, int fd6, bool raw6,
 		  const struct reflector_addr *dst,
 		  uint16_t ident, uint16_t seq)
@@ -783,12 +730,12 @@ probe_icmp_rtt_us(int fd4, bool raw4, int fd6, bool raw6,
 	uint64_t t0, deadline;
 
 	if (!dst)
-		return 0;
+		return -1;
 	is_v6 = (dst->family == AF_INET6);
 	fd = is_v6 ? fd6 : fd4;
 	is_raw = is_v6 ? raw6 : raw4;
 	if (fd < 0)
-		return 0;
+		return -1;
 
 	memset(&addr, 0, sizeof(addr));
 	if (is_v6) {
@@ -817,7 +764,7 @@ probe_icmp_rtt_us(int fd4, bool raw4, int fd6, bool raw6,
 
 	if (sendto(fd, &req, sizeof(req), 0,
 		   (struct sockaddr *)&addr, addr_len) < 0)
-		return 0;
+		return -1;
 
 	deadline = t0 + 750000000ULL;
 	while (!g_stop) {
@@ -825,26 +772,31 @@ probe_icmp_rtt_us(int fd4, bool raw4, int fd6, bool raw6,
 		struct sockaddr_storage from;
 		socklen_t flen = sizeof(from);
 		uint64_t now = monotonic_ns();
-		int timeout_ms;
+		int timeout_ms, ready;
 		ssize_t n;
 		size_t off = 0;
 
 		if (now >= deadline)
 			break;
-		timeout_ms = (int)((deadline - now) / 1000000ULL);
-		if (timeout_ms < 1)
-			timeout_ms = 1;
+		timeout_ms = (int)((deadline - now + 999999ULL) / 1000000ULL);
 
 		pfd.fd = fd;
 		pfd.events = POLLIN;
 		pfd.revents = 0;
-		if (poll(&pfd, 1, timeout_ms) <= 0)
-			break;
+		ready = poll(&pfd, 1, timeout_ms);
+		if (ready < 0 && errno == EINTR)
+			continue;
+		if (!ready)
+			return 0;
+		if (ready < 0 || !(pfd.revents & POLLIN))
+			return -1;
 
 		n = recvfrom(fd, rbuf, sizeof(rbuf), MSG_DONTWAIT,
 			     (struct sockaddr *)&from, &flen);
+		if (n < 0 && (errno == EINTR || errno == EAGAIN))
+			continue;
 		if (n <= 0)
-			break;
+			return -1;
 		if (is_v6) {
 			const struct sockaddr_in6 *f6 = (const struct sockaddr_in6 *)&from;
 
@@ -888,11 +840,11 @@ probe_icmp_rtt_us(int fd4, bool raw4, int fd6, bool raw6,
 		if (now > t0) {
 			uint64_t rtt_us = (now - t0) / 1000ULL;
 
-			return rtt_us > 0 ? (uint32_t)rtt_us : 1U;
+			return rtt_us > 0 ? (int)rtt_us : 1;
 		}
-		return 1U;
+		return 1;
 	}
-	return 0;
+	return g_stop ? -1 : 0;
 }
 
 static void write_state_file(const char *zone, uint32_t load_pct,
@@ -927,7 +879,7 @@ static void write_state_file(const char *zone, uint32_t load_pct,
 
 #ifdef ZTE_CORE_UNIT_TEST
 bool zte_autorate_test_sample(int ctl_fd,
-			      bool *have_telem,
+			      bool *have_telem, uint32_t *prev_sources,
 			      uint64_t *prev_telem_ns,
 			      uint64_t *prev_ul_b, uint64_t *prev_dl_b,
 			      uint64_t *prev_ns, uint64_t now_ns,
@@ -939,7 +891,7 @@ bool zte_autorate_test_sample(int ctl_fd,
 
 	init_port_set(&empty_ps, "none");
 	return autorate_sample_counters(ctl_fd, &empty_ps, &empty_ps,
-					have_telem, prev_telem_ns,
+					have_telem, prev_sources, prev_telem_ns,
 					prev_ul_b, prev_dl_b,
 					prev_ns, now_ns, dt_ns_out,
 					d_ul_out, d_dl_out,
@@ -1007,10 +959,10 @@ static void sync_plcr_caps(int ctl_fd, uint32_t ds_mode,
 
 	struct zte_npu_sqm_cmd_req req;
 	memset(&req, 0, sizeof(req));
-	req.version = ZTE_NPU_CTL_VERSION;
+	req.version = NNP_UAPI_VERSION;
 	req.len = (uint32_t)n;
 	req.buf_ptr = (uint64_t)(uintptr_t)cmd;
-	if (ioctl(ctl_fd, ZTE_NPU_CTL_IOC_SQM_CMD, &req) == 0) {
+	if (ioctl(ctl_fd, NNP_IOC_SQM_CMD, &req) == 0) {
 		*last_plcr_down = applied_down;
 		*last_plcr_ns = now_ns;
 	}
@@ -1154,6 +1106,7 @@ int main(int argc, char **argv)
 
 	struct zte_npu_qos_telemetry snap;
 	bool have_telem = read_qos_telemetry(ctl_fd, &snap);
+	uint32_t prev_sources = have_telem ? (snap.flags & ZTE_NPU_QOS_TELEM_SOURCES_MASK) : 0U;
 	uint64_t prev_telem_ns = have_telem ? snap.mono_ns : 0ULL;
 	uint64_t prev_ns = monotonic_ns();
 	uint64_t prev_ul_b = have_telem ? snap.ul_tx_bytes : read_port_set_tx_bytes(&wan_ports);
@@ -1187,12 +1140,26 @@ int main(int argc, char **argv)
 		uint32_t ul_load_pct = 0, dl_load_pct = 0, load_pct = 0;
 		uint32_t ul_qlen = 0, dl_qlen = 0;
 
+		bool was_telem = have_telem;
+		uint32_t sources = prev_sources;
 		if (!autorate_sample_counters(ctl_fd, &wan_ports, &lan_ports,
-					      &have_telem, &prev_telem_ns,
+					      &have_telem, &prev_sources, &prev_telem_ns,
 					      &prev_ul_b, &prev_dl_b,
 					      &prev_ns, now_ns, &dt_ns,
 					      &d_ul, &d_dl,
 					      &ul_qlen, &dl_qlen)) {
+			/* Keep the WAN RTT history for a LAN-only counter change.
+			 * A new uplink can have a different unloaded path delay.
+			 */
+			if ((sources ^ prev_sources) & ~(0xffU << ZTE_NPU_QOS_TELEM_DL_SHIFT)) {
+				memset(refl_base_rtt_us, 0, sizeof(refl_base_rtt_us));
+				last_idle_probe_ns = 0;
+				last_cut_ns = 0;
+			}
+			if (!have_telem || !was_telem || sources != prev_sources) {
+				consec_timeouts = 0;
+				alarm_score = 0;
+			}
 			sleep_ms_interruptible(150);
 			continue;
 		}
@@ -1207,7 +1174,9 @@ int main(int argc, char **argv)
 			dl_load_pct = (uint32_t)(((uint64_t)dl_kbps_ach * 100ULL) / applied_down);
 		load_pct = (ul_load_pct > dl_load_pct) ? ul_load_pct : dl_load_pct;
 
-		if (load_pct < 25U && ul_qlen == 0 && dl_qlen == 0) {
+		/* Keep both queue depths in status, but act only on shaped directions. */
+		if (load_pct < 25U && (!base_up || ul_qlen == 0) &&
+		    (!base_down || dl_qlen == 0)) {
 			consec_timeouts = 0;
 			alarm_score = 0;
 			autorate_idle_recover_step(ctl_fd, &wan_ports, &lan_ports,
@@ -1232,12 +1201,14 @@ int main(int argc, char **argv)
 			    (refl_base_rtt_us[refl_idx] == 0 ||
 			     (now_ns - last_idle_probe_ns) >= 20000000000ULL)) {
 				int cur_idx = refl_idx;
+				int probe;
 
 				refl_idx = (refl_idx + 1) % refl_cnt;
-				idle_rtt = probe_icmp_rtt_us(icmp4_fd, icmp4_raw,
-							     icmp6_fd, icmp6_raw,
-							     &reflectors[cur_idx],
-							     icmp_ident, icmp_seq++);
+				probe = probe_icmp_rtt_us(icmp4_fd, icmp4_raw,
+							  icmp6_fd, icmp6_raw,
+							  &reflectors[cur_idx],
+							  icmp_ident, icmp_seq++);
+				idle_rtt = probe > 0 ? (uint32_t)probe : 0U;
 				last_idle_probe_ns = now_ns;
 				if (idle_rtt > 0) {
 					uint32_t b = refl_base_rtt_us[cur_idx];
@@ -1267,10 +1238,11 @@ int main(int argc, char **argv)
 		}
 
 		int cur_idx = refl_idx;
-		uint32_t rtt_us = probe_icmp_rtt_us(icmp4_fd, icmp4_raw,
-						    icmp6_fd, icmp6_raw,
-						    &reflectors[cur_idx],
-						    icmp_ident, icmp_seq++);
+		int probe = probe_icmp_rtt_us(icmp4_fd, icmp4_raw,
+					      icmp6_fd, icmp6_raw,
+					      &reflectors[cur_idx],
+					      icmp_ident, icmp_seq++);
+		uint32_t rtt_us = probe > 0 ? (uint32_t)probe : 0U;
 		refl_idx = (refl_idx + 1) % refl_cnt;
 
 		const char *zone = "hold";
@@ -1309,7 +1281,11 @@ int main(int argc, char **argv)
 					alarm_score = 0;
 				}
 			}
-		} else if (icmp4_fd >= 0 || icmp6_fd >= 0) {
+		} else if (probe < 0) {
+			/* No measurement for this target, even if the other family works. */
+			consec_timeouts = 0;
+			alarm_score = 0;
+		} else {
 			/*
 			 * Severe bufferbloat (>750ms) or 100% congestion drop causes
 			 * ICMP probe timeout (rtt_us == 0). Preserve alarm_score on a
@@ -1321,7 +1297,8 @@ int main(int argc, char **argv)
 
 			consec_timeouts++;
 			if (consec_timeouts >= loss_thresh &&
-			    (load_pct >= 55U || ul_qlen >= 4U || dl_qlen >= 4U)) {
+			    (load_pct >= 55U || (base_up && ul_qlen >= 4U) ||
+			     (base_down && dl_qlen >= 4U))) {
 				trigger_alarm = true;
 				alarm_from_loss = true;
 				delta_us = dec_ms * 1000U + 1000U;
@@ -1369,7 +1346,7 @@ int main(int argc, char **argv)
 					if (next_down < min_down)
 						next_down = min_down;
 					int wr = dl_use_plcr ?
-						 write_npu_dl_pipe_rate(ctl_fd, next_down,
+						 write_npu_dl_pipe_rate(ctl_fd, &lan_ports, next_down,
 									applied_down, base_down,
 									min_down, max_down,
 									ecn_ce_mark, ecn_cir_pct) :
@@ -1439,7 +1416,7 @@ int main(int argc, char **argv)
 					if (next_down > cap_down)
 						next_down = cap_down;
 					int wr = dl_use_plcr ?
-						 write_npu_dl_pipe_rate(ctl_fd, next_down,
+						 write_npu_dl_pipe_rate(ctl_fd, &lan_ports, next_down,
 									applied_down, base_down,
 									min_down, max_down,
 									ecn_ce_mark, ecn_cir_pct) :

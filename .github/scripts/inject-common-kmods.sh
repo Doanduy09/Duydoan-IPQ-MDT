@@ -126,7 +126,7 @@ if [ "$MODE" = "check" ]; then
             ;;
         mtk_hnat)
             grep -Fxq 'CONFIG_PACKAGE_MEDIATEK_HNAT_NETSYS_V3=y' "$CFG" || { echo "::error::CONFIG_PACKAGE_MEDIATEK_HNAT_NETSYS_V3=y missing in mtk_hnat stack" >&2; exit 1; }
-            req="$req kmod-wwan kmod-mhi-bus kmod-mhi-pci-generic kmod-mhi-net kmod-mhi-wwan-ctrl kmod-mhi-wwan-mbim kmod-mtk-t7xx kmod-iosm kmod-usb-net-sierrawireless kmod-usb-serial-sierrawireless kmod-usb-serial-xr kmod-mediatek_hnat hnat-detect mtkhnat_util mtk-smp luci-app-turboacc-mtk luci-app-eqos-mtk kmod-mt7996e kmod-mt7990-firmware"
+            req="$req kmod-wwan kmod-mhi-bus kmod-mhi-pci-generic kmod-mhi-net kmod-mhi-wwan-ctrl kmod-mhi-wwan-mbim kmod-mtk-t7xx kmod-iosm kmod-usb-net-sierrawireless kmod-usb-serial-sierrawireless kmod-usb-serial-xr kmod-mediatek_hnat hnat-detect mtkhnat_util mtk-smp luci-app-turboacc-mtk kmod-mt7996e kmod-mt7990-firmware"
             ;;
         nss)
             grep -Fxq 'CONFIG_ATH11K_NSS_SUPPORT=y' "$CFG" || { echo "::error::CONFIG_ATH11K_NSS_SUPPORT=y missing in nss stack" >&2; exit 1; }
@@ -147,7 +147,12 @@ if [ "$MODE" = "check" ]; then
             req="$req kmod-wwan kmod-mhi-bus kmod-mhi-pci-generic kmod-mhi-net kmod-mhi-wwan-ctrl kmod-mhi-wwan-mbim kmod-mtk-t7xx kmod-iosm kmod-usb-net-sierrawireless kmod-usb-serial-sierrawireless kmod-usb-serial-xr"
             ;;
         zte_npu)
-            req="$req firewall4 kmod-wwan kmod-mhi-bus kmod-mhi-pci-generic kmod-mhi-net kmod-mhi-wwan-ctrl kmod-mhi-wwan-mbim kmod-mtk-t7xx kmod-iosm kmod-usb-net-sierrawireless kmod-usb-serial-sierrawireless kmod-usb-serial-xr kmod-zte-npu kmod-zte-fnoffload zte-core"
+            if [ -d package/kernel/nnp ]; then
+                npu_req="kmod-nnp nnp-firmware"
+            else
+                npu_req="kmod-zte-npu kmod-zte-fnoffload"
+            fi
+            req="$req firewall4 kmod-wwan kmod-mhi-bus kmod-mhi-pci-generic kmod-mhi-net kmod-mhi-wwan-ctrl kmod-mhi-wwan-mbim kmod-mtk-t7xx kmod-iosm kmod-usb-net-sierrawireless kmod-usb-serial-sierrawireless kmod-usb-serial-xr $npu_req zte-core"
             if grep -Fxq 'CONFIG_PACKAGE_firewall=y' "$CFG"; then
                 echo "::error::Legacy firewall (fw3) conflicts with firewall4 on stack=$STACK!" >&2
                 exit 1
@@ -899,12 +904,21 @@ if grep -q '^CONFIG_TARGET_zte=y$' "$CFG"; then
 # CONFIG_PACKAGE_bridger is not set
 # CONFIG_PACKAGE_firewall is not set
 CONFIG_PACKAGE_firewall4=y
-CONFIG_PACKAGE_kmod-zte-npu=y
-CONFIG_PACKAGE_kmod-zte-fnoffload=y
 CONFIG_PACKAGE_zte-core=y
 CONFIG_PACKAGE_cpufreq=y
 CONFIG_PACKAGE_luci-app-cpufreq=y
 EOF
+  if [ -d package/kernel/nnp ]; then
+    cat << 'EOF' >> "$CFG"
+CONFIG_PACKAGE_kmod-nnp=y
+CONFIG_PACKAGE_nnp-firmware=y
+EOF
+  else
+    cat << 'EOF' >> "$CFG"
+CONFIG_PACKAGE_kmod-zte-npu=y
+CONFIG_PACKAGE_kmod-zte-fnoffload=y
+EOF
+  fi
 fi
 
 # ==============================================================================
@@ -925,7 +939,7 @@ EOF
 
   if grep -q '^CONFIG_PACKAGE_kmod-mt_wifi=y$' "$CFG"; then
     # Proprietary mt_wifi + HNAT/WARP (filogic-wed-25.12): mtwifi-cfg-ucode requires !PACKAGE_iwinfo
-    sed -i '/^CONFIG_PACKAGE_iwinfo=/d; /^CONFIG_PACKAGE_bridger=/d; /^CONFIG_PACKAGE_luci-app-turboacc=/d; /^CONFIG_PACKAGE_luci-i18n-turboacc-vi=/d; /^CONFIG_PACKAGE_luci-app-eqos=/d' "$CFG"
+    sed -i '/^CONFIG_PACKAGE_iwinfo=/d; /^CONFIG_PACKAGE_bridger=/d; /^CONFIG_PACKAGE_luci-app-turboacc=/d; /^CONFIG_PACKAGE_luci-i18n-turboacc-vi=/d; /^CONFIG_PACKAGE_luci-app-eqos=/d; /^CONFIG_PACKAGE_luci-app-eqos-mtk=/d' "$CFG"
     cat << 'EOF' >> "$CFG"
 CONFIG_PACKAGE_kmod-conninfra=y
 CONFIG_PACKAGE_kmod-mt_wifi=y
@@ -933,7 +947,7 @@ CONFIG_PACKAGE_kmod-warp=y
 CONFIG_PACKAGE_kmod-mediatek_hnat=y
 CONFIG_PACKAGE_hnat-detect=y
 CONFIG_PACKAGE_mtk-smp=y
-CONFIG_PACKAGE_luci-app-eqos-mtk=y
+# CONFIG_PACKAGE_luci-app-eqos-mtk is not set
 # CONFIG_PACKAGE_luci-app-eqos is not set
 # CONFIG_PACKAGE_bridger is not set
 # CONFIG_PACKAGE_luci-app-turboacc is not set
@@ -946,7 +960,7 @@ CONFIG_PACKAGE_luci-i18n-turboacc-mtk-vi=y
 EOF
   elif grep -q '^CONFIG_PACKAGE_kmod-mediatek_hnat=y$' "$CFG"; then
     # Standalone MediaTek HNAT v5 (NETSYS V3, MT7987/MT7988 + mt76 Wi-Fi 7): never inject bridger or generic luci-app-turboacc
-    sed -i '/^CONFIG_PACKAGE_bridger=/d; /^CONFIG_PACKAGE_luci-app-turboacc=/d; /^CONFIG_PACKAGE_luci-i18n-turboacc-vi=/d; /^CONFIG_PACKAGE_mtkhqos_util=/d; /^CONFIG_PACKAGE_luci-app-eqos=/d' "$CFG"
+    sed -i '/^CONFIG_PACKAGE_bridger=/d; /^CONFIG_PACKAGE_luci-app-turboacc=/d; /^CONFIG_PACKAGE_luci-i18n-turboacc-vi=/d; /^CONFIG_PACKAGE_mtkhqos_util=/d; /^CONFIG_PACKAGE_luci-app-eqos=/d; /^CONFIG_PACKAGE_luci-app-eqos-mtk=/d' "$CFG"
     cat << 'EOF' >> "$CFG"
 CONFIG_PACKAGE_iwinfo=y
 CONFIG_PACKAGE_kmod-mediatek_hnat=y
@@ -955,7 +969,7 @@ CONFIG_PACKAGE_hnat-detect=y
 CONFIG_PACKAGE_mtkhnat_util=y
 # CONFIG_PACKAGE_mtkhqos_util is not set
 CONFIG_PACKAGE_mtk-smp=y
-CONFIG_PACKAGE_luci-app-eqos-mtk=y
+# CONFIG_PACKAGE_luci-app-eqos-mtk is not set
 # CONFIG_PACKAGE_luci-app-eqos is not set
 CONFIG_PACKAGE_luci-app-turboacc-mtk=y
 CONFIG_PACKAGE_luci-i18n-turboacc-mtk-vi=y

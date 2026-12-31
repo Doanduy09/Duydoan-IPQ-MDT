@@ -1,6 +1,6 @@
 # ZMesh Agent — 面向异构/受控路由器的 EasyMesh R2 + ZMesh-Ext v1 微代理与统一硬件兼容层
 
-**`zmesh-agent`** 是一个零外部库依赖、严格静态编译（`-DZMESH_STATIC_ONLY`）的纯 POSIX C11 受控端微代理底座，专用于 **无法通过原厂协议正常加入 Mesh 的异构或闭源驱动路由器**。
+**`zmesh-agent`** 是一个零外部库依赖、严格静态编译（`-DZMESH_STATIC_ONLY`）的纯 POSIX C11 受控端微代理底座，面向 **异构多平台路由器的跨平台 Mesh 组网与统一兼容接入**。
 
 通过在目标路由器 `/tmp`（纯内存 `tmpfs`，默认零 Flash 写入）经 SSH 部署单文件静态二进制 `zmesh-agent`（仅 `129.5 KiB`），目标路由器能够：
 
@@ -14,11 +14,7 @@
 | 模块 / 组件 | 适用固件与芯片平台 | 核心机制与关键反证保护 | 状态 |
 | :--- | :--- | :--- | :--- |
 | **Core + Net (`zmesh_agent_*`)** | Linux `AF_PACKET` (`0x893A` + 4 指令 Classic BPF) + UDP `19051` (`"ZM19"`) | 真实网桥 `AL-MAC` 自动绑定、WSC 双频 `0x0008` 5s 防重入锁、`ops->detect_backhaul` 实时上联真值遥测、商业控制器存活自动 Commit 2PC、原子 `/tmp/zmesh-agent/status.json` | 已完成 |
-| **`qwrt`（统一兼容层，无缝兼容 `qwrt-qcom` / `qwrt-mtk` 别名）** | **QWRT R25/R26 全平台**：<br>1. **Qualcomm QSDK 12.x** (`IPQ60xx` `jdcloud_ax6600` / `ax1800-pro`, `IPQ807x`, `IPQ50xx`, `IPQ53xx`, `IPQ95xx`)<br>2. **MediaTek `mtwifi` / `mt_dbdc`** (`MT7981`, `MT7986`, `MT7988`)<br>3. **Airoha + MTK 混合** (`AN7581` `an7581-bsp-eth` + PCIe `MT7916`/`MT7992`) | 吸收 QWRT R26.12.20 **QMesh** 8 项底层精髓：16B `brforward` FDB + 四平台有线驱动真值检测、PPE 安全的有线/无线防环（`path_cost=1000` + `mt7916_ap`/`an7581` 免 STP 自动静默 `ApCli`）、全射频 `samessid_disable=1`、3 路径全局 `wpa_supplicant` 探测、零 `fork` `AF_UNIX` 直连 `hostapd` 控制面、15 字符 `aimesh-*` 外科手术式抢占、MTK `SSID=` 末尾提交零断流热下沉（规避 `/sbin/wifi reload` 黑屏）+ 双栈 `setsid()` 2PC 自动回滚、QCOM `ecm_db/defunct_all` + MTK `hnat_clear=1` 同步刷新 | 已完成（待实机联调） |
-
-完整固件逆向取证、多轮代码推演与反证台账见：
-- [`docs/QWRT-QCOM-DEDUCTION-AND-PLAN.md`](docs/QWRT-QCOM-DEDUCTION-AND-PLAN.md)（Stage Q0..Q4：60 轮 `QWRT-001..060` + `FG-QWRT-001..016`）
-- [`docs/QWRT-QMESH-UNIFIED-DEDUCTION.md`](docs/QWRT-QMESH-UNIFIED-DEDUCTION.md)（Stage U0..U4：QWRT R26.12.20 `QMesh` 指令级反汇编、36 轮 `QWRT-U01..U36` + `FG-QMESH-01..12` 吸收与反模式剔除台账）
+| **`qwrt`（统一兼容层，无缝兼容 `qwrt-qcom` / `qwrt-mtk` 别名）** | **QWRT R25/R26 全平台**：<br>1. **Qualcomm QSDK 12.x** (`IPQ60xx` `jdcloud_ax6600` / `ax1800-pro`, `IPQ807x`, `IPQ50xx`, `IPQ53xx`, `IPQ95xx`)<br>2. **MediaTek `mtwifi` / `mt_dbdc`** (`MT7981`, `MT7986`, `MT7988`)<br>3. **Airoha + MTK 混合** (`AN7581` `an7581-bsp-eth` + PCIe `MT7916`/`MT7992`) | 多平台统一底层机制：16B `brforward` FDB + 四平台有线驱动真值检测、PPE 安全的有线/无线防环（`path_cost=1000` + `mt7916_ap`/`an7581` 免 STP 自动静默 `ApCli`）、全射频 `samessid_disable=1`、3 路径全局 `wpa_supplicant` 探测、零 `fork` `AF_UNIX` 直连 `hostapd` 控制面、15 字符回程接口命名兼容、MTK `SSID=` 末尾提交零断流热下沉（规避 `/sbin/wifi reload` 黑屏）+ 双栈 `setsid()` 2PC 自动回滚、QCOM `ecm_db/defunct_all` + MTK `hnat_clear=1` 同步刷新 | 已完成（待实机联调） |
 
 ---
 
@@ -36,7 +32,7 @@ make -C zmesh-agent -f Makefile.standalone cross-aarch64
 ```
 
 当前统一 `qwrt` (`v1.2.0`) AArch64 静态产物实测指标（`aarch64-openwrt-linux-musl-gcc 14.3.0 -Os -static`）：
-- Stripped ELF 体积：**`132,624 B`（`129.52 KiB <= 160 KiB`，仅占 QMesh `>1.85 MB` 动态体积的 `1/14`）**，Gzip 体积 **`74,852 B`（`73.10 KiB`）**
+- Stripped ELF 体积：**`132,624 B`（`129.52 KiB <= 160 KiB`）**，Gzip 体积 **`74,852 B`（`73.10 KiB`）**
 - 最大函数栈帧（`.su` 含寄存器保存区）：**`1,184 B`（`<= 1,536 B`）**
 - 动态库 / `dlopen` / `system()` / `popen()` / 软浮点符号：**全部为 `0`**，ELF 段页对齐 **`0x10000`（64 KB，通吃 4K/16K/64K 内核）**
 

@@ -1,23 +1,18 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-2.0-only
 """
-End-to-end test of RoomPON in zmeshd (zte_oem module) against a mock stock
-G1615 slave. ubus() below sends an op through zmesh.mod.call and returns its
+End-to-end test of RoomPON in zmeshd (zte_oem module) against a mock FTTR
+slave. ubus() below sends an op through zmesh.mod.call and returns its
 status, which is numbered as the ubus status codes.
 
-The mock speaks what the G1615 /bin/fttr (V3.0.6P2N3) sends, taken from the
-binary (not from roompon.c): report_roompon_slave_cap 0x14ca0 (zlib, plain
-names, only handled M->S ids), report BR0 0x1bad8, STA info 0x1bf80,
-notify_roompon_slave_event_buf 0x1885c (MAC + BE event + body), and it
-checks what the master sends against the AV5 master layouts.
+The mock speaks the RoomPON slave wire format (zlib-compressed capability
+report, BR0 report, STA info, binary event notifications MAC + BE event +
+body) and verifies the master's registration pushes and responses.
 
-The ZSCP part (event 17 requests, event 16 answers) follows the G1615
-V3.0.6P3N4 /bin/fttr: zscp_slave_recv_cmd_req sub_29D60 (answer shells,
-0x00 + zlib when the text is 16256 bytes or more), op handlers
-0x2b7d4/0x2a528/0x33ee8/0x34888 (field names), sub_18BC8 (answer on a new
-session to the master's 23003, no trailing sequence). ZSCP alarms (event
-12) as zscp_notify_slave_event prints them, perf data (event 44) as
-zxscp_gpb_Pd_Msg_Proc frames it (MAC + BE32 field + protobuf).
+The ZSCP part (event 17 requests, event 16 answers) tests answer shells
+(0x00 + zlib when the text is 16256 bytes or more), JSON-RPC parameter
+validation, separate response sessions to master port 23003, ZSCP alarms
+(event 12), and protobuf performance data (event 44).
 
 Usage (native Linux, in a network namespace of its own: the slaves use
 127.0.0.2..7 and the fixed ports 23002, 23003 and 23080):
@@ -71,7 +66,7 @@ NAMES = {
     44: "ID_FTTR_ZSCP_PERF_DATA_SLAVE_AND_MASTER",
     45: "ID_FTTR_PON_DISTANCE_SET_MASTER_TO_SLAVE",
 }
-# G1615 slave binary handler table 0x69ee4 (the ids it lists for <= 37).
+# Supported slave binary event IDs (<= 37).
 SLAVE_HANDLED = [11, 4, 5, 8, 22, 10, 9, 13, 7, 14, 18, 21, 31, 17, 35, 36]
 NO_MF = [i for i in SLAVE_HANDLED if i != 31]
 SLAVE_BINARY = list(range(1, 24)) + list(range(30, 36))
@@ -154,7 +149,7 @@ def cjson_print(obj):
 
 
 def zscp_body(obj):
-    """sub_29D60: 0x00 + compress2(9) of the text when it is >= 16256 bytes."""
+    """ZSCP compression: 0x00 + compress2(9) of the text when it is >= 16256 bytes."""
     txt = cjson_print(obj)
     if len(txt) >= 16256:
         return b"\0" + zlib.compress(txt, 9)
@@ -167,7 +162,7 @@ ZSCP_OPS = ("GET_FSU_INFO", "GET_EX_STA_INFO", "GET_FSU_WLAN_SSID_INFO",
 
 
 class ZscpSlave:
-    """Answers event 17 like the G1615 fttr op table off_6AE58 (fake data)."""
+    """Answers event 17 ZSCP requests with synthetic fixture data."""
 
     def __init__(self, ip, mac):
         self.ip, self.mac = ip, mac
@@ -284,7 +279,7 @@ class SlaveServer(threading.Thread):
                 self.lock.notify_all()
             try:
                 if ev == 17 and self.zscp:
-                    # Nothing back on 23002 (sub_1CCA0); answer on a new session.
+                    # No reply on 23002; answer arrives on a new session to 23003.
                     send_event(16, self.zscp.answer(json.loads(body.decode())),
                                self.ip, self.mac)
                 elif ev == 31 and self.mf:
@@ -570,7 +565,7 @@ def main():
     p = r.get("parameter", {})
     mc = p.get("MasterCapInStr", [])
     check(t == 1 and r.get("rpcMethod") == "Response" and p.get("Status") == "0",
-          "CAP answer: type 1, rpcMethod Response, Status 0 (AV5 0x142bc)")
+          "CAP answer: type 1, rpcMethod Response, Status 0")
     check("31/ID_FTTR_MF_CMDREQ_M_TO_S" in mc and "32/ID_FTTR_MF_CMDRESP_S_TO_M" in mc
           and "5/ID_FTTR_WANLEDSTATUS_MASTER_TO_SLAVE" in mc
           and "44/ID_FTTR_ZSCP_PERF_DATA_SLAVE_AND_MASTER" not in mc
@@ -592,25 +587,25 @@ def main():
     t, r = post_json(br0)
     check(t == 1 and r == {"parameter": {"CmdType": "ROOMPON_SLAVE_REPORT_BR0_ADDRESS",
                                          "Status": "0"}},
-          "BR0 answer exactly as AV5 0x21dc0 (parameter, no rpcMethod)")
+          "BR0 answer format (parameter, no rpcMethod)")
 
     # 3. registration pushes on 23002: 11, 5 (WAN LED on, no WAN probing), 13, 14
     evs = srv.wait(4)
     time.sleep(0.5)
     ids = [e[1] for e in srv.events]
     check(ids == [11, 5, 13, 14],
-          "registration pushes 11,5,13,14 (AV5 0x15d44 table order): %s" % ids)
+          "registration pushes 11,5,13,14 in expected order: %s" % ids)
     if len(evs) >= 4:
         by = {e[1]: e for e in evs[:4]}
         check(by[5][2] == LED_ON, "event 5 on registration: LED on 01000000: %s" % by[5][2].hex())
         m = by[11][2]
         check(all(e[0] == 2 for e in evs[:4]), "pushes are type 2 frames")
         check(len(m) == 672 and m[2] == 1 and m[28:42] == b"OBJ_MESHCFG_ID" and m[124] == 1,
-              "event 11: 672 B, flag@2, OBJ_MESHCFG_ID@28, enable@124=1 (AV5 0x22b94, G1615 0x205e4)")
+              "event 11: 672 B, flag@2, OBJ_MESHCFG_ID@28, enable@124=1")
         o = by[13][2]
         check(len(o) == 74 and o[:9].rstrip(b"\0") == b"AABBCC" and
-              o[9:].rstrip(b"\0") == b"ZWRTTEST0001", "event 13: OUI[9]+SN[65] (AV5 0x21cec)")
-        check(by[14][2] == b"1;" + b"\0" * 30, "event 14: '1;' in 32 B (AV5 0x1c658)")
+              o[9:].rstrip(b"\0") == b"ZWRTTEST0001", "event 13: OUI[9]+SN[65]")
+        check(by[14][2] == b"1;" + b"\0" * 30, "event 14: '1;' in 32 B")
         seqs = [e[3] for e in evs[:4]]
         check(seqs == sorted(seqs) and seqs[0] >= 1, "u16 BE sequence increases: %s" % seqs)
 
@@ -621,7 +616,7 @@ def main():
         "Interface": "wlan0", "PowerLevel": "-55", "upLinkNegotiationRate": "866",
         "downLinkNegotiationRate": "866"}}
     t, r = post_json(sta)
-    check(r == {"Status": "0"}, "STA answer {'Status':'0'} (AV5 0x1a1c0)")
+    check(r == {"Status": "0"}, "STA answer {'Status':'0'}")
 
     rc, lst, _ = ubus("list")
     sl = (lst or {}).get("slaves", [])

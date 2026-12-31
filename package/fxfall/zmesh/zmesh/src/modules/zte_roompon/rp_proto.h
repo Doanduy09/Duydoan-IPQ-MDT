@@ -1,24 +1,15 @@
 /* SPDX-License-Identifier: GPL-2.0-only */
 /*
- * RoomPON: the ZTE FTTR master/slave protocol over IP (stock-derived).
+ * RoomPON: FTTR master/slave management protocol over IP.
  *
- * Evidence (stock binaries, Hex-Rays, live CMCC G1615 V3.0.6P2T2 pcap):
- *  - frame: u32 BE length (type byte + payload) + u8 type + payload
- *    (AV5 /bin/fttr lm_Post_resp 0x186ec, PA_JSON_Sender_to_PlugC 0x1d754;
- *     G1615 /bin/fttr PA_JSON_Sender_to_PlugC 0x1835c).
- *  - type 1 JSON text, or type 1 + leading 0x00 + zlib JSON (incl. NUL) from
- *    stock PA_JSON_Sender_to_PlugC(compress=1) + fttr_fill_compressed_json_buf
- *    (stock lm_Post_resp overwrites buf[0..3] with fd before checking buf[4]==0,
- *    and PA_JSON_Sender_to_PlugC sends strlen(json)+5 bytes, zero-padding the
- *    tail after the compressed frame). Legacy type 0 + zlib JSON is also
- *    accepted. Type 2 is binary event.
- *  - slave -> master binary: MAC[6] + u32 BE event + body
- *    (G1615 notify_roompon_slave_event_buf 0x1885c).
- *  - master -> slave binary: u32 BE event + body + u16 BE sequence
- *    (AV5 FTTR_Binary_Msg_Send 0x1f458, sequence 1..10001 at 0x1e79c).
- *  - event ids: the master's numbering, AV5 V3.0.6P3N3 /bin/fttr name table
- *    0x2bab4 (0..46). The G1615 V3.0.6P3N4 table 0x45934 agrees for 0..45
- *    (it adds 46-48 and has CUSTOMIZE_END at 49); both ends map ids by name
+ * Wire format overview:
+ *  - frame: u32 BE length (type byte + payload) + u8 type + payload.
+ *  - type 1 JSON text, or type 1 + leading 0x00 + zlib JSON (incl. NUL),
+ *    optionally zero-padded after the compressed frame. Legacy type 0 + zlib
+ *    JSON is also accepted. Type 2 is binary event.
+ *  - slave -> master binary: MAC[6] + u32 BE event + body.
+ *  - master -> slave binary: u32 BE event + body + u16 BE sequence (1..10001).
+ *  - event ids: master event numbering (0..46); both ends map ids by name
  *    through MasterCapInStr, so the master's own numbers go on the wire.
  */
 #ifndef ZTE_ROOMPON_PROTO_H
@@ -197,15 +188,13 @@ int rp_check_stock_image(const uint8_t *hdr, size_t len, const char *model);
 /*
  * ZSCP over RoomPON: requests in event 17 (master -> slave, same binary
  * frame as event 31), answers in event 16 (slave -> master, new session
- * to 23003). Handled inside the G1615 /bin/fttr (zscp_slave_recv_cmd_req
- * sub_29D60), so it works without mf_mqtt. Request:
+ * to 23003), allowing operation without MQTT. Request:
  *   {"id":"<str>","jsonrpc":"2.0","parameter":{"CmdType":"..",
  *    "SequenceId":"..", <op fields, all JSON strings>}}
- * ("parameter" is lowercase: strcmp in sub_28590/sub_284FC; values must
- * be strings: sub_2844C accepts cJSON strings only.)
+ * ("parameter" must be lowercase; all parameter values must be JSON strings.)
  * Answer body: JSON text, or 0x00 + zlib(JSON) when the text is 16256
- * bytes or more (sub_29D60 tail). Correlation is by "id",
- * result.CmdType and result.SequenceId; success is result.Status "0".
+ * bytes or more. Correlation is by "id", result.CmdType and
+ * result.SequenceId; success is result.Status "0".
  */
 
 /*
@@ -224,18 +213,16 @@ char *rp_zscp_req_build(const char *id, const char *cmd, const char *seq,
 			const char *const *kv, size_t nkv);
 
 /*
- * Check SET_FSU_WLAN_SSID_INFO fields before sending them (G1615
- * zscp_wlan_ssidinfo_set sub_3929C). Returns 0, or -1 with *err set to
- * a static message. Refuses what the slave would refuse, and a PWD
- * without a non-open ENCRYPT, which the slave silently ignores while
- * still answering success.
+ * Check SET_FSU_WLAN_SSID_INFO fields before sending them. Returns 0, or -1
+ * with *err set to a static message. Refuses invalid parameters and a PWD
+ * without a non-open ENCRYPT, which slaves ignore while reporting success.
  */
 int rp_zscp_check_ssid_set(const char *const *kv, size_t nkv, const char **err);
 
 /*
- * ZSCP SET_FSU_WLAN_RADIO_INFO fields (G1615 0x3705c): RadioType 2.4G or
- * 5G (ALL is refused there), Enable, TransmitPower, Standard (StandardList
- * spelling), Channel, FrequencyWidth. Returns 0 or -1 with *err.
+ * ZSCP SET_FSU_WLAN_RADIO_INFO fields: RadioType 2.4G or 5G (ALL is refused),
+ * Enable, TransmitPower, Standard (StandardList spelling), Channel,
+ * FrequencyWidth. Returns 0 or -1 with *err.
  */
 int rp_zscp_check_radio_set(const char *const *kv, size_t nkv, const char **err);
 
@@ -243,11 +230,10 @@ int rp_zscp_check_radio_set(const char *const *kv, size_t nkv, const char **err)
 const char *rp_radio_type_norm(const char *v);
 
 /*
- * FrequencyWidth of 80 and 160 MHz as each channel takes it. MF: the Auto
- * names only (the MF handlers in the G1615 /bin/fttr, sub_225E8, refuse
- * "80M"/"160M"; the newer mf_mqtt takes both for the same setting). ZSCP:
- * "80M"/"160M" (every Auto name means at most 40 MHz there). Other values
- * come back as they are.
+ * FrequencyWidth of 80 and 160 MHz as each channel takes it. MF: Auto names
+ * only (legacy MF handlers refuse "80M"/"160M"; newer MQTT accepts both).
+ * ZSCP: "80M"/"160M" (Auto names cap at 40 MHz there). Other values pass
+ * through unchanged.
  */
 const char *rp_width_mf(const char *v);
 const char *rp_width_zscp(const char *v);

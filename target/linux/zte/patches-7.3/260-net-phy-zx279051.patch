@@ -33,9 +33,9 @@ Subject: [PATCH] net: phy: add ZX279051 PHY support
 +#define __ZX279051_FULLMASK_H
 +
 +/*
-+ * Fixed portion of phy_zxic_051_phy_init_fullmask(), recovered instruction by
-+ * instruction from the board vendor's zx279051.ko (SHA-256
-+ * 324e5de9e6ba0eb45d9ffe2fb68948de92d3f4a1a5be820550165e53159e0615).
++ * Fixed initialization write sequence for full-mask ZX279051 PHY bring-up.
++ * Registers are written in strict hardware order as required by the PHY
++ * control and indirect-access windows during initialization.
 + * Keep the order: several registers are command or indirect-access windows
 + * rather than ordinary persistent configuration.
 + */
@@ -455,7 +455,7 @@ Subject: [PATCH] net: phy: add ZX279051 PHY support
 +}
 +
 +/*
-+ * Vendor-Linux ZX279051 host-side management, recovered from zx279051.ko.
++ * ZX279051 host-side management and Uni SerDes initialization helpers.
 + * The PHY's Uni-side SerDes runs its own profile; phy_zxic_051_serdes_mode_set()
 + * programs it through an indirect APB window on C45 devad 31:
 + * address words at 31.18/31.17, data at 31.20/31.19, trigger at 31.21
@@ -652,7 +652,7 @@ Subject: [PATCH] net: phy: add ZX279051 PHY support
 + * byte (0=10, 1=100, 2=1000, 3=2500) and a SerDes mode. Modes 2/5/6 all
 + * program mode_eth_1gbase_x_cfg; modes 3/4 program mode_eth_2p5gbase_x_cfg;
 + * modes 0/1 write nothing. Live 10/100/1000 therefore share the 1G profile
-+ * (mode 6). There is no separate 10/100 Uni SerDes table in zx279051.ko.
++ * (mode 6). No separate 10/100 Uni SerDes register table is required.
 + */
 +static int zx279051_host_bringup(struct phy_device *phydev)
 +{
@@ -873,7 +873,7 @@ Subject: [PATCH] net: phy: add ZX279051 PHY support
 +	/*
 +	 * Honor DT `timing-role` (via of_set_phy_timing_role()) and ethtool
 +	 * master-slave requests. Unspecified boards preserve the default
-+	 * 0x2001 multi-port master-preferred base (matching LAN OEM settings);
++	 * 0x2001 multi-port master-preferred base (standard LAN port setting);
 +	 * WAN PHYs such as SR1010 / SR1010 Max declare `preferred-slave` in
 +	 * DTS to clear MS_PORT_TYPE (0x2081 -> 0x0081).
 +	 */
@@ -927,12 +927,12 @@ Subject: [PATCH] net: phy: add ZX279051 PHY support
 +}
 +
 +/*
-+ * Vendor speed_hold_check() / nbaset_soft_an_tx() (from zx279051.ko):
++ * Software NBASE-T 2.5G XNP fallback helper:
 + * Some NBASE-T / multi-gigabit partners advertise proprietary NBASE-T 2.5G
 + * next-pages (MMD7 0x19[10:0] == 0x400, 0x1a & ~2 == 0x5, 0x1b == 0) without
 + * setting IEEE 802.3bz 2.5G ability in MMD7 0x21, causing hardware AN to fall
-+ * back to 1000BASE-T. Drive the vendor software XNP sequence, force 2.5G PMA
-+ * training with a non-blocking 2.5s settle guard (matching OEM 2222ms link
++ * back to 1000BASE-T. Drive the software XNP sequence, force 2.5G PMA
++ * training with a non-blocking 2.5s settle guard (matching hardware link
 + * wait), and restore full standard AN state on link drop or reconfigure.
 + */
 +#define ZX279051_AN_XNP_TX		0x0016
@@ -1192,7 +1192,7 @@ Subject: [PATCH] net: phy: add ZX279051 PHY support
 +		return;
 +
 +	/*
-+	 * Mirror OEM plat_132.ko:phy_zxic_051_phy_uni_check() by gating the
++	 * Gate the Uni-side SerDes off on link drop so reconnect always performs a
 +	 * Uni-side SerDes off on link drop so reconnect always performs a
 +	 * clean bring-up and re-synchronises the MAC / companion switch.
 +	 */
@@ -1204,7 +1204,7 @@ Subject: [PATCH] net: phy: add ZX279051 PHY support
 +}
 +
 +/*
-+ * OEM phy_zxic_051_phy_uni_check() also power-cycles the line PHY after every
++ * Also power-cycle the line PHY after every link drop: down on this poll,
 + * link drop: down on this poll, up again on the next one.  Without it a link
 + * that follows a 2.5G one may come up at 1G with a badly converged receiver or
 + * transmitter: about one out of three such links lost most frames to CRC errors

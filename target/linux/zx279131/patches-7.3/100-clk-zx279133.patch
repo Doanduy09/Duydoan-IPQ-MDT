@@ -1062,7 +1062,7 @@ Subject: [PATCH] clk: add ZX279133 clock and reset definitions
 + * Hardware formula (25 MHz * 2 * fbdiv / (refdiv * postdiv1 * postdiv2)).
 + * Unlike ZX279133 (pll-en-bit = <60 1>, active-low CONFIG1 BIT(28), LOCK on
 + * CONFIG0 BIT(30)), ZX279132 uses pll-en-bit = <0x1c> (active-high CONFIG0
-+ * BIT(28)) and polls LOCK on CONFIG1 BIT(28) per vendor of_zx_pll_init().
++ * BIT(28)) and polls LOCK on CONFIG1 BIT(28) during PLL lock sequence.
 + */
 +#define ZX279132_CPU_PLL_ENABLE		BIT(28)
 +#define ZX279132_CPU_PLL_LOCK		BIT(28)
@@ -1555,7 +1555,7 @@ Subject: [PATCH] clk: add ZX279133 clock and reset definitions
 +		u32 val;
 +
 +		/*
-+		 * OEM zx279132.dts marks gephy_pclk (0x44 BIT(4)), pon_core_wclk
++		 * ZX279132 DTS marks gephy_pclk (0x44 BIT(4)), pon_core_wclk
 +		 * (0x48 BIT(4)), and pon_woe0_wclk (0x48 BIT(9)) ignore-unused so
 +		 * internal GE PHYs (0xb..0xd) and NPPT/PON blocks stay clocked.
 +		 */

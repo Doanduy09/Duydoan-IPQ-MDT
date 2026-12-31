@@ -17,12 +17,12 @@ slot (`--kernel-only`, `H_FS_SIZE = 0`) on merged UBI `sr1010-max`.
 
 The vendor U-Boot decrypts the kernel before bootm and CRC-checks the U-Boot,
 kernel and (when H_FS_SIZE > 0) rootfs regions. When H_FS_SIZE == 0, stage-2
-U-Boot (`0x3262c: cbz w0, 0x32768`) skips the rootfs CRC check and boots the
-FIT kernel directly while Linux mounts `ubi0:rootfs`. CRC-32 here is the
-standard polynomial, which matches the vendor csp_crc32.
+U-Boot skips the rootfs CRC check and boots the FIT kernel directly while
+Linux mounts `ubi0:rootfs`. CRC-32 here uses the standard Ethernet polynomial.
 """
 
 import argparse
+import os
 from pathlib import Path
 import struct
 import subprocess
@@ -91,30 +91,29 @@ def aes_ecb(plaintext, openssl):
     return out
 
 
-# Patches for the vendor U-Boot of SR1010 FV1002B7.8000 (build Aug 17 2026).
-# Every entry names the bytes it expects, so a different U-Boot is refused.
+# Patches for the SR1010 stage-2 U-Boot (FV1002B7.8000, build Aug 17 2026).
+# Every entry verifies the exact expected instruction bytes before patching,
+# so any mismatched U-Boot build is refused.
 #
-# 1. pdt_start_kernel copies the whole kernel region into a malloc'ed buffer
-#    before decrypting it. U-Boot's heap is only 8 MiB, so a kernel FIT larger
-#    than about 8.4 MiB fails with "malloc tmp_kernel failed". The buffer is
-#    only scratch space and the vendor code never frees it, so use a fixed
-#    address in unused RAM instead: movz x0, #0x9000, lsl #16 in place of
-#    "bl malloc". RAM spans 0x80000000-0xa0000000 and U-Boot sits at the top.
-# 2. Before decrypting, zteboot_do_settings() reads 512 KiB (0x80000) of mtd1
-#    (tags) into hardcoded (CONFIG_SYS_LOAD_ADDR + SZ_16M) = 0x89000000..0x89080000.
-#    Because the FIT image is loaded at 0x88020020, any FIT larger than
-#    15.87 MiB (0xfdffe0, e.g. sr1010-max initramfs) gets 512 KiB overwritten
-#    in RAM before decryption and fails bootm with "Bad Data Hash". Relocate
-#    that 512 KiB scratch buffer to 0x8f800000..0x8f880000 (7.5 MiB below
-#    tmp_kernel @ 0x90000000), giving FIT 119.8 MiB of contiguous headroom.
-# 3. pdt_start_kernel sets fdt_high=86000000 to keep FDT below the high-RAM NPU
+# 1. Stage-2 kernel startup copies the kernel region into a heap buffer before
+#    decryption. U-Boot's heap is only 8 MiB, so a kernel FIT larger than about
+#    8.4 MiB fails with an out-of-memory error. Redirect the scratch buffer to
+#    fixed unused RAM at 0x90000000 (RAM spans 0x80000000-0xa0000000).
+# 2. Before decrypting, bootloader initialization reads 512 KiB (0x80000) of
+#    mtd1 (tags) into 0x89000000..0x89080000. Because the FIT image is loaded
+#    at 0x88020020, any FIT larger than 15.87 MiB (0xfdffe0, e.g. sr1010-max
+#    initramfs) gets 512 KiB overwritten in RAM before decryption and fails
+#    bootm with "Bad Data Hash". Relocate that 512 KiB scratch buffer to
+#    0x8f800000..0x8f880000 (7.5 MiB below 0x90000000), giving FIT 119.8 MiB
+#    of contiguous headroom.
+# 3. Bootloader sets fdt_high=86000000 to keep FDT below the high-RAM NPU
 #    reserved-memory (0x9d500000..0xa0000000), but never sets initrd_high. As a
 #    result, boot_ramdisk_high() relocates a 14+ MiB initrd to ~0x9df8f000,
 #    clobbering idm_reserved (0x9d700000) and se_hash_reserved (0x9e100000) so
-#    Linux cannot mark them no-map and npu.ko fails devm_ioremap_wc (-ENOMEM).
-#    Redirect the unset-initrd_high branch at 0x11af0 to the built-in
-#    no-relocate path (0x11b20), keeping initrd in-place inside the decrypted
-#    FIT (~0x88500000..0x89400000, well above FDT and below reserved-memory).
+#    Linux cannot mark them no-map and the NPU driver fails devm_ioremap_wc
+#    (-ENOMEM). Redirect the default unset-initrd_high branch to the built-in
+#    no-relocate path, keeping initrd in-place inside the decrypted FIT
+#    (~0x88500000..0x89400000, well above FDT and below reserved-memory).
 UBOOT_PATCHES = (
     (0x11AF0, "e00000b4", "800100b4", "boot_ramdisk_high default no-relocate (keep initrd below 0x9d500000)"),
     (0x32B58, "9476ff97", "0000b2d2", "tmp_kernel scratch buffer at 0x90000000"),
@@ -141,6 +140,13 @@ def patch_uboot(uboot):
 
 
 def load_components(header_path, uboot_path):
+    if not header_path or not uboot_path:
+        sys.exit("SR1010_HEADER_BIN and SR1010_UBOOT_BIN (or --header / --uboot) are required; "
+                 "see docs/flashing/ttl-flash-sr1010.md for device backup instructions")
+    if not Path(header_path).is_file():
+        sys.exit("SR1010 header component not found: %s" % header_path)
+    if not Path(uboot_path).is_file():
+        sys.exit("SR1010 U-Boot component not found: %s" % uboot_path)
     hdr = bytearray(Path(header_path).read_bytes())
     uboot = Path(uboot_path).read_bytes()
     if len(hdr) != VER_HDR_SIZE or hdr[H_INNER_MAGIC:H_INNER_MAGIC + 16] != INNER_MAGIC:
@@ -156,9 +162,10 @@ def load_components(header_path, uboot_path):
 def main():
     ap = argparse.ArgumentParser(description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
-    components = Path(__file__).resolve().parents[4] / "package/firmware/zte/flies"
-    ap.add_argument("--header", default=str(components / "sr1010-header.bin"))
-    ap.add_argument("--uboot", default=str(components / "sr1010-uboot.bin"))
+    ap.add_argument("--header", default=os.environ.get("SR1010_HEADER_BIN", ""),
+                    help="512-byte SR1010 version header backup (or env SR1010_HEADER_BIN)")
+    ap.add_argument("--uboot", default=os.environ.get("SR1010_UBOOT_BIN", ""),
+                    help="1.5 MiB SR1010 U-Boot backup (or env SR1010_UBOOT_BIN)")
     ap.add_argument("--kernel-only", action="store_true",
                     help="pack U-Boot + kernel only (H_FS_SIZE=0 for UBI rootfs)")
     ap.add_argument("--dummy-rootfs", action="store_true",
@@ -179,7 +186,7 @@ def main():
 
     if args.kernel_only or args.dummy_rootfs:
         output_path = args.output if args.output is not None else args.rootfs_or_output
-        # Stage-2 zteboot_verify_fs (@ 0x2f75c) recognizes SquashFS magic "hsqs"
+        # Stage-2 bootloader recognizes SquashFS magic "hsqs"
         # as fs_type=4 while keeping the dummy transit rootfs compact (4 KiB).
         rootfs = b"hsqs" + b"\x00" * 4092 if args.dummy_rootfs else b""
     else:

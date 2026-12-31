@@ -1,6 +1,6 @@
 {
 	"luci-app-zte-fttr": {
-		"description": "ZTE ZX279201 + UX3326 FTTR downlink optical topology, sub-ONU provisioning, and DDM diagnostics",
+		"description": "ZTE ZX279132 FPGA / ZX279201 + UX3326 FTTR downlink optical topology, sub-ONU provisioning, FPGA bitstream activation, and DDM diagnostics",
 		"read": {
 			"uci": [
 				"pon",
@@ -12,11 +12,20 @@
 					"get_mgmt_leases"
 				],
 				"luci.zmesh": [
-					"get_dashboard"
+					"get_dashboard",
+					"get_topology_store"
 				]
 			}
 		},
 		"write": {
+			"cgi-io": [
+				"upload"
+			],
+			"file": {
+				"/tmp/zte_fttr_fpga.bin": [
+					"write"
+				]
+			},
 			"uci": [
 				"network"
 			],
@@ -27,7 +36,11 @@
 					"set_mgmt",
 					"save_onu",
 					"delete_onu",
-					"olt_action"
+					"olt_action",
+					"activate_fpga_firmware"
+				],
+				"luci.zmesh": [
+					"save_topology_store"
 				]
 			}
 		}

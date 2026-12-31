@@ -13,7 +13,7 @@
 #   2. Add a standalone profile under image/boards/community/<vendor>_<model>.mk
 #      (auto-included by image/Makefile with zero edits to Config.in or CI)
 #      inheriting:
-#        - `$(Device/zte-xgpon-onu-zxboot-ubi)` for stock `zxboot` `kernel1`
+#        - `$(Device/zte-xgpon-onu-zxboot-ubi)` for `zxboot` `kernel1`
 #          pure-FIT slot (0x99999999 header, rootfs_size=0) + shared `linux,ubi`
 #          (`ubi0:rootfs` + `ubi0:rootfs_data` via sysupgrade-tar) boards like SG350H,
 #        - `$(Device/zte-xgpon-onu-zxboot)` for legacy single-slot `kernel1`
@@ -25,20 +25,22 @@
 #          `prod-single-104` dual-UBI (`kernel` + single-volume `rootfs` UBI +
 #          dedicated `rootfs_data` UBI) boards like G7615 V1.
 
+ZTE_ONU_USB_PACKAGES := \
+	kmod-usb-storage-uas \
+	kmod-usb-ledtrig-usbport
+
 ZTE_ONU_COMMON_PACKAGES := \
 	kmod-gpio-button-hotplug \
-	kmod-zte-direct-ge kmod-zte-npu-pon \
 	zte-pon-tools luci-app-zte-pon luci-i18n-zte-pon-zh-cn \
-	npu-qos sqm-npu-policy luci-app-zte-sqm luci-i18n-zte-sqm-zh-cn \
-	kmod-usb-core kmod-usb-storage kmod-usb-storage-uas kmod-loop \
+	npu-qos luci-app-zte-sqm luci-i18n-zte-sqm-zh-cn \
+	$(ZTE_ONU_USB_PACKAGES) \
 	dnsmasq-full ip-full ip-bridge mdio-tools i2c-tools \
-	firewall4 nftables-json \
-	kmod-usb-ledtrig-usbport \
-	luci-base luci-mod-admin-full luci-app-firewall luci-theme-bootstrap luci-theme-design \
-	luci-proto-ipv6 luci-proto-ppp ppp ppp-mod-pppoe \
+	firewall4 \
+	luci-theme-design \
+	ppp ppp-mod-pppoe \
 	odhcp6c odhcpd-ipv6only \
-	dropbear uhttpd uhttpd-mod-ubus uhttpd-mod-ucode openssh-sftp-server \
-	mtd ubi-utils nand-utils
+	openssh-sftp-server \
+	ubi-utils nand-utils
 
 # Pure shared PON ONU base (SoC NPU/SQM/PON packages + FIT kernel/initramfs).
 define Device/zte-xgpon-onu
@@ -51,14 +53,14 @@ define Device/zte-xgpon-onu
   IMAGES := sysupgrade.bin
 endef
 
-# Stock zxboot kernel1 (0x99999999 FIT+SquashFS + dedicated overlay UBI).
+# zxboot kernel1 (0x99999999 FIT+SquashFS + dedicated overlay UBI).
 define Device/zte-xgpon-onu-zxboot
   $(Device/zte-xgpon-onu)
   DEVICE_DTS_CONFIG := conf@00080002
   IMAGE/sysupgrade.bin := append-kernel | zte-onu-firmware 0x2000000
 endef
 
-# Stock zxboot kernel1 pure-FIT slot (32 MiB @ 0x2200000, 31.5 MiB usable after
+# zxboot kernel1 pure-FIT slot (32 MiB @ 0x2200000, 31.5 MiB usable after
 # 4 bad-block spares, rootfs_size=0) + concatenated 211 MiB shared dynamic UBI
 # (`ubi0:rootfs` SquashFS + `ubi0:rootfs_data` UBIFS overlay via sysupgrade-tar).
 define Device/zte-xgpon-onu-zxboot-ubi
@@ -91,6 +93,7 @@ define Device/zte-zx279132-onu-syzygy
   IMAGE/sysupgrade.bin := ubinize-rootfs-tar | append-metadata
 endef
 
+ifeq ($(SUBTARGET),zx279133)
 define Device/star_sg350h
   $(Device/zte-xgpon-onu-zxboot-ubi)
   DEVICE_VENDOR := STAR
@@ -109,17 +112,24 @@ define Device/zte_f7005mv3
   SUPPORTED_DEVICES += zte,f7005mv3 zte,zxhn-f7005mv3
 endef
 TARGET_DEVICES += zte_f7005mv3
+endif
 
+ifeq ($(SUBTARGET),zx279132)
 define Device/zte_g7615
   $(Device/zte-zx279132-onu-syzygy)
   DEVICE_VENDOR := ZTE
   DEVICE_MODEL := ZXHN G7615
   DEVICE_DTS := zx279132-zte-g7615
   DEVICE_PACKAGES += \
+	kmod-zte-zx279132-fpga \
 	kmod-mt7915e \
 	kmod-mt7916-firmware \
+	kmod-zte-nnp-wed \
+	zte-nnp-wed-diag \
 	wpad-openssl \
 	zte-wlan-caldata \
+	zte-fttrd \
+	luci-app-zte-fttr \
 	$(ZTE_WIFI_MESH_PACKAGES)
   # Keep zte,g7615-cmcc and zte,hx5-fm1pro OUT of SUPPORTED_DEVICES: third-party
   # stock-partition builds (CI_UBIPART=kernel2 under OEM U-Boot 2016.01) use
@@ -129,3 +139,19 @@ define Device/zte_g7615
   SUPPORTED_DEVICES += zte,g7615 zte,g7615-cu zte,g7615-ct
 endef
 TARGET_DEVICES += zte_g7615
+
+define Device/zte_g7615-nowifi
+  $(Device/zte-zx279132-onu-syzygy)
+  BOARD_NAME := zte_g7615
+  DEVICE_VENDOR := ZTE
+  DEVICE_MODEL := ZXHN G7615
+  DEVICE_VARIANT := NoWiFi
+  DEVICE_DTS := zx279132-zte-g7615-nowifi
+  DEVICE_PACKAGES += \
+	kmod-zte-zx279132-fpga \
+	zte-fttrd \
+	luci-app-zte-fttr
+  SUPPORTED_DEVICES += zte,g7615 zte,g7615-cu zte,g7615-ct
+endef
+TARGET_DEVICES += zte_g7615-nowifi
+endif

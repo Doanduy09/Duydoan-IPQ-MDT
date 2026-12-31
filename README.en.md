@@ -1,33 +1,55 @@
 <img src="https://avatars.githubusercontent.com/u/53193414?s=200&v=4" alt="ImmortalWrt logo" width="120" height="120" align="right">
 
-# ZWRT
+# ZWRT (Native NPU Programmable Microcode Offload)
 
 [简体中文](README.md) | **English**
 
+> **Project Status**:
+> This project implements ZWRT's **NNP (Native NPU Programmable Microcode Offload)** architecture. While the primary `ZX279133` bench platform (`G7615AV5`, 512 MiB) has completed full end-to-end hardware validation, `ZX279132` regression testing, broader community board coverage, and edge-case paths remain under active validation.
+
 Open-source [ImmortalWrt](https://github.com/immortalwrt/immortalwrt) (`openwrt-25.12`, Linux `7.3.10`) firmware for ZTE **ZX279133 / ZX279132 / ZX279131** routers and 10G PON optical gateways.
 
-ZWRT replaces vendor legacy kernels and closed-source binary modules with a clean, fully open-source software stack — giving you standard OpenWrt configuration and package compatibility while keeping full NPU hardware packet acceleration, native 10G fiber access, and hardware-offloaded Wi-Fi.
+This project combines a **fully open-source kernel driver and userspace ecosystem (`GPL-2.0-only`)** with **independently developed precompiled binary microcode firmware (`nnp-firmware`, redistributed under a separate binary firmware license; microcode compiler toolchain is not open-sourced)**. The unified open-source driver (`kmod-nnp`) and clean-room precompiled microcode (`nnp.bin` / `nnp-eth.bin`, containing zero vendor firmware code) bridge standard Linux `nf_flow_table` directly to chip-level PPU/ZCAM/DDR/WOE/PON hardware pipelines.
 
-Contents: [Features](#features) · [Supported Devices](#supported-devices) · [Quick Build](#quick-build) · [Documentation](#documentation) · [Reporting Bugs & Contributing](#reporting-bugs--contributing) · [Acknowledgements & License](#acknowledgements--license)
+Contents: [Features](#features) · [Current Hardware Test Progress](#current-hardware-test-progress-testing) · [Supported Devices](#supported-devices) · [Quick Build](#quick-build) · [Documentation](#documentation) · [Reporting Bugs & Contributing](#reporting-bugs--contributing) · [Acknowledgements & License](#acknowledgements--license)
 
 ---
 
 ## Features
 
-- **NPU Hardware Packet Offload**: Hooks directly into OpenWrt's native `firewall4` flow offload. IPv4/IPv6 routing, PPPoE, VLANs, pure L2 bridging, and DS-Lite / 4in6 tunnels are forwarded in hardware at multi-gigabit / 10G line rates with near-zero CPU load (`ZX279133` and `ZX279132` share the `ZFP V4.0` NPU datapath; `ZX279131` uses Ethernet TC flower hardware offload).
-- **Native 10G PON & FTTR Support**: Supports direct XG-PON, GPON, and 10G-EPON fiber connections. Optical calibration data is read automatically from read-only factory partitions on boot, and a dedicated LuCI page exposes optical power/temperature readings and LOID / SN / MAC registration settings. Selected `ZX279201 + UX3326` FTTR gateways also include downlink mini-OLT management.
-- **100% Open-Source Wi-Fi 6 & Wi-Fi 7**: Replaces legacy closed-source `mtwifi` drivers with upstream open-source `mt76` (MT7916 / MT7993) and `ath12k` (QCN6224 / QCN9224), paired with NPU wireless hardware offload (0-CPU WOE), automatic read-only factory EEPROM calibration extraction, and standard LuCI wireless management (including 802.11k/v/r roaming and Wi-Fi 7 MLO).
-- **Faster Proxies, VPNs & Hardware Crypto**: Includes `kmod-npu-tun` (batched XDP TUN path reducing virtual NIC packet overhead, paired with hardware Fake-IP steering on `ZX279133`) for Mihomo, Sing-box, Tailscale, and WireGuard, plus the on-SoC BTTL SEC crypto engine for AES-GCM, SM4, SHA, IPsec, and TLS.
-- **Hardware SQM & Practical Add-Ons**: Ships with flat wire-speed forwarding by default and optional NPU hardware rate limiting / queue management (SQM) to control latency under load. Optional in-tree packages cover IPTV (L2 bridge, IGMP/MLD proxy, multicast-to-HTTP unicast), Mesh networking (prplMesh / ZMesh), policy routing (Prism / FlowProxy), edge gateway tools (Lumen), and L7 traffic audit (`zte-audit`).
+- **NNP 3-Tier Hardware Packet Offload**: Hooks directly into OpenWrt's native `firewall4` / `nf_flow_table` offload (`direct-FT v5`, including `FLOW_DISSECTOR_KEY_PPPOE`) with a unidirectional **`L1 NPU (0-pkt direct) → L2 SW Flowtable (fallback) → L3 CPU`** pipeline and a 512 MiB minimum RAM baseline. `SDT 2/3/9/10` (IPv4 / IPv6 / NAPT66 / 4in6·XLATE46) share a 4-way SE-DDR hash pool (`229,376` buckets / 56 chunks on 512 MiB; `253,952` buckets / 62 chunks on 1 GiB) with on-demand chunk growth, `Soft-Park` burst protection (`12,000 / 6,000 cps`), `SDT 1` L2 FDB expanded to `1,024` slots, ZCAM victim caches (`2,432` on 133 / `1,408` on 132), and 1:1 `HW_AGE` on `ZX279133`.
+- **Native 10G PON & FTTR Support**: Supports direct XG-PON, XGS-PON, GPON, and 10G-EPON fiber connections (including dual-BoB hardware), AXI-safe laser shutdown, same-mode `zte-pond` hot-restart protection, automatic read-only factory optical calibration loading, and LuCI optical power/temperature & LOID / SN / MAC registration UI. Selected `ZX279201 + UX3326` FTTR gateways support downlink mini-OLT management with end-to-end `UNI 56 (0x0702)` 0-CPU offload (`SDT 13`) and automatically hide internal conduit netdevs (`eth0`, `mini-olt`) in LuCI.
+- **100% Open-Source Wi-Fi 6 & Wi-Fi 7 (0-CPU WED)**: Uses upstream open-source `mt76` (MT7916 / MT7993) and `ath12k` (QCN6224 / QCN9224) wireless drivers paired with `kmod-zte-nnp-wed` bidirectional 0-CPU WOE hardware offload (`SDT 17/18` + `SPA_PROG`, enabled across 20 `mt76` boards), strict EQ2/EQ3 buffer conservation, automatic factory EEPROM extraction, and standard LuCI wireless management (802.11k/v/r and Wi-Fi 7 MLO).
+- **Faster Proxies, VPNs & Hardware Crypto**: Includes `kmod-npu-tun` (batched XDP TUN path paired with NNP `SDT 15/16` Fake-IP/TUN hardware steering) for Mihomo, Sing-box, Tailscale, and WireGuard, plus the on-SoC BTTL SEC crypto engine for AES-GCM, SM4, SHA, IPsec, and TLS.
+- **Hardware SQM & Dynamic External Instruction Slots**: Ships with flat wire-speed forwarding by default and optional NPU hardware SQM (`SDT 26` 4,096 `SE_PLCR` policers + DSCP classification/mapping + `SE_STAT 0x1d` real-time per-flow stats). External kernel modules can dynamically allocate PPU microcode slots inside `PC [4096..8176)` via `<zte/nnp_ext_api.h>` with static validation and 100% `IDLE` unload scrubbing.
 - **Standard ImmortalWrt Build System**: No custom build wrapper scripts. Select your device in `make menuconfig` and build. Adding a new community board typically requires only two standalone files (`.dts` + `.mk`).
 
-> For low-level datapath internals, PPU microcode memory maps, and the complete package list, see [`docs/architecture/zfp-v4-acceleration.en.md`](docs/architecture/zfp-v4-acceleration.en.md) and [`docs/build-and-packages/packages-matrix.en.md`](docs/build-and-packages/packages-matrix.en.md).
+> Package reference: [`docs/build-and-packages/packages-matrix.en.md`](docs/build-and-packages/packages-matrix.en.md) (packages matrix).
+
+---
+
+## Current Hardware Test Progress (Testing)
+
+> This project **remains in testing status**. The summary below reflects real-hardware lab validation on our primary **`ZX279133` (`ZTE ZXHN G7615AV5`, 512 MiB DDR)** test bench across wired Ethernet (`lan1` WAN), dual-ONU GPON LOID + PPPoE, Wi-Fi 6 WED, and FTTR slave (`G1612-C`) topologies:
+
+| Test Suite | Status | Measured Bench Results (`G7615AV5` · `ZX279133` · 512 MiB) |
+| :--- | :--- | :--- |
+| **T0 Boot & Selftest Gates** | <kbd>🟢 Pass</kbd> | `nnp_direct_ft_selftest.sh` **PASS=6 / FAIL=0**; `zwrt-ppu-selftest --all --json` 10 domains **fail=0** (including `5.v2-pon-omci-serdes` PASS in live GPON `O5`, idle `10.flowtable-hw-share` auto-SKIP); LuCI hides `eth0`/`mini-olt` and reports accurate `hw/sw` offload counts |
+| **T1 IPv4/IPv6 & Shared DDR Scaling** | <kbd>🟢 Pass</kbd> | IPv4 UL/DL **941.3 / 941.0 Mbps** (`sirq 0.2%/0.3%`), IPv6 UL/DL **928.0 / 927.7 Mbps** (`sirq 0.0%/0.1%`), 0-pkt admission with zero loss; 10,400 single-stack / 12,800 dual-stack concurrent flows scale on demand to `4/56 chunks`, 1:1 `HW_AGE` drains cleanly to 0 with zero leaks |
+| **T2 NAPT66 / 4in6 / GPON+PPPoE** | <kbd>🟡 Core Pass</kbd> | **NAPT66 (`SDT 9`)** TCP/UDP 0 loss & clean teardown; **GPON `O5` + LOID + PPPoE (`SDT 5`)** UL **709** / DL **723 Mbps** (peer software `pppoe-server` bound), DUT `sirq 0.2%–0.9%`, same-mode `zte-pond` hot-restart stays online without deadlock; **4in6 (`SDT 10`)** `encap` hardware offloaded with 0 loss, `decap` via companion port falls back to L2 SW (`rej=1`, 0 loss; standalone NAT64 pending) |
+| **T3 L2 Bridging & FTTR (`UNI 56`)** | <kbd>🟢 Pass</kbd> | `SDT 1` L2 FDB `cap=1024` stable with 0 LRU evictions; FTTR slave `UNI 56 (0x0702)` end-to-end 0-CPU offload verified (`eth0 RX=0`, 80/80 1B–1452B frames, 0 loss) |
+| **T4 Wi-Fi WED / HW SQM / Burst Flush** | <kbd>🟢 Pass</kbd> | MT7916 WED bidirectional **~883.8 Mbps** (`sirq 2.98%`, UL ~97.8% / DL 99.96% 0-CPU, `EQ2=4096/4096` & `EQ3=4032/4032` conserved); `zte-client-limits` 200M hardware shaping UL 182.3 / DL 181.3 Mbps, unshaped 941.2 Mbps; `~23.8k flows/s` burst reaches 50,002 HW flows and `ifdown/ifup wan` flushes cleanly to 0 in <2s (`bmu_free` conserved) |
+
+**Pending Validation & Known Testing-Stage Items**:
+- **`ZX279132` full regression**: Architecture and capacity limits (2:1 `HW_AGE`, 512M/1G shared SE-DDR, 1,408 ZCAM victim) are in place, while full hardware stress regression on `direct-FT v5` is still pending.
+- **Edge-case paths**: `4in6 decap` over companion ports currently falls back cleanly to L2 SW; standalone NAT64, OAF + proxy high-concurrency stress, and stale `SDT 5` PPPoE session pruning across redials are still under iteration. OF `mediatek,eeprom-file` nodes for 3 `MT7916` boards are merged and `dtc`-verified, awaiting next image rebuild to confirm clean `dmesg` without `eeprom load fail`.
+- **Broader board matrix**: Community boards beyond the primary bench hardware are still being verified progressively.
 
 ---
 
 ## Supported Devices
 
-The `next` branch currently supports **35 board profiles**. Check the **Status** and **Flashing Method** columns before building or flashing:
+The table below covers **35 physical board entries** (`target/linux/zte/` contains 57 `.mk` profiles across 33 `ZX279133`/`ZX279132` boards including `-nowifi` variants, plus separate `ZX279131`/`ZX279128` targets). Primary bench validation currently covers `ZX279133` (`G7615AV5`), with `ZX279132` and remaining boards undergoing ongoing NNP verification. Check the **Status** and **Flashing Method** columns before building or flashing:
 
 - <kbd>🟢 Verified</kbd> **(15 boards)**: Ready for daily persistent flash use. Configuration survives power cycles, and core Ethernet, PON (or DSA switch), and Wi-Fi paths are tested on real hardware.
 - <kbd>🟡 Partial</kbd> **(6 boards)**: Persistent boot or primary functions work on hardware, with specific peripherals still under repair or extra build requirements noted inline.
@@ -42,8 +64,8 @@ The `next` branch currently supports **35 board profiles**. Check the **Status**
 
 | Model | Target Profile | SoC / RAM / Flash | Network & Wireless Hardware | Status & Notes | Artifacts & Flashing |
 | :--- | :--- | :--- | :--- | :--- | :--- |
-| **ZTE ZXSLC SR1010** | `zte_zxslc-sr1010` | ZX279133 (2-core)<br>512M / 128M SPI-NAND | 5× 2.5G ports (`RTL8372N`) + USB | <kbd>🟢 Verified</kbd><br>Keeps stock dual-firmware slots; can switch back to stock firmware | `sysupgrade.bin` + `initramfs.itb`<br>[Dual-slot guide](docs/flashing/ttl-flash-sr1010.md) |
-| **ZTE ZXSLC SR1010 Max** | `zte_zxslc-sr1010-max` | ZX279133 (2-core)<br>512M / 128M SPI-NAND | 5× 2.5G ports (`RTL8372N`) + USB | <kbd>🟢 Verified</kbd><br>Merged single-slot layout with 106M UBI storage (no stock fallback slot) | `sysupgrade.bin` + `initramfs.itb`<br>[Single-slot guide](docs/flashing/ttl-flash-sr1010.md) |
+| **ZTE ZXSLC SR1010** | `zte_zxslc-sr1010` | ZX279133 (2-core)<br>512M / 128M SPI-NAND | 5× 2.5G ports (`RTL8372N`) + USB | <kbd>🟢 Verified</kbd><br>Keeps stock dual-firmware slots; can switch back to stock firmware; **requires user-supplied external boot blobs to build `sysupgrade.bin`** | `initramfs.itb` (default); `sysupgrade.bin` with external blobs<br>[Dual-slot guide](docs/flashing/ttl-flash-sr1010.md) |
+| **ZTE ZXSLC SR1010 Max** | `zte_zxslc-sr1010-max` | ZX279133 (2-core)<br>512M / 128M SPI-NAND | 5× 2.5G ports (`RTL8372N`) + USB | <kbd>🟢 Verified</kbd><br>Merged single-slot layout with 106M UBI storage (no stock fallback slot); **requires user-supplied external boot blobs to build `sysupgrade.bin`** | `initramfs.itb` (default); `sysupgrade.bin` with external blobs<br>[Single-slot guide](docs/flashing/ttl-flash-sr1010.md) |
 | **ZTE ZXSLC SR7420**<br>*(BE7200 MAX)* | `zte_zxslc-sr7420` | ZX279133 (2-core)<br>1G / 256M SPI-NAND | 1× 10G SFP+ + 4× 2.5G + USB 3.0 + **Wi-Fi 7** (`2× QCN6224` MLO) + RGB LEDs | <kbd>🟡 Partial</kbd><br>Dual-slot rollback, 10G SFP+, and Wi-Fi 7 AP/MLO verified; **requires external boot blobs when building**, 2.5G max throughput untested | `sysupgrade.bin` (with external blobs)<br>[CLI flash guide](docs/flashing/ttl-flash-sr7420.md) · [Notes](docs/flashing/sr7420.md) |
 | **ZTE ZXHN Z500** (China Telecom)<br>*(theoretically supports Z503 China Mobile, Z507 China Unicom, Z506 retail)* | `zte_zxhn-z500` (`zx279128`) | ZX279128S (2-core A9)<br>128M / 128M SPI-NAND | 3× 1G ports (PPE) + MT7613BE / MT7603E | <kbd>🟡 Partial</kbd><br>Standalone `zx279128` target; wired NAT, PPE flow offload, single-file `sysupgrade.bin`, 2.4G/5G Wi-Fi (MT7603E + MT7613BE), and two consecutive warm reboots verified | `sysupgrade.bin` + `initramfs.uImage`<br>[TTL/TFTP flashing guide](docs/flashing/ttl-flash-zxhn-z500.md) |
 
@@ -75,12 +97,15 @@ The `next` branch currently supports **35 board profiles**. Check the **Status**
 | **ZTE ZXHN G7615A**<br>*(CMCC/CU `vid=139`)* | `zte_g7615a` | **ZX279132 (4-core)**<br>512M / 256M SPI-NAND | Dual-BoB PON (`GN28L95+GN25L95`) + 1× 2.5G + 3× 1G + Dual USB + **Wi-Fi 6** (`MT7916`) | <kbd>🟢 Verified</kbd><br>Persistent flash via Syzygy dual-UBI, Wi-Fi, and USB verified (external FPGA FTTR port unsupported) | `sysupgrade.bin` + `initramfs.itb`<br>[Syzygy guide](docs/flashing/ttl-flash-g7615.md) |
 | **ZTE ZXHN F7615MV30**<br>*(CMCC `vid=83`)* | `zte_f7615mv30` | ZX279133 (2-core)<br>512M / 256M SPI-NAND | 10G XG-PON + 1× 2.5G (`RTL8221B`) + 3× 1G + Dual USB + **Wi-Fi 6** (`MT7916`) | <kbd>🟢 Verified</kbd><br>Persistent cold boot, live fiber XG-PON O5 registration, 2.5G/1G ports, Wi-Fi 6, and Dual USB all verified | `sysupgrade.bin` + `initramfs.itb`<br>[Flashing overview](docs/flashing/README.en.md) |
 | **ZTE ZXHN G7715V5**<br>*(CMCC Wi-Fi 7 FTTR)* | `zte_g7715v5` | ZX279133 (2-core)<br>512M / 256M SPI-NAND | 10G PON + 1× 2.5G (`ZX279201`+`RTL8221B`) + 3× 1G + Dual USB + **Wi-Fi 7** (`QCN9224`) | <kbd>🟡 Partial</kbd><br>Persistent flash, XG-PON PPPoE, and Dual USB work; **`QCN9224` Wi-Fi 7 AP and downlink FTTR are currently broken / WIP** | `sysupgrade.bin` + `initramfs.itb`<br>[TTL guide](docs/flashing/ttl-flash-g7715v5.md) |
+| **ZTE ZXHN G7716V6**<br>*(Wi-Fi 7 FTTR gateway)* | `zte_g7716v6` | ZX279133 (2-core)<br>1G / 256M SPI-NAND | 10G PON + 1× 2.5G (`ZX279201`+`ZX279051`) + 3× 1G + Dual USB + **Wi-Fi 7** (`QCN9274`) + `zte-fttrd` | <kbd>🟢 Verified</kbd><br>zwrt-uboot 2026.10 install + `sysupgrade` persistence, 10G PON O5 + PPPoE, 2.5G/1G ports, Wi-Fi 7 (5G 160 MHz; 20/20 5G↔2.4G re-association cycles; 4-stream ~875/765 Mbps), downstream FTTR `fttr0` and `zwrt-ppu-selftest --all` (9 PASS / 0 FAIL) verified on hardware; `ath12k` `woe_enable` now defaults off (fixes 5G re-association uplink blackhole) | `sysupgrade.bin` + `initramfs.itb`<br>[Flashing overview](docs/flashing/README.en.md) |
 | **ZTE ZXHN HX5-FM1Pro**<br>*(CMCC FTTR `vid=155`)* | `zte_hx5_fm1pro` | **ZX279132 (4-core)**<br>512M / 256M SPI-NAND | Adaptive 10G PON + 1× 2.5G (`RTL8221B`) + 3× 1G + Dual USB + **Wi-Fi 6** (`MT7916`) | <kbd>🟡 Partial</kbd><br>10G-EPON cold boot, Wi-Fi power rails, and `40M+192M` layout verified; stock signed bootloader requires BootWeb or an unsigned-FIT loader | `sysupgrade.bin` + `initramfs.itb`<br>[Flashing overview](docs/flashing/README.en.md) |
 | **CMDC HX5-FM1Pro**<br>*(CMCC FTTR `vid=155` · Syzygy)* | `cmdc_hx5-fm1pro` | **ZX279132 (4-core)**<br>512M / 256M SPI-NAND | Adaptive 10G PON + 1× 2.5G (`RTL8221B`) + 3× 1G + Dual USB + **Wi-Fi 6** (`MT7916`) | <kbd>🟢 Verified</kbd><br>Syzygy M6.17-OPEN (`prod-single-104`) cold boot, warm reboot, Wi-Fi 6, Dual USB, and LAN LEDs verified | `sysupgrade.bin` + `initramfs.itb`<br>[Syzygy guide](docs/flashing/ttl-flash-g7615.md) |
 | **ZTE ZXHN G7615**<br>*(CU `vid=57` / CT `vid=141`)* | `zte_g7615` | **ZX279132 (4-core)**<br>512M / 256M SPI-NAND | Adaptive 10G PON + 1× 2.5G (`RTL8221B`) + 3× 1G + Dual USB + **Wi-Fi 6** (`MT7916`) | <kbd>🔵 Testing</kbd><br>Uses Syzygy dual-UBI layout (TFTP RAM-boots on stock U-Boot; persistent flash requires installing Syzygy U-Boot first) | `sysupgrade.bin` + `initramfs.itb`<br>[TTL & boot guide](docs/flashing/ttl-flash-g7615.md) |
 | **ZTE ZXHN G7615V2**<br>*(CU FTTR `vid=77`)* | `zte_g7615v2` | ZX279133 (2-core)<br>512M / 256M SPI-NAND | Adaptive 10G PON + 1× 2.5G (`ZX279201`+`RTL8226B`) + 3× 1G + Dual USB + **Wi-Fi 6** + `zte-fttrd` | <kbd>🔵 Testing</kbd><br>TTL flash with U-Boot env change (`16M @0x1700000 + 216M UBI`) | `sysupgrade.bin` + `initramfs.itb`<br>[TTL guide](docs/flashing/ttl-flash-g7615v2.md) |
+| **ZTE ZXHN G7615TV2**<br>*(CT XE `vid=162`)* | `zte_g7615tv2` | ZX279133 (2-core)<br>512M / 256M SPI-NAND | Adaptive 10G PON + 1× 2.5G (`ZX279201`+`RTL8226B`) + 3× 1G + Single USB + **Wi-Fi 6** (`MT7916`) + `zte-fttrd` | <kbd>🔵 Testing</kbd><br>10G-EPON O5, PPPoE, Wi-Fi 6, FTTR downlink (UX3326), and 2.5G verified; TTL flash with U-Boot env change (`16M @0x1700000 + 216M UBI`), `master` NNP/WED retest pending | `sysupgrade.bin` + `initramfs.itb`<br>[See G7615V2 guide](docs/flashing/ttl-flash-g7615v2.md) |
 | **ZTE ZXHN F7615UV3b**<br>*(CU FTTR `vid=63`)* | `zte_f7615uv3b` | ZX279133 (2-core)<br>512M / 256M SPI-NAND | Adaptive 10G PON + 1× 2.5G (`RTL8221B/8226B`) + 3× 1G + Dual USB + **Wi-Fi 6** (`MT7916`) | <kbd>🔵 Testing</kbd><br>TTL flash with U-Boot env change (downlink FTTR port unadapted) | `sysupgrade.bin` + `initramfs.itb`<br>[TTL guide](docs/flashing/ttl-flash-f7615uv3b.md) |
 | **Skyworth SK-D849N CU**<br>*(CU `vid=2`)* | `skyworth_sk-d849n-cu` | ZX279133 (2-core)<br>512M / 256M SPI-NAND | 10G PON + 1× 2.5G (`RTL8221B`) + 3× 1G + Dual USB + Optional **Wi-Fi 6** (`MT7916`) | <kbd>🔵 Testing</kbd><br>TTL flash with U-Boot env change (enable `mt76` in `menuconfig` if Wi-Fi module is installed) | `sysupgrade.bin` + `initramfs.itb`<br>[TTL guide](docs/flashing/ttl-flash-sk-d849n-cu.md) |
+| **Skyworth SK-D849N CM**<br>*(CMCC `vid=2`)* | `skyworth_sk-d849n-cm` | ZX279133 (2-core)<br>512M / 256M SPI-NAND | 10G XG-PON/10G-EPON + 1× 2.5G (`RTL8226/8221B`) + 3× 1G + Dual USB + **Wi-Fi 6** (`MT7916`) | <kbd>🟢 Verified</kbd><br>Stock `zxboot-ubi`, 196M concatenated UBI, 6 OEM partitions RO; `zwrt-ppu-selftest` 9 PASS / 0 FAIL | `sysupgrade.bin` + `initramfs.itb`<br>[TTL flash guide](docs/flashing/ttl-flash-sk-d849n-cm.md) |
 | **CMDC DCMG150**<br>*(Combo PON + FTTR)* | `cmdc_dcmg150` | ZX279133 (2-core)<br>512M / 256M Parallel NAND | Combo PON + 1× 2.5G (`ZX279201A`+`YT8821`) + 3× 1G + `UX3326C` FTTR + **Wi-Fi 6** | <kbd>🟡 Partial</kbd><br>Persistent install and cold boot verified (185 MiB UBI). [Known issues](docs/flashing/ttl-flash-dcmg150.md#九已知问题) | `sysupgrade.bin` + `initramfs.itb`<br>[Installation and recovery](docs/flashing/ttl-flash-dcmg150.md) |
 | **CMCC FXM6000**<br>*(Fanxing FTTR)* | `cmcc_fxm6000` | ZX279133 (2-core)<br>512M / 256M Parallel NAND | XG-PON + 1× 2.5G (`ZX279201`+`YT8821C`) + 3× 1G + USB 3.0 + `UX3326` FTTR + **Wi-Fi 6** | <kbd>🟢 Verified</kbd><br>Hardware verified (parallel-NAND stock `zxboot-ubi`, 185 MiB UBI + `zwrt-ppu-selftest` pass) | `sysupgrade.bin` + `initramfs.itb`<br>[TTL Flashing Guide](docs/flashing/ttl-flash-fxm6000.md) |
 | **ZTE ZXHN G7611V2**<br>*(`vid=81` 4×GE FTTR)* | `zte_g7611v2` | ZX279133 (2-core)<br>512M / 256M SPI-NAND | 10G PON + 4× 1G + Dual USB + `ZX279201` internal FTTR + **Wi-Fi 6** (`MT7916`) | <kbd>🧪 RAM-only</kbd><br>All factory partitions kept read-only for TFTP RAM-boot testing | **`initramfs.itb` only**<br>[TFTP RAM boot](docs/flashing/README.en.md) |
@@ -117,6 +142,8 @@ make download -j$(nproc)
 make -j$(nproc)
 ```
 
+> **Note for SR1010 / SR1010 Max**: `sr1010-uboot.bin` and `sr1010-header.bin` are not included in this repository. Without them, builds gracefully degrade to producing `initramfs.itb` only. To generate `sysupgrade.bin`, extract both files from your own device backup per [`docs/flashing/ttl-flash-sr1010.md`](docs/flashing/ttl-flash-sr1010.md), then run `SR1010_UBOOT_BIN=/path/to/sr1010-uboot.bin SR1010_HEADER_BIN=/path/to/sr1010-header.bin make -j$(nproc)`.
+>
 > **Note for SR7420 (BE7200 MAX)**: `sr7420-uboot.bin` and `sr7420-header.bin` are not included in this repository. To generate `sysupgrade.bin`, prepare both files and verify their SHA256 hashes per [`docs/flashing/sr7420.md`](docs/flashing/sr7420.md), then run `SR7420_UBOOT_BIN=... SR7420_HEADER_BIN=... make -j$(nproc)`.
 
 ---
@@ -127,11 +154,10 @@ Detailed guides and technical references are organized by topic under [`docs/`](
 
 | Directory | English Docs | 中文文档 | Contents |
 | :--- | :--- | :--- | :--- |
-| **`docs/flashing/`** | [Flashing Safety & 33-Board Index](docs/flashing/README.en.md) | [刷机安全须知与 33 款机型刷机总表](docs/flashing/README.md) | 3.3V UART-TTL safety rules, comparison of the 5 partition schemes, and 22 per-board flashing guides |
+| **`docs/flashing/`** | [Flashing Safety & Board Index](docs/flashing/README.en.md) | [刷机安全须知与机型刷机总表](docs/flashing/README.md) | 3.3V UART-TTL safety rules, comparison of the 5 partition schemes, and 22 per-board flashing guides |
 | **`docs/build-and-packages/`** | [Build Guide](docs/build-and-packages/build-guide.en.md) · [Packages Matrix](docs/build-and-packages/packages-matrix.en.md) | [编译指南](docs/build-and-packages/build-guide.md) · [内置软件包与插件说明](docs/build-and-packages/packages-matrix.md) | Build dependencies, board-specific flags, default kernel/userspace drivers, and optional LuCI apps |
-| **`docs/diagnostics/`** | [Self-Test & Troubleshooting](docs/diagnostics/selftest-and-troubleshooting.en.md) | [硬件自检、常见排障与提单指南](docs/diagnostics/selftest-and-troubleshooting.md) | `zwrt-ppu-selftest` 9-domain guide, PON/Wi-Fi/SQM diagnostic CLI tools, and log redaction checklist |
-| **`docs/architecture/`** | [Hardware Offload & `ZFP V4.0` Spec](docs/architecture/zfp-v4-acceleration.en.md) | [硬件加速架构与 `ZFP V4.0` 微码表](docs/architecture/zfp-v4-acceleration.md) | 3-layer hardware flow offload internals, PPU instruction SRAM address table, and subsystem specs |
-| **`docs/development/`** | [Board Porting & PR Standards](docs/development/new-device-and-pr-guide.en.md) | [新机型适配与 PR 提交规范](docs/development/new-device-and-pr-guide.md) | 10 OEM facts to collect before porting, `.dts + .mk` templates, patch hygiene, and microcode rules |
+| **`docs/diagnostics/`** | [Self-Test & Troubleshooting](docs/diagnostics/selftest-and-troubleshooting.en.md) | [硬件自检、常见排障与提单指南](docs/diagnostics/selftest-and-troubleshooting.md) | `zwrt-ppu-selftest` 10-domain & `nnp_direct_ft_selftest.sh` guide, PON/Wi-Fi/SQM diagnostic CLI tools, and log redaction checklist |
+| **`docs/development/`** | [Board Porting & PR Standards](docs/development/new-device-and-pr-guide.en.md) | [新机型适配与 PR 提交规范](docs/development/new-device-and-pr-guide.md) | 10 OEM facts to collect before porting, `.dts + .mk` templates, and patch hygiene |
 
 ---
 
@@ -145,7 +171,9 @@ When reporting routing, PON registration, Wi-Fi, or stability issues, **log into
 cat /etc/os-release && uname -a
 zwrt-ppu-selftest --all
 zwrt-ppu-selftest --all --json
-dmesg | grep -Ei 'zx27913|npu|ppu|pon|woe|fnoffload|fttr|warn|bug|oops|panic' | tail -n 80
+/usr/sbin/nnp_direct_ft_selftest.sh 2>/dev/null
+cat /sys/kernel/debug/nnp/status /sys/kernel/debug/nnp/tables /sys/kernel/debug/nnp/ft_stats /sys/kernel/debug/nnp/ext_hooks 2>/dev/null
+dmesg | grep -Ei 'zx27913|nnp|npu|ppu|pon|woe|wed|warn|bug|oops|panic' | tail -n 80
 ```
 
 > **Privacy Reminder**: Mask your **ONU serial number (SN), LOID / password, PPPoE credentials, public IP addresses, and the last 3 bytes of device MAC addresses** before posting publicly. Never upload unredacted `parameter tags` partitions or raw full-flash dumps to public Issues.
@@ -182,6 +210,9 @@ Special thanks to the community developers who contributed board ports, kernel d
 
 Thanks as well to every user who tested `initramfs` builds over TFTP, shared `zwrt-ppu-selftest` logs, verified LED/button GPIOs across hardware batches, and reported detailed Issues.
 
-### 4. License
+### 4. License & Compliance Statement
 
-This repository is distributed under **[GPL-2.0-only](COPYING)**, while individual bundled packages, firmware blobs, and themes remain governed by their respective open-source licenses (GPL-2.0, Apache-2.0, BSD, MIT, AGPL-3.0, etc.).
+- **Open-Source Codebase (`GPL-2.0-only`)**: The Linux kernel drivers (`kmod-nnp`, `kmod-zte-nnp-wed`, etc.), kernel patches, device trees, userspace utilities, and LuCI applications in this repository are licensed under **[GPL-2.0-only](COPYING)**. Third-party packages and themes remain governed by their respective open-source licenses (GPL-2.0, Apache-2.0, BSD, MIT, AGPL-3.0, etc.).
+- **Precompiled Binary Microcode License (`nnp-firmware`)**: The `nnp.bin` and `nnp-eth.bin` files under `package/firmware/zte/files/nnp/` are independently developed precompiled binary microcode payloads (containing zero vendor/OEM firmware code). They are loaded at runtime by the GPLv2 kernel driver via Linux's standard `request_firmware()` interface and are licensed separately under **[`LicenseRef-ZWRT-NNP-Firmware`](package/firmware/zte/LICENSE.nnp-firmware)**: free non-commercial use and unmodified redistribution with ZWRT are permitted; commercial sale, modification, and reverse engineering/decompilation are prohibited. The microcode compiler toolchain is not open-sourced.
+- **Independent Third-Party Project Disclaimer**: ZWRT is an independent community open-source project and is **not affiliated with, endorsed by, or sponsored by ZTE Corporation** or any telecom operator/hardware vendor. Chip model numbers, product names, and trademarks are used strictly for hardware compatibility identification and belong to their respective owners.
+- **No Vendor Firmware Distribution & Compliant Use**: This repository does **not** store or distribute any proprietary vendor/OEM firmware, bootloaders (U-Boot), or vendor microcode binaries. For targets that require external vendor boot components during image packing (such as `SR1010` / `SR7420`), users must supply files extracted exclusively from their own legally owned devices for personal, lawful, non-commercial use, and assume full responsibility for flashing risks and local regulatory/ISP compliance.

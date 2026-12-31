@@ -11,10 +11,7 @@
 
 #include "rp_proto.h"
 
-/*
- * AV5 V3.0.6P3N3 /bin/fttr name table 0x2bab4 (the master numbering); the
- * G1615 V3.0.6P3N4 table 0x45934 has the same names at 0..45.
- */
+/* Master event name table (event IDs 0..46). */
 static const char *const rp_names[RP_EV_MAX] = {
 	[0] = "ID_FTTR_CUSTOMIZE_START",
 	[1] = "ID_FTTR_REPORT_SLAVE_BR0_ADDRESS",
@@ -472,7 +469,7 @@ char *rp_zscp_body_text(const uint8_t *b, size_t len, size_t max_out,
 
 	if (!b || !len)
 		return NULL;
-	/* G1615 sub_29D60: buf[0] = 0, compress2(level 9) of the text after it. */
+	/* ZSCP compression: buf[0] = 0, compress2(level 9) of the text after it. */
 	if (b[0] == 0x00)
 		return rp_inflate(b + 1, len - 1, max_out, outlen);
 	while (n && b[n - 1] == '\0')
@@ -634,7 +631,7 @@ int rp_zscp_check_ssid_set(const char *const *kv, size_t nkv, const char **err)
 			return -1;
 		}
 	}
-	/* sub_39160: "0" or a positive atoi; the slave checks <= 4 * WlanNum. */
+	/* SSID index must be "0" or a positive integer <= 4 * WlanNum. */
 	if (!canon_num(idx, 2) || (v = strtol(idx, NULL, 10)) < 1) {
 		*err = "SSIDIndex must be a number from 1";
 		return -1;
@@ -1048,7 +1045,7 @@ int rp_mf_check(const char *cmd, const char *const *kv, size_t nkv, int ssid_max
 			*err = "nothing to set";
 			return -1;
 		}
-		/* handler 0x24120: with ALL only Enable and TransmitPower apply. */
+		/* With RadioType ALL, only Enable and TransmitPower apply. */
 		if (!strcmp(rt, "ALL") && (kv_get(kv, nkv, "Standard") ||
 		    kv_get(kv, nkv, "FrequencyWidth") || kv_get(kv, nkv, "Channel"))) {
 			*err = "RadioType ALL takes only Enable and TransmitPower";

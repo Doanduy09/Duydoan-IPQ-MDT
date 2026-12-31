@@ -11,11 +11,11 @@
  *   new_gap_next[172:160] new_weight[182:173] new_class[185:183]
  * act/req and the gap counters are the engine's own state and written 0.
  *
- * Per slave k (stock TcontCfgMake @0x21a850, auto_add_tcont @0x38c8ec):
+ * Per slave k T-CONT DBA profile:
  *   OMCC  Alloc-ID k:        fix = bmax = 44, ass 0, dbru 0, ploam_en 1, xab 2
  *   data  Alloc-ID 0x100+k:  fix/ass/bmax from B/s, dbru 1, xab 1, class 6
  * Gap chain: k1 -> 0x100+k1 -> k2 -> ... -> 0x100+kN -> 0x1fff, both T-CONTs
- * of a slave in one burst (stock getGTcontBurstMode 1 on FPP chips: OMCC
+ * of a slave in one burst (single-burst T-CONT mode on FPP chips: OMCC
  * sob, data eob; an OMCC alone is sob and eob). New chain: the data T-CONTs
  * only (Sub_TcontCfgLinkNewChain @0x213678 skips xab 2 and alloc == onu),
  * by class, here all class 6, in gap chain order.

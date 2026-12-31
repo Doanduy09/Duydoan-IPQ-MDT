@@ -1,8 +1,8 @@
-# 刷机安全须知、五种分区方案与 34 款机型刷机总表
+# 刷机安全须知、五种分区方案与机型刷机总表
 
 **简体中文** | [English](README.en.md) · [返回项目首页](../../README.md) · [文档目录](../README.md)
 
-本目录汇总 ZWRT 当前支持的全部 **34 款机型** 的 **TTL 串口防变砖注意事项、五种引导/分区方案对比及单机型刷机教程**。
+本目录汇总 ZWRT 当前支持机型的 **TTL 串口防变砖注意事项、五种引导/分区方案对比及单机型刷机教程**（实机 NNP 验收进度请以首页 [`README.md`](../../README.md#当前实机测试进度测试中) 为准）。
 
 > [!WARNING]
 > **刷机前必读五条安全红线**
@@ -26,7 +26,7 @@
 
 ---
 
-## 二、34 款机型刷机教程索引
+## 二、机型刷机教程索引
 
 > 状态标识：<kbd>🟢 已验证</kbd>（15 款） · <kbd>🟡 部分可用</kbd>（6 款） · <kbd>🔵 测试中</kbd>（8 款） · <kbd>🧪 仅内存版</kbd>（5 款）
 
@@ -34,8 +34,8 @@
 
 | 机型 | Profile 名称 | 状态 | 分区 / 引导方案 | 默认固件产物 | 刷机教程 |
 | :--- | :--- | :--- | :--- | :--- | :--- |
-| **中兴 ZXSLC SR1010** | `zte_zxslc-sr1010` | <kbd>🟢 已验证</kbd> | 原厂双槽 (`41M×2` + `Plugin/.owrt`) | `sysupgrade.bin` + `initramfs.itb` | [ttl-flash-sr1010.md](ttl-flash-sr1010.md) |
-| **中兴 ZXSLC SR1010 Max** | `zte_zxslc-sr1010-max` | <kbd>🟢 已验证</kbd> | 合并单槽 (`16M kernel + 106M ubi`) | `sysupgrade.bin` + `initramfs.itb` | [ttl-flash-sr1010.md](ttl-flash-sr1010.md) |
+| **中兴 ZXSLC SR1010** | `zte_zxslc-sr1010` | <kbd>🟢 已验证</kbd> | 原厂双槽 (`41M×2` + `Plugin/.owrt`) | `initramfs.itb`（传入外部引导文件后出 `sysupgrade.bin`） | [ttl-flash-sr1010.md](ttl-flash-sr1010.md) |
+| **中兴 ZXSLC SR1010 Max** | `zte_zxslc-sr1010-max` | <kbd>🟢 已验证</kbd> | 合并单槽 (`16M kernel + 106M ubi`) | `initramfs.itb`（传入外部引导文件后出 `sysupgrade.bin`） | [ttl-flash-sr1010.md](ttl-flash-sr1010.md) |
 | **中兴 ZXHN Z500** | `zte_zxhn-z500` (`zx279128`) | <kbd>🟡 部分可用</kbd> | `kernel2(mtd8) + openwrt(mtd9) + vendor_header(mtd13)` | `sysupgrade.bin` + `initramfs.uImage` | [ttl-flash-zxhn-z500.md](ttl-flash-zxhn-z500.md) |
 | **中兴 问天 BE7200 MAX** *(SR7420)* | `zte_zxslc-sr7420` | <kbd>🟡 部分可用</kbd> | 原厂双槽 (`80M×2` + `Plugin/.owrt`，A 槽原厂回退) | 传入外部文件后出 `sysupgrade.bin` | [ttl-flash-sr7420.md](ttl-flash-sr7420.md) · [硬件说明](sr7420.md) |
 
@@ -51,7 +51,7 @@
 | **中兴 ZXHN F7005MV3** *(移动版)* | `zte_f7005mv3` | <kbd>🟢 已验证</kbd> | `nand-ubi` 需改 env (`16M + 233M UBI`) | `sysupgrade.bin` + `initramfs.itb` | [ttl-flash-f7005mv3.md](ttl-flash-f7005mv3.md) |
 | **中兴 ZXHN F7005TV3** *(电信 `vid=4`)* | `zte_f7005tv3` | <kbd>🟢 已验证</kbd> | `nand-ubi` 需改 env (`16M @0x1700000 + 216M UBI`) | `sysupgrade.bin` + `initramfs.itb` | [ttl-flash-f7005tv3.md](ttl-flash-f7005tv3.md) |
 | **中兴 ZXHN F7015MV3** *(移动 `vid=2`)* | `zte_f7015mv3` | <kbd>🔵 测试中</kbd> | `nand-ubi` 需改 env (`16M @0x1700000 + 216M UBI`) | `sysupgrade.bin` + `initramfs.itb` | 同系参考 [ttl-flash-f7015uv3b.md](ttl-flash-f7015uv3b.md)（先核对 `/proc/mtd`） |
-| **中兴 ZXHN F7015TV3** *(电信 `vid=1`)* | `zte_f7015tv3` | <kbd>🟡 部分可用</kbd> | `nand-ubi` 需改 env (`16M @0x900000 + 230M UBI`，保留 4M `parameter tags`) | `sysupgrade.bin` + `initramfs.itb` | 通用 `nand-ubi` 流程（**内核偏移 `0x900000`，刷前先备份**） |
+| **中兴 ZXHN F7015TV3** *(电信 `vid=1`)* | `zte_f7015tv3` | <kbd>🟡 部分可用</kbd> | `nand-ubi` 需改 env (`16M @0x900000 + 230M UBI`，保留 4M `parameter tags`) | `sysupgrade.bin` + `initramfs.itb` | [ttl-flash-f7015tv3.md](ttl-flash-f7015tv3.md)（免 TTL 实录，**内核偏移 `0x900000`**） |
 | **中兴 ZXHN F7015UV3b** *(联通 `vid=80`)* | `zte_f7015uv3b` | <kbd>🔵 测试中</kbd> | `nand-ubi` 需改 env (`16M @0x1700000 + 216M UBI`) | `sysupgrade.bin` + `initramfs.itb` | [ttl-flash-f7015uv3b.md](ttl-flash-f7015uv3b.md) |
 | **星网锐捷 STAR SG651H** | `star_sg651h` | <kbd>🟢 已验证</kbd> | `nand-ubi` (`12M @0x200000 + 224M UBI`) | `sysupgrade.bin` + `initramfs.itb` | 通用 `nand-ubi` 流程（保留原厂 `usercfg`/`parameter tags` 只读） |
 
@@ -71,6 +71,7 @@
 | **中兴 ZXHN G7615V2** *(联通 FTTR `vid=77`)* | `zte_g7615v2` | <kbd>🔵 测试中</kbd> | `nand-ubi` 需改 env (`16M @0x1700000 + 216M UBI`) | `sysupgrade.bin` + `initramfs.itb` | [ttl-flash-g7615v2.md](ttl-flash-g7615v2.md) |
 | **中兴 ZXHN F7615UV3b** *(联通 FTTR `vid=63`)* | `zte_f7615uv3b` | <kbd>🔵 测试中</kbd> | `nand-ubi` 需改 env (`16M @0x1700000 + 216M UBI`) | `sysupgrade.bin` + `initramfs.itb` | [ttl-flash-f7615uv3b.md](ttl-flash-f7615uv3b.md) |
 | **创维 Skyworth SK-D849N CU** *(联通 `vid=2`)* | `skyworth_sk-d849n-cu` | <kbd>🔵 测试中</kbd> | `nand-ubi` 需改 env (`22M @0x200000 + 224M UBI`) | `sysupgrade.bin` + `initramfs.itb` | [ttl-flash-sk-d849n-cu.md](ttl-flash-sk-d849n-cu.md) |
+| **创维 Skyworth SK-D849N CM** *(移动 `vid=2`)* | `skyworth_sk-d849n-cm` | <kbd>🟢 已验证</kbd> | 原厂 `zxboot-ubi`（`32M @0x2200000` 纯 FIT `kernel1` + `196M` 拼接 UBI），免改 env | `initramfs.itb` + `squashfs-sysupgrade.bin` | [ttl-flash-sk-d849n-cm.md](ttl-flash-sk-d849n-cm.md) |
 | **中移铁通 CMDC DCMG150** *(并行 NAND + FTTR)* | `cmdc_dcmg150` | <kbd>🟡 部分可用</kbd> | 原厂 `zxboot-ubi`（32 MiB 内核槽 + 185 MiB UBI），已验证持久化及冷启动 | `sysupgrade.bin` + `initramfs.itb` | [ttl-flash-dcmg150.md](ttl-flash-dcmg150.md) |
 | **中国移动 FXM6000** *(繁星并行 NAND FTTR)* | `cmcc_fxm6000` | <kbd>🟢 已验证</kbd> | 原厂 `zxboot-ubi`（32 MiB 内核槽 + 185 MiB UBI），已验证持久化冷启动与 `sysupgrade` | `sysupgrade.bin` + `initramfs.itb` | [ttl-flash-fxm6000.md](ttl-flash-fxm6000.md) |
 | **中兴 ZXHN G7611V2** *(4×1G + 内部 FTTR `vid=81`)* | `zte_g7611v2` | <kbd>🧪 仅内存版</kbd> | TFTP 内存引导（全原厂分区只读） | 仅 `initramfs.itb` | 下方第三节通用 TFTP 内存启动步骤 |

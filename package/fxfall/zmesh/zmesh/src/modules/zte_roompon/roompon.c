@@ -1,42 +1,32 @@
 // SPDX-License-Identifier: GPL-2.0-only
 /*
- * RoomPON in the zte_oem zmeshd-ir module: master side of RoomPON, the ZTE
- * FTTR master/slave protocol over IP, so that stock ZTE FTTR slaves (G1615
- * and family) behind a ZWRT FTTR master register and can be managed as
- * behind a stock ZTE master.
+ * RoomPON in the zte_oem zmeshd-ir module: master side of the RoomPON FTTR
+ * master/slave protocol over IP, enabling compatible FTTR slave ONUs behind
+ * a ZWRT FTTR master to register and be managed over LAN.
  *
  * The protocol has no authentication, and a registration is not checked
  * against the fibre side: any host on listen_device can register as a
- * slave, as on a stock master. A slave becomes a zmesh node only when the
- * host admits its MAC (node_of).
+ * slave. A slave becomes a zmesh node only when the host admits its MAC
+ * (node_of).
  *
- * Stock-derived (addresses: G7615AV5 V3.0.6P3N3 master, G1615 V3.0.6P3N4
- * slave, unless noted):
- *  - TCP listener 23003 bound to the LAN bridge (AV5 lmCreateSocketListen,
- *    fttr_lm_mgr.c:202, SO_BINDTODEVICE "br0"); up to 18 sessions, the
- *    oldest closed first (LmTcpAcceptSession 0x189f8).
- *  - JSON Post handling and answers for ROOMPON_SLAVE_REPORT_CAP (0x142bc),
- *    ROOMPON_SLAVE_REPORT_BR0_ADDRESS (0x21dc0), ROOMPON_SLAVE_REPORT_STA_INFO
- *    (0x1a1c0).
- *  - Registration pushes after BR0_ADDRESS (FTTR_reg_event_deal_with 0x15d44):
- *    11 mesh config, 5 WAN LED, 13 master OUI+SN, 14 link info.
+ * Protocol overview:
+ *  - TCP listener 23003 bound to the LAN bridge; up to 18 sessions, closing
+ *    the oldest first.
+ *  - JSON Post handling and answers for ROOMPON_SLAVE_REPORT_CAP,
+ *    ROOMPON_SLAVE_REPORT_BR0_ADDRESS, and ROOMPON_SLAVE_REPORT_STA_INFO.
+ *  - Registration pushes after BR0_ADDRESS: event 11 mesh config, event 5
+ *    WAN LED, event 13 master OUI+SN, event 14 link info.
  *  - A changed Mesh switch goes out as event 11 alone, once, to the slaves
- *    that are registered (FTTR_Proccmd_webinfo_Master_Push 0x15798).
- *  - Master -> slave: one TCP connection to <BR0_Address>:23002 per message
- *    (fttr_connect_server 0x1df74, FTTR_Binary_Msg_Send 0x1f458).
- *  - Management: MF JSON in event 31, answers in event 32, upgrade result in
- *    event 33, alarms in event 30 (mf_mqtt RoomPon_Mqtt_Msg_Action_OneSlave
- *    0x55878, G1615 mf_slave_exec_cmd_req 0x29224).
- *  - Management, second channel: ZSCP JSON in event 17, answers in event 16
- *    (G1615 /bin/fttr zscp_slave_recv_cmd_req sub_29D60, op table off_6AE58;
- *    AV5 mqttd zscp_mqtt_msgrecv 0x64034 / zscp_exec_manage_oper_resp
- *    0x645c8), handled inside the slave's fttr. ZSCP alarms come in event
- *    12 (G1615 zscp_notify_slave_event), ZSCP performance data in event 44
- *    on request (G1615 zxscp_gpb_Pd_Msg_Proc).
- * Own design (marked where used): the zmesh.mod.call API, the periodic
- * GET_SFU_INFO poll, the one-shot HTTP server for SET_SFU_UPGRADE images,
- * the image header guard, the per-command routing: MF first, ZSCP for what
- * MF lacks and as the fallback when an MF call fails.
+ *    that are registered.
+ *  - Master -> slave: one TCP connection to <BR0_Address>:23002 per message.
+ *  - Management channel 1 (MF): JSON in event 31, answers in event 32,
+ *    upgrade result in event 33, alarms in event 30.
+ *  - Management channel 2 (ZSCP): JSON in event 17, answers in event 16,
+ *    alarms in event 12, performance data in event 44 on request.
+ * Extensions: the zmesh.mod.call API, periodic GET_SFU_INFO polling,
+ * one-shot HTTP server for SET_SFU_UPGRADE images, image header validation,
+ * and per-command routing (MF first, ZSCP for commands MF lacks and as
+ * fallback when an MF call fails).
  */
 #define _GNU_SOURCE
 #include <arpa/inet.h>
@@ -839,7 +829,7 @@ static void out_fd_cb(struct rp_fd *u, unsigned int events)
 			}
 			o->off += (size_t)n;
 		}
-		/* Sent; wait for an optional binary/JSON answer (stock 0x1e700). */
+		/* Sent; wait for an optional binary/JSON answer. */
 		o->state = 2;
 		rp_fd_add(u, RP_EV_READ);
 		rp_tmo_set(&o->tmo, cfg.out_read_ms);
@@ -956,7 +946,7 @@ static void out_kick(void)
 
 static uint16_t next_bin_seq(void)
 {
-	/* Stock wraps after 10000 (0x1e79c). */
+	/* Sequence wraps after 10000. */
 	if (bin_seq > 10000)
 		bin_seq = 0;
 	return ++bin_seq;
@@ -1898,7 +1888,7 @@ static int mf_send(struct rp_slave *s, const char *cmd, json_object *fields,
 	json_object_object_add(root, "Parameter", p);
 	js = json_object_to_json_string_ext(root, JSON_C_TO_STRING_PLAIN);
 	rp_log_json("mf tx", s->mac_str, js);
-	/* Stock sends strlen() bytes, no NUL (mf_mqtt 0x55064). */
+	/* Send strlen() bytes without trailing NUL. */
 	ret = send_event_tag(s, RP_EV_MF_CMDREQ, js, strlen(js), tag);
 	json_object_put(root);
 	if (seq_out)
@@ -2086,7 +2076,7 @@ static void touch_slave(struct rp_slave *s, struct in_addr peer, struct in_addr 
 
 /*
  * The G1615 reports BR0_ADDRESS only when its LAN route comes up
- * (Roompon_Slave_Handle_UpMsg, fttr sub_2F388), so a restarted daemon
+ * (up-message handler), so a restarted daemon
  * would not know its slaves until they reboot. Keep the registration
  * (MAC, addresses, capabilities, the report as received) in a tmpfs file.
  * The report holds the slave's secrets as sent (VrDat...): mode 0600.
@@ -2372,8 +2362,8 @@ static void sta_note(struct rp_slave *s, const char *key, bool joined)
 static json_object *parse_body_json(const uint8_t *b, size_t len);
 
 /*
- * The other envelope of a report (G1612-C; stock master G100L /bin/fttr
- * 0x15694): {"RPCMethod":"Post_S","ID":n,"Version":..,"Parameter":"<text>"},
+ * Alternate report envelope (e.g. G1612-C):
+ * {"RPCMethod":"Post_S","ID":n,"Version":..,"Parameter":"<text>"},
  * the text being the report as JSON, plain or in base64. The report goes into
  * root as "parameter", with the key names of the plain Post added; NULL when
  * there is none.
@@ -2417,7 +2407,7 @@ static json_object *post_s_open(json_object *root, bool *b64)
 }
 
 /*
- * Answer to a Post_S (G100L 0x15b18, on failure 0x15910): the ID of the
+ * Answer to a Post_S: the ID of the
  * request and the result as text, in base64 when the request was.
  */
 static json_object *post_s_reply(json_object *root, const char *cmd, bool ok, bool b64)
@@ -2506,7 +2496,7 @@ static void handle_json(const char *js, struct in_addr peer, struct in_addr loca
 		return;
 	}
 
-	/* CAP_NEW is the same report, answered as CAP (G100L 0x17b2c) */
+	/* CAP_NEW is the same report, answered as CAP. */
 	if (!strcmp(cmd, "ROOMPON_SLAVE_REPORT_CAP") ||
 	    !strcmp(cmd, "ROOMPON_SLAVE_REPORT_CAP_NEW")) {
 		s = slave_get(mac);
@@ -2535,7 +2525,7 @@ static void handle_json(const char *js, struct in_addr peer, struct in_addr loca
 
 		if (post_s) {
 			/*
-			 * Stock refuses a report without SN (G100L 0x16358). One
+			 * Refuse a report without SN. One
 			 * without a MAC is refused too (own design): it cannot be
 			 * registered here.
 			 */
@@ -2646,7 +2636,7 @@ static void handle_json(const char *js, struct in_addr peer, struct in_addr loca
 		if (post_s) {
 			resp = post_s_reply(root, cmd, ok, b64);
 		} else {
-			/* Stock answer has no rpcMethod (AV5 0x21dc0). */
+			/* Answer omits rpcMethod. */
 			resp = json_object_new_object();
 			pp = json_object_new_object();
 			json_object_object_add(pp, "CmdType",
@@ -2692,7 +2682,7 @@ static void handle_json(const char *js, struct in_addr peer, struct in_addr loca
 				sta_note(s, key, true);
 			}
 		}
-		/* Stock answer: {"Status":"0"} only (AV5 0x1a1c0). */
+		/* Expected answer: {"Status":"0"} only. */
 		resp = json_object_new_object();
 		json_object_object_add(resp, "Status", json_object_new_string("0"));
 	} else {
@@ -2859,7 +2849,7 @@ static void zscp_alarm(struct rp_slave *s, json_object *o)
 /*
  * MF alarm (event 30, ID_FTTR_MF_ALARM_S_TO_M). The stock G1615 sends one
  * name on it: AP_UPLINK_PON_EXCEPTION from cspd's optical power monitor
- * (OpticalTx/RxpwerControl in sub_2B948), through fttr_trans_mf_alarm and
+ * (optical power alarm), through alarm translation and
  * mf_agent's fttr_alarm_json_create_optical. cJSON_Print text
  * {"eventName","eventType":"ALARM","timeInterval":"0","parameters":
  * {"reason":"TRANSMIT_OPTICAL_POWER"|"RECEIVE_OPTICAL_POWER","power":"%.2f",
@@ -2972,13 +2962,13 @@ static void zscp_perf(struct rp_slave *s, const uint8_t *b, size_t len)
 
 /*
  * Event 15: what a stock slave sends in place of the JSON STA_INFO once it
- * got our link info "1;" (event 14, G1615 cspd 0xe5cac, G2715V6 0xee8b4):
+ * got our link info "1;" (event 14):
  * {"StaList":[{"Mac","IF","Active":"1"|"0","DT",["UpNegRate","DownNegRate"]}],
  *  "PMac","Ver":"1"}, DT = seconds since the station came. One entry per join
  * or leave, and the whole list once after event 14. An entry with a high DT is
  * from that list: such a Wi-Fi station is counted but not reported to the
  * node, as in sta_list_store. The stock master compares DT for the same reason
- * (AV5 fttr 0x14b4c).
+ * (master registration flow).
  */
 #define RP_STA_FRESH	30
 
@@ -3230,7 +3220,7 @@ static void conn_flush(struct rp_conn *c)
 
 /*
  * Stock answers are uncompressed and have no type byte: the length counts the
- * JSON text only (G100L 0x236c8). Ours to a plain Post carry type 1, which the
+ * JSON text only. Ours to a plain Post carry type 1, which the
  * cJSON of the slave skips as white space; the G1615 is known to work with it.
  * type_byte false: as stock.
  */
@@ -3628,7 +3618,7 @@ static void upg_accept_cb(struct rp_fd *u, unsigned int events)
 
 /*
  * Model token the image must name: the slave's own DeviceType (IGD
- * ModelName, G1615 fttr sub_1BAD8), e.g. "G1615" out of "ZXHN G1615" or
+ * ModelName), e.g. "G1615" out of "ZXHN G1615" or
  * "G2715V6" out of "CMCC_G2715V6", else the configured upgrade_model, else
  * empty: the caller refuses then. The header cannot tell a CMCC image from a
  * UNI one; matching the variant is left to the user.
@@ -3827,7 +3817,7 @@ static void poll_slave(struct rp_slave *s)
 			json_object_object_add(m->zkv, "MAC", json_object_new_string(mac12));
 		}
 	} else if (slave_supports(s, RP_EV_ZSCP_OPEREQ)) {
-		/* MAC only sets FSUList.Num (G1615 sub_2B7D4). */
+		/* MAC only sets FSUList.Num. */
 		m = req_new(s, CH_ZSCP, r.zscp);
 		if (!m)
 			return;
@@ -4335,7 +4325,7 @@ U_QUERY(u_clients, r_clients)
 U_QUERY(u_wifi, r_wifi)
 U_QUERY(u_lan_info, r_lan)
 
-/* Optional params.MAC: one station (12 hex), else all (G1615 0x2a528). */
+/* Optional params.MAC: one station (12 hex), else all. */
 static int u_ext_clients(struct rp_call *ctx, const char *method, json_object *msg)
 {
 	json_object *tb[__A_MAX];
@@ -4374,7 +4364,7 @@ static int u_ext_clients(struct rp_call *ctx, const char *method, json_object *m
 
 /*
  * radio (GET_FU_RADIO_INFO) and neighbor (GET_WIFI_NEIGHBOR): MF needs
- * MAC and RadioType ALL, 2.4G or 5G, else -3 (handlers 0x251d4/0x25c0c).
+ * MAC and RadioType ALL, 2.4G or 5G, else -3.
  * "radio" arg or params.RadioType, default ALL. The MF neighbour list is
  * the cached one; ZSCP GET_WIFI_NEIGHBOR takes one band (and ScanType,
  * passed only when given) and may start a scan.
@@ -4433,11 +4423,11 @@ static int u_neighbor(struct rp_call *ctx, const char *method, json_object *msg)
 
 /*
  * MF commands a caller may send through "mf" (G1615 mf_mqtt dispatch table
- * g_slaveMfCmdMap @0x68a00, 23 entries). SET_SFU_REBOOT, SET_SFU_RECOVERY
+ * slave MF command table (23 entries). SET_SFU_REBOOT, SET_SFU_RECOVERY
  * and SET_SFU_UPGRADE have their own methods; SET_SFU_IPTV_PORT is left
  * out (on the slave it rebinds its own IPTV WAN, not what the stock master
- * means by it). TRIGGER_WHOLE_NET_WIFI_CHANNEL_AUTO_SELECT (0x247ec) calls
- * CmWLANTriggerAutoChannel, START_SEGMENT_SPEED (0x22180) replaces the
+ * means by it). TRIGGER_WHOLE_NET_WIFI_CHANNEL_AUTO_SELECT triggers
+ * auto-channel selection; START_SEGMENT_SPEED replaces the
  * slave's segment list and starts a speed test (ASEND 0x2401 per segment):
  * both are gated like SET_* (allow_mf_set and confirm "set").
  */

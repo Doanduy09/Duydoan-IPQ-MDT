@@ -64,8 +64,8 @@ static uint32_t ieee_crc32_le(const uint8_t *buf, size_t len)
 }
 
 /*
- * Exact GN28L96.ko (f7005mv3/rootfs/kmodule/GN28L96.ko .rodata+0x010..0x390)
- * per-page write predicates (true = write byte, false = skip read-only/live):
+ * Semtech GN28L96 per-page I2C EEPROM write predicates
+ * (true = write byte, false = skip read-only/live):
  *  - A2_lower_mask   (Page 0x00, 0x00..0x7f): 104 B
  *  - A2_upper_mask   (Page 0x00, 0x80..0xff): 124 B
  *  - A2_table80_mask (Page 0x80, 0x80..0xff): 128 B (+ 0xa1 = 0x00)
@@ -126,8 +126,7 @@ static unsigned int gn28l96_count_a2_writes(void)
 }
 
 /*
- * Exact GN28L95.ko (g7615-ct/kmodule/GN28L95.ko .rodata+0x1c8 & +0x2d8)
- * non-zero write masks for init_GN25L95() @ 0x24f8:
+ * Semtech GN28L95 non-zero per-page I2C EEPROM write masks:
  *  - Tables 4, 5, 6 (128 B each), 7 (64 odd B), 8 (64 odd B), 9 (6 B),
  *    10 (32 odd B at 0xc1..0xff)
  *  - A2 Lower (Page 0x02, 0x00..0x7f, 104 B; saves/clears/restores 0xc4,
@@ -198,8 +197,7 @@ static bool str_contains_ci(const char *hay, const char *needle)
 }
 
 /*
- * Semtech GN25L95 2.5G GPON BoB register write masks extracted verbatim from
- * G7615AV5 OEM GN25L95.ko .rodata+0x20..0x19f (113 + 124 + 69 + 384 = 690 B).
+ * Semtech GN25L95 2.5G GPON BoB register write masks (690 B total).
  */
 static const uint8_t gn25l95_a2_lower_mask[128] = {
 	0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff,

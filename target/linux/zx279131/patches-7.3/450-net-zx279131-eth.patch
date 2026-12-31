@@ -315,7 +315,7 @@ flows using the PP classifier (CLA/OPC) and hardware egress/NH tables.
 +/*
 + * The ZX279131 SBRG port-control register carries the 10-port source-MAC
 + * clear mask in bits 10..19 and the self-clearing clear strobe in bit 20
-+ * (tm.ko logical registers 1/2 in its SBRG register table).  This is the
++ * (TM logical registers 1/2 in the SBRG register table).  This is the
 + * 10-port layout corresponding to ZX279128S's FLUSH_PORTS/FLUSH fields.
 + */
 +static void zx_sw_flush_fdb(struct zx_eth *g)

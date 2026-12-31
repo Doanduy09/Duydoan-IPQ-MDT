@@ -26,8 +26,7 @@
  *              PHY_RST = GPIO16 / gpio1.0 on p1-1, active-low), attached to
  *              XMAC3/SerDes3 (2500BASE-X) on the ZX279201 companion switch
  *              (reached over SSP0 in spi-cpha mode 1 with split 4B writes and
- *              12 us inter-frame gap, matching OEM peripheral.ko + plat_132.ko
- *              xmac_rlt_phy_init @ 0x234c4 / product_201_xmac_init @ 0x23684).
+ *              12 us inter-frame gap).
  *              SoC XMAC0/XPCS0/uni_serdes links to ZX279201 over 10GBASE-R
  *              with hardware 0x0703 tagging (UNI 57, PPU zfp-x2g5 offload).
  *              If an alternate BOM ships ZTE ZX279051 (zx279051.ko, MMD 7.2 =

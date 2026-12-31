@@ -576,6 +576,15 @@ sync_npu_fw4_offload() {
 			break
 		fi
 	done
+	if [ "$npu_ready" != "1" ] && [ -c /dev/nnp ] && [ -x /usr/sbin/flowproxy-engine ]; then
+		local npu_json
+		npu_json=$(/usr/sbin/flowproxy-engine npu-status 2>/dev/null || true)
+		case "$npu_json" in
+			*'"npu_ready":1,'*|*'"npu_ready":1}'*)
+				npu_ready=1
+				;;
+		esac
+	fi
 	[ "$npu_ready" = "1" ] || return 0
 
 	local fw_sw fw_hw

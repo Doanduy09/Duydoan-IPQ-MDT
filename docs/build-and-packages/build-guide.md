@@ -2,7 +2,7 @@
 
 **简体中文** | [English](build-guide.en.md) · [返回项目首页](../../README.md) · [文档目录](../README.md)
 
-ZWRT 严格遵循标准 ImmortalWrt 目录与构建规范，**无需任何外部构建包装脚本或私有 `*.defconfig`**，直接通过 `make menuconfig` 或 3 行最小 `.config` 即可编译全部 30 款机型。
+ZWRT 严格遵循标准 ImmortalWrt 目录与构建规范，**无需任何外部构建包装脚本或私有 `*.defconfig`**，直接通过 `make menuconfig` 或 3 行最小 `.config` 即可编译全部支持机型。
 
 ---
 
@@ -27,7 +27,8 @@ sudo apt install -y ack antlr3 asciidoc autoconf automake autopoint binutils bis
 ## 二、克隆仓库并安装 Feeds
 
 ```bash
-git clone -b next https://github.com/fxfall/ZWRT.git
+# 克隆 ZWRT 仓库
+git clone https://github.com/fxfall/ZWRT.git
 cd ZWRT
 
 ./scripts/feeds update -a
@@ -38,11 +39,11 @@ cd ZWRT
 
 ## 三、选择机型并编译
 
-### 1. 两大 Target 架构说明
+### 1. 三大 Target 架构说明
 
 | Target System | Subtarget | 对应 `.config` 前缀 | 适用 SoC 与机型范围 |
 | :--- | :--- | :--- | :--- |
-| **`ZTE SoCs`** | **`ZX279133 based boards`** | `CONFIG_TARGET_zte_zx279133_DEVICE_<slug>=y` | **`ZX279133`（双核 A53）** 与 **`ZX279132`（四核 A53）** 全部 **29 款** NPU 硬件加速路由与光猫 |
+| **`ZTE SoCs`** | **`ZX279133 based boards`** | `CONFIG_TARGET_zte_zx279133_DEVICE_<slug>=y` | **`ZX279133`（双核 A53）** 与 **`ZX279132`（四核 A53）** 全部 NPU 硬件加速路由与光猫（33 款实体硬件 / 57 个 `.mk` Profile，含 `-nowifi` 变体） |
 | **`ZTE ZX279131`** | **`Generic ZX279131 boards`** | `CONFIG_TARGET_zx279131_generic_DEVICE_<slug>=y` | **`ZX279131`** 独立 PP/SW + TC flower 硬件流卸载光猫（如 `ruijie_t60g`） |
 | **`ZTE ZX279128`** | **`Generic ZX279128 boards`** | `CONFIG_TARGET_zx279128_generic_DEVICE_<slug>=y` | **`ZX279128S`**（ARMv7 双核 A9）独立 PPE + TC flower 硬件流卸载路由器（如 `zte_zxhn-z500`） |
 
@@ -72,7 +73,7 @@ make download -j$(nproc)
 make -j$(nproc)
 ```
 
-> 可将 `star_sg350h` 替换为任一已入库 Profile（完整 29 个标识符见主 [`README.md`](../../README.md) 机型总表）；构建产物输出至 `bin/targets/zte/zx279133/`。
+> 可将 `star_sg350h` 替换为任一已入库 Profile（完整列表见主 [`README.md`](../../README.md) 机型总表）；构建产物输出至 `bin/targets/zte/zx279133/`。
 
 **示例 2：`ZX279131` 架构机型（`ruijie_t60g`）**
 
@@ -93,7 +94,15 @@ make -j$(nproc)
 
 ## 四、特殊机型构建说明
 
-1. **`ZTE ZXSLC SR7420`（问天 BE7200 MAX）外部二进制传入**：
+1. **`ZTE ZXSLC SR1010 / SR1010 Max` 外部引导文件传入**：
+   - 仓库不随附 `sr1010-uboot.bin` 与 `sr1010-header.bin`。未传入两个环境变量时，构建会优雅降级为仅生成 `initramfs.itb`（不报错、不影响其他机型）。
+   - 生成可刷写 `squashfs-sysupgrade.bin` 时，请按 [`../flashing/ttl-flash-sr1010.md`](../flashing/ttl-flash-sr1010.md) 从本机备份提取后执行：
+     ```bash
+     SR1010_UBOOT_BIN=/path/to/sr1010-uboot.bin \
+     SR1010_HEADER_BIN=/path/to/sr1010-header.bin \
+     make -j$(nproc)
+     ```
+2. **`ZTE ZXSLC SR7420`（问天 BE7200 MAX）外部二进制传入**：
    - 仓库不随附 `sr7420-uboot.bin`（patched8）与 `sr7420-header.bin`。未传入两个环境变量时，构建会自动跳过生成 `squashfs-sysupgrade.bin`（避免破坏多机型 / CI 构建）。
    - 生成可刷写固件包时，请先按 [`../flashing/sr7420.md`](../flashing/sr7420.md) 与 [`../flashing/ttl-flash-sr7420.md`](../flashing/ttl-flash-sr7420.md) 校验两个文件的 SHA256，再执行：
      ```bash
@@ -101,7 +110,7 @@ make -j$(nproc)
      SR7420_HEADER_BIN=/path/to/sr7420-header.bin \
      make -j$(nproc)
      ```
-2. **`Skyworth SK-D849N CU` 按需开启 MT7916 Wi-Fi 6**：
+3. **`Skyworth SK-D849N CU` 按需开启 MT7916 Wi-Fi 6**：
    - 该机型底层已预留 PCIe RC、`32 MiB woe_ddr_reserved` 与只读 `"wlan"` 分区，若本机配备 MT7916 无线子卡，可在 `.config` 追加以下配置后执行 `make defconfig`：
      ```text
      CONFIG_PACKAGE_kmod-mt7915e=y

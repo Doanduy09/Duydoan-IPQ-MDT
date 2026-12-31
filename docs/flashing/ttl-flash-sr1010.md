@@ -7,12 +7,54 @@
 
 ---
 
-## 一、固件产物
+## 一、固件产物与外部引导文件说明
 
-| 机型 | 内存版（救砖/调试） | 正式刷写包 |
+> [!IMPORTANT]
+> **合规说明（不内置原厂引导组件）**：本仓库**不分发**中兴原厂二级 U-Boot（`sr1010-uboot.bin`）及 512 字节版本头模板（`sr1010-header.bin`）。
+> - **默认编译（未传入外部文件）**：构建系统会优雅降级，仅生成可直接通过 TTL + TFTP 内存启动的 `*-initramfs.itb`，不会导致构建失败或影响其他机型。
+> - **生成正式刷写包（`*-squashfs-sysupgrade.bin`）**：需从您自己合法持有的 SR1010 本机原厂分区备份提取上述两个文件，并在编译时通过环境变量 `SR1010_UBOOT_BIN` 与 `SR1010_HEADER_BIN` 传入（机制与 `SR7420` 保持一致）。
+
+| 机型 | 内存版（默认始终生成，救砖/调试） | 正式刷写包（需传入 `SR1010_UBOOT_BIN` + `SR1010_HEADER_BIN`） |
 | :--- | :--- | :--- |
 | **SR1010（双槽标准版）** | `immortalwrt-zte-zx279133-zte_zxslc-sr1010-initramfs.itb` | `immortalwrt-zte-zx279133-zte_zxslc-sr1010-squashfs-sysupgrade.bin`（原厂包格式） |
 | **SR1010 Max（合并单槽版）** | `immortalwrt-zte-zx279133-zte_zxslc-sr1010-max-initramfs.itb` | `immortalwrt-zte-zx279133-zte_zxslc-sr1010-max-squashfs-sysupgrade.bin`（`sysupgrade-tar`） |
+
+### 从本机备份提取 `sr1010-uboot.bin` 与 `sr1010-header.bin` 并编译
+
+1. **备份本机原厂固件槽**：先按第三节通过 TTL + TFTP 引导 `*-initramfs.itb`（或在已运行的 ZWRT SSH 中），导出含原厂系统的 `firmware-slot1`（通常为 `/dev/mtd4`，可通过 `cat /proc/mtd` 确认）并拷贝至编译机：
+
+```bash
+# 在路由器 SSH 中执行（跳过坏块导出原厂槽位，请先用 cat /proc/mtd 核对分区号）
+nanddump --bb=skipbad -f /tmp/sr1010-slot.bin /dev/mtd4
+```
+
+2. **在编译机提取二级 U-Boot（`0x180000` B）与 512B 版本头**：
+
+```bash
+# 1) 前 1.5 MiB (12 * 128 KiB) 即原厂二级 U-Boot
+dd if=sr1010-slot.bin of=sr1010-uboot.bin bs=131072 count=12
+
+# 2) 按内部魔数定位并导出 512B 版本头模板（也可从自备原厂升级包同法提取）
+python3 -c '
+import pathlib
+d = pathlib.Path("sr1010-slot.bin").read_bytes()
+m = bytes.fromhex("333333336666666699999999cccccccc")
+i = d.find(m)
+assert i >= 0xF4, "version header magic not found"
+pathlib.Path("sr1010-header.bin").write_bytes(d[i - 0xF4 : i - 0xF4 + 0x200])
+print(f"extracted sr1010-header.bin from offset {i - 0xF4:#x}")
+'
+```
+
+3. **传入外部文件编译正式刷写包**：
+
+```bash
+SR1010_UBOOT_BIN=/path/to/sr1010-uboot.bin \
+SR1010_HEADER_BIN=/path/to/sr1010-header.bin \
+make -j$(nproc)
+```
+
+> 提示：`target/linux/zte/mkfw/sr1010-mkfw.py` 会在打包前自动校验 `sr1010-header.bin` 与 `sr1010-uboot.bin` 的长度、魔数及 CRC32；路径放在仓库目录之外，切勿提交到 Git 仓库。
 
 ---
 

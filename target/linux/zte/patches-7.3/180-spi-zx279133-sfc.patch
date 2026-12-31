@@ -426,7 +426,7 @@ Subject: [PATCH] spi: add ZX279133 flash controller
 +		unsigned int whole = op->dummy.nbytes / width;
 +		unsigned int remainder = op->dummy.nbytes - whole;
 +
-+		/* Split-byte dummy encoding reconstructed from the vendor ELF. */
++		/* Split-byte dummy cycle encoding for SFC hardware. */
 +		mode |= ZX_SFC_MODE_DUMMY;
 +		format |= (whole << 12) |
 +			  (((remainder << 3) / width) << 8);

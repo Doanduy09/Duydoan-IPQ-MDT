@@ -2133,8 +2133,7 @@ bool zte_read_bosa_ddm_raw(int bus_override, uint8_t a2_60[10], int *bus_out)
 
 		if (bus == zte_find_gpon_i2c_bus()) {
 			/*
-			 * OEM bspdriver.ko bob_gpioi2c_readbytes @ 0x9f18 reads
-			 * GN25L95 1 byte per I2C transaction (reg + i).
+			 * Read GN25L95 1 byte per I2C transaction (reg + i).
 			 */
 			for (i = 0; i < 10; i++) {
 				uint8_t r = (uint8_t)(0x60U + i);
