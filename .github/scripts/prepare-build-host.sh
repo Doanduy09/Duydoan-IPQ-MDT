@@ -155,3 +155,37 @@ mkdir -p "$REPORT_DIR"
 	"$LLVM_ROOT/bin/clang" --version
 } | tee "$REPORT_DIR/host-toolchains.txt"
 # [/VERIFIED-GOLDEN]
+
+# The kiddin9 snapshot (40c91b98) still points to the removed Open-Box v0.1.521.
+# Run after the optional package import and before defconfig scans the recipe.
+ob_mk=package/kiddin9-luci/luci-app-open-box/Makefile
+if [ -f "$ob_mk" ] && grep -Fxq 'PKG_VERSION:=0.1.521' "$ob_mk"; then
+    python3 - "$ob_mk" <<'PYOPENBOX'
+from pathlib import Path
+import sys
+
+path = Path(sys.argv[1])
+if path.resolve() != Path.cwd() / path:
+    raise SystemExit("Refusing to patch a symlinked Open-Box recipe")
+recipe = path.read_text(encoding="utf-8")
+pins = """OPENBOX_SHA_open-box-v0.1.533-linux-arm64-app.tar.gz:=7e89d487928acf62b41fb5695799abb5df9bd051999860543a30f39e59551256
+OPENBOX_SHA_open-box-v0.1.533-linux-arm64-geo.tar.gz:=7bda5aca788275c15715eede825ffbf28b491c497a7ae932a90c845d957c0f7e
+OPENBOX_SHA_open-box-v0.1.533-linux-arm64-kernel-mihomo.tar.gz:=9e4280f9a12cdd8d3481d171ec4cb9a82f4b76fa1910b724ec21076e04cc07aa
+OPENBOX_SHA_open-box-v0.1.533-linux-arm64-kernel.tar.gz:=0f9ea4a7c69ef0e88eac2d3b10cab73661dd06892b8a4fd3ce1dca617766a7f3
+OPENBOX_SHA_open-box-v0.1.533-linux-arm64.tar.gz:=25f18788af7a64b811e1d0644daa785756f629271a0c86a7f8091476bcc341b5
+OPENBOX_SHA_open-box-v0.1.533-linux-x64-app.tar.gz:=73d3f3325ca243d90d3dc4b0d23cdee770171e85686808bf6c2505ab7962dcf5
+OPENBOX_SHA_open-box-v0.1.533-linux-x64-geo.tar.gz:=118ef503c0079df25e5ea5dc05810b1d9f9e7a67a1ec17b00eb722427fbc6ecb
+OPENBOX_SHA_open-box-v0.1.533-linux-x64-kernel-mihomo.tar.gz:=4ee84b74391bcd48e45d3c0e7a7fa48439b5aa8c4daffba2ef81ec75d125b90b
+OPENBOX_SHA_open-box-v0.1.533-linux-x64-kernel.tar.gz:=1b7e39fa831c781fbef8461ee5d2046bb1c769dfe25541a2bc8dd43093609256
+OPENBOX_SHA_open-box-v0.1.533-linux-x64.tar.gz:=7ee690ab0f8bcf390f49bf1d7c9869b44f1253ac344c334be35f8caa83fec2af
+PKG_HASH:=$(OPENBOX_SHA_$(PKG_SOURCE))"""
+if recipe.count("PKG_HASH:=skip") != 1 or recipe.count("      HASH:=skip") != 3:
+    raise SystemExit("Unexpected Open-Box recipe; review download pins")
+recipe = recipe.replace("PKG_VERSION:=0.1.521\n", "PKG_VERSION:=0.1.533\n")
+recipe = recipe.replace("PKG_HASH:=skip", pins)
+# Download definitions go through make eval: defer FILE until the block is parsed.
+recipe = recipe.replace("      HASH:=skip", "      HASH:=$$(OPENBOX_SHA_$$(FILE))")
+path.write_text(recipe, encoding="utf-8")
+print(">> [IB] Pinned Open-Box v0.1.533 with SHA256 for x64 and arm64")
+PYOPENBOX
+fi
