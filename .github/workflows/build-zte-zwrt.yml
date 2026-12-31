@@ -305,8 +305,15 @@ jobs:
         env:
           DOANDUY_MODEM_REVISION: ${{ inputs.modem_revision }}
         run: |
+          grep -q '^src-git passwall_packages ' feeds.conf.default || echo 'src-git passwall_packages https://github.com/Openwrt-Passwall/openwrt-passwall-packages.git;main' >> feeds.conf.default
+          grep -q '^src-git passwall2 ' feeds.conf.default || echo 'src-git passwall2 https://github.com/Openwrt-Passwall/openwrt-passwall2.git;main' >> feeds.conf.default
           chmod +x scripts/ci-prepare.sh .github/scripts/*.sh
           ./scripts/ci-prepare.sh
+          if [ -f feeds/passwall2/luci-app-passwall2/Makefile ]; then
+            sed -i 's/select PACKAGE_nftables$/select PACKAGE_nftables-json/' feeds/passwall2/luci-app-passwall2/Makefile
+            ./scripts/feeds update -i passwall2
+            ./scripts/feeds install -a -p passwall2
+          fi
           for link in package/feeds/video/qt5base package/feeds/luci/luci-app-fwknopd; do
             if [ -L "$link" ]; then
               unlink "$link"
@@ -370,6 +377,8 @@ jobs:
             echo "# CONFIG_PACKAGE_sing-box is not set" >> .config
           fi
 
+          echo "CONFIG_PACKAGE_nftables-json=y" >> .config
+          echo "# CONFIG_PACKAGE_nftables-nojson is not set" >> .config
           echo "CONFIG_PACKAGE_luci-app-doanduy-modem=y" >> .config
           echo "# CONFIG_LUCI_LANG_zh_Hans is not set" >> .config
           echo "# CONFIG_PACKAGE_default-settings-chn is not set" >> .config
