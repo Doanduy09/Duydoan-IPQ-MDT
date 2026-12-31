@@ -147,7 +147,12 @@ if [ "$MODE" = "check" ]; then
             req="$req kmod-wwan kmod-mhi-bus kmod-mhi-pci-generic kmod-mhi-net kmod-mhi-wwan-ctrl kmod-mhi-wwan-mbim kmod-mtk-t7xx kmod-iosm kmod-usb-net-sierrawireless kmod-usb-serial-sierrawireless kmod-usb-serial-xr"
             ;;
         zte_npu)
-            req="$req firewall4 kmod-wwan kmod-mhi-bus kmod-mhi-pci-generic kmod-mhi-net kmod-mhi-wwan-ctrl kmod-mhi-wwan-mbim kmod-mtk-t7xx kmod-iosm kmod-usb-net-sierrawireless kmod-usb-serial-sierrawireless kmod-usb-serial-xr kmod-zte-npu kmod-zte-fnoffload zte-core"
+            if [ -d package/kernel/nnp ]; then
+                npu_req="kmod-nnp nnp-firmware"
+            else
+                npu_req="kmod-zte-npu kmod-zte-fnoffload"
+            fi
+            req="$req firewall4 kmod-wwan kmod-mhi-bus kmod-mhi-pci-generic kmod-mhi-net kmod-mhi-wwan-ctrl kmod-mhi-wwan-mbim kmod-mtk-t7xx kmod-iosm kmod-usb-net-sierrawireless kmod-usb-serial-sierrawireless kmod-usb-serial-xr $npu_req zte-core"
             if grep -Fxq 'CONFIG_PACKAGE_firewall=y' "$CFG"; then
                 echo "::error::Legacy firewall (fw3) conflicts with firewall4 on stack=$STACK!" >&2
                 exit 1
@@ -899,12 +904,21 @@ if grep -q '^CONFIG_TARGET_zte=y$' "$CFG"; then
 # CONFIG_PACKAGE_bridger is not set
 # CONFIG_PACKAGE_firewall is not set
 CONFIG_PACKAGE_firewall4=y
-CONFIG_PACKAGE_kmod-zte-npu=y
-CONFIG_PACKAGE_kmod-zte-fnoffload=y
 CONFIG_PACKAGE_zte-core=y
 CONFIG_PACKAGE_cpufreq=y
 CONFIG_PACKAGE_luci-app-cpufreq=y
 EOF
+  if [ -d package/kernel/nnp ]; then
+    cat << 'EOF' >> "$CFG"
+CONFIG_PACKAGE_kmod-nnp=y
+CONFIG_PACKAGE_nnp-firmware=y
+EOF
+  else
+    cat << 'EOF' >> "$CFG"
+CONFIG_PACKAGE_kmod-zte-npu=y
+CONFIG_PACKAGE_kmod-zte-fnoffload=y
+EOF
+  fi
 fi
 
 # ==============================================================================

@@ -366,11 +366,13 @@ jobs:
               (
                   "build-zte-zwrt.yml",
                   "zte-zwrt",
-                  2,
+                  4,
                   {"passwall": "both", "release": "true"},
                   [
                       "Duydoan-ZWRT-ZTE-ZX279133-",
                       "Duydoan-ZWRT-ZTE-ZX279133-Passwall-",
+                      "Duydoan-ZWRT-ZTE-ZX279132-",
+                      "Duydoan-ZWRT-ZTE-ZX279132-Passwall-",
                   ],
               ),
           ]
@@ -408,6 +410,8 @@ jobs:
               "Duydoan-WiFi7-QualcommBE-IPQ53xx-Passwall-",
               "Duydoan-ZWRT-ZTE-ZX279133-",
               "Duydoan-ZWRT-ZTE-ZX279133-Passwall-",
+              "Duydoan-ZWRT-ZTE-ZX279132-",
+              "Duydoan-ZWRT-ZTE-ZX279132-Passwall-",
           ]
           GENERATED_TAG_RE = re.compile(r"(.+-)\d{4}\.\d{2}\.\d{2}-\d{4}-r(\d+)-a(\d+)$")
           SHA40_RE = re.compile(r"^[0-9a-f]{40}$")

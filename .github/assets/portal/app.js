@@ -92,6 +92,7 @@
         { name: "[3-Utility] 01 - Publish Pending Fallback Releases", file: "publish-pending-fallbacks.yml", branch: "master", desc: "Phát hành bù các artifact release-fallback-* chưa kịp đăng" },
         { name: "[3-Utility] 02 - Bump Embedded Modem Suite Pin (6 Branches)", file: "bump-modem-pin.yml", branch: "master", desc: "Cập nhật đồng bộ commit luci-app-doanduy-modem trên cả 6 nhánh" },
         { name: "[3-Utility] 03 - Auto-Triage Issue & Flash Safety Hint", file: "issue-triage.yml", branch: "master", desc: "Tự động phân loại chip và nhắc cảnh báo nạp firmware an toàn trên Issues" },
+        { name: "[3-Utility] Build Recovery Bootloaders (MT798x DHCPD + ZTE ZWRT U-Boot)", file: "build-recovery-bootloaders.yml", branch: "master", desc: "Biên dịch tách biệt bộ U-Boot cứu hộ (Yuzhii0718/bl-mt798x-dhcpd + 11 ZTE fxfall/zwrt-uboot)" },
       ],
     },
   ];
@@ -99,6 +100,7 @@
 
   const state = {
     data: null,
+    bootloaders: Object.create(null),
     query: "",
     family: "all",
     passwall: "all",
@@ -923,6 +925,7 @@
         "Duydoan-Master-Airoha-EN7523": { prio: 2, target: "airoha/en7523", ibTag: "ib-Duydoan-Master-Airoha-EN7523" },
         "Duydoan-Master-Rockchip-ARMv8-All": { prio: 2, target: "rockchip/armv8", ibTag: "ib-Duydoan-Master-Rockchip-ARMv8-All" },
         "Duydoan-ZWRT-ZTE-ZX279133": { prio: 2, target: "zte/zx279133", ibTag: "ib-Duydoan-ZWRT-ZTE-ZX279133" },
+        "Duydoan-ZWRT-ZTE-ZX279132": { prio: 2, target: "zte/zx279132", ibTag: "ib-Duydoan-ZWRT-ZTE-ZX279132" },
         "Duydoan-WiFi7-QualcommBE-IPQ95xx": { prio: 3, target: "qualcommbe/ipq95xx", ibTag: "ib-Duydoan-WiFi7-QualcommBE-IPQ95xx" },
         "Duydoan-WiFi7-QualcommBE-IPQ53xx": { prio: 3, target: "qualcommbe/ipq53xx", ibTag: "ib-Duydoan-WiFi7-QualcommBE-IPQ53xx" },
       };
@@ -956,6 +959,36 @@
               href: "luci-builder/?" + qs.toString(),
               text: "Mở Tùy Chọn LuCI →",
             }),
+          ])
+        );
+      }
+
+      const blItems = Array.isArray(state.bootloaders?.[dev.pid]) ? state.bootloaders[dev.pid] : [];
+      if (blItems.length > 0) {
+        bodyChildren.push(
+          el("div", { class: "luci-builder-cta" }, [
+            el("div", { class: "luci-builder-cta-copy" }, [
+              el("strong", { text: "🛡️ U-Boot Cứu Hộ (Có DHCP / Dual-Slot A/B) — Tách biệt khỏi OTA" }),
+              el("p", {
+                text: blItems[0].warning || "Chỉ nạp thủ công qua mtd/installer. Không dùng qua Sysupgrade/OTA.",
+              }),
+            ]),
+            el(
+              "div",
+              { class: "variant-files" },
+              blItems.map((bi) => {
+                const href = safeUrl(bi.url);
+                if (!href) return null;
+                return el("a", {
+                  class: "luci-builder-cta-btn",
+                  href,
+                  target: "_blank",
+                  rel: "noopener noreferrer",
+                  title: `${bi.name} · SHA-256: ${bi.sha256 || ""}`,
+                  text: `${bi.label || bi.name} (${formatBytes(bi.size || 0)}) · ${String(bi.sha256 || "").slice(0, 8)}`,
+                });
+              }).filter(Boolean)
+            ),
           ])
         );
       }
@@ -1370,6 +1403,13 @@
       if (!resp.ok) throw new Error("HTTP " + resp.status);
       const data = await resp.json();
       state.data = data;
+      try {
+        const blResp = await fetch("data/recovery-bootloaders.json?v=" + encodeURIComponent(verQ), { cache: "no-cache" });
+        if (blResp.ok) {
+          const blData = await blResp.json();
+          if (blData && typeof blData.devices === "object" && blData.devices) state.bootloaders = blData.devices;
+        }
+      } catch (_) {}
       prepareIndex(data);
       renderTopDownloads();
       refreshLiveTotal();

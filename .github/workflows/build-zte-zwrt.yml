@@ -1,6 +1,6 @@
 name: "[1-Build] 07 - ZTE ONT & Router ZWRT (ZX279133 + ZX279132 | K7.3 NPU/PON)"
 
-run-name: "[1-Build] ZTE ONT & Router ZWRT · 39 Boards (K7.3 | PassWall=${{ inputs.passwall || 'both' }})"
+run-name: "[1-Build] ZTE ONT & Router ZWRT · 68 Boards (ZX279133 + ZX279132 | K7.3 | PassWall=${{ inputs.passwall || 'both' }})"
 
 on:
   # Driven nightly by .github/workflows/nightly-orchestrator.yml (18/20 slot-packed controller, release=true).
@@ -126,21 +126,26 @@ jobs:
           pw_opt = os.environ.get("PW_OPT", "both")
           pw_modes = [False, True] if pw_opt == "both" else [pw_opt == "true"]
           include = []
+          subtargets = [
+              ("zte-zx279133", "zte_zx279133_all.config", "bin/targets/zte/zx279133", "Duydoan-ZWRT-ZTE-ZX279133", "ZX279133", "57"),
+              ("zte-zx279132", "zte_zx279132_all.config", "bin/targets/zte/zx279132", "Duydoan-ZWRT-ZTE-ZX279132", "ZX279132", "11"),
+          ]
           for pw in pw_modes:
               badge = "[Có PassWall]" if pw else "[Không PassWall]"
               short_pw = "PassWall2" if pw else "Thuần"
-              tag_prefix = "Duydoan-ZWRT-ZTE-ZX279133-Passwall" if pw else "Duydoan-ZWRT-ZTE-ZX279133"
-              include.append({
-                  "id": "zte-zx279133",
-                  "ref": "zte-zwrt",
-                  "config": "zte_zx279133_all.config",
-                  "target_dir": "bin/targets/zte/zx279133",
-                  "passwall": pw,
-                  "title": f"ZTE ONT & Router ZWRT (ZX279133/132 · K7.3 NPU/PON · 39 Boards) {badge}",
-                  "job_title": f"[zte-zwrt] ZTE ZX279133/132 ZWRT (K7.3) {badge}",
-                  "tag_prefix": tag_prefix,
-                  "release_title": f"[K7.3 · ZTE ZWRT] ZX279133 / ZX279132 39 ONT & Router (F7005/F7015/F7615/G7615/G7715/SR1010/SR7420) · {short_pw}",
-              })
+              for sid, cfg, tdir, base_prefix, label, cnt in subtargets:
+                  tag_prefix = f"{base_prefix}-Passwall" if pw else base_prefix
+                  include.append({
+                      "id": sid,
+                      "ref": "zte-zwrt",
+                      "config": cfg,
+                      "target_dir": tdir,
+                      "passwall": pw,
+                      "title": f"ZTE ONT & Router ZWRT ({label} · K7.3 NPU/PON · {cnt} Boards) {badge}",
+                      "job_title": f"[zte-zwrt] ZTE {label} ZWRT (K7.3) {badge}",
+                      "tag_prefix": tag_prefix,
+                      "release_title": f"[K7.3 · ZTE ZWRT] {label} {cnt} ONT & Router · {short_pw}",
+                  })
           rep_idx = next((i for i, x in enumerate(include) if x.get("passwall")), 0)
           ccache_writer_by_id = {}
           for idx, it in enumerate(include):
@@ -509,7 +514,7 @@ jobs:
 
           # 5) Explicit stack kmod check + export REQUIRED_DEVICE_PROFILE
           bash .github/scripts/inject-common-kmods.sh .config --check --stack "$EXPECTED_BUILD_STACK"
-          INITRAMFS_ONLY_RE='^(zte_g100l-cu|zte_g100s-17n3|zte_g7611v2|star_sg659hz|zte_zxslc-sr7420)$'
+          INITRAMFS_ONLY_RE='^(zte_g100l-17n5|zte_g100l-cu(-nowifi)?|zte_g100s-17n3(-nowifi)?|zte_g7611v2(-nowifi)?|star_sg659hz(-nowifi)?|zte_zxslc-sr7420(-nowifi)?)$'
           grep -Ev "$INITRAMFS_ONLY_RE" /tmp/final_profiles.txt > /tmp/sysupgrade_profiles.txt || true
           grep -E "$INITRAMFS_ONLY_RE" /tmp/final_profiles.txt > /tmp/initramfs_profiles.txt || true
           REQ_CSV=$(paste -sd, /tmp/sysupgrade_profiles.txt)
@@ -517,8 +522,13 @@ jobs:
           echo "REQUIRED_DEVICE_PROFILE=$REQ_CSV" >> "$GITHUB_ENV"
           echo "REQUIRED_INITRAMFS_PROFILE=$REQ_INIT_CSV" >> "$GITHUB_ENV"
           echo ">> [PROFILE GATE] Enforcing $(wc -l < /tmp/sysupgrade_profiles.txt) sysupgrade + $(wc -l < /tmp/initramfs_profiles.txt) initramfs-only profile(s)"
-          for p in zte_f7005mv3 zte_f7615mv3 zte_g7615 zte_g7715v5 zte_zxslc-sr1010 star_sg350h; do
-            grep -Fxq "$p" /tmp/final_profiles.txt || { echo "::error::zte-zwrt missing $p" >&2; exit 1; }
+          if [ "${{ matrix.id }}" = "zte-zx279132" ]; then
+            KEY_PROFILES="zte_g100 zte_g301 zte_g7615 zte_g7615a"
+          else
+            KEY_PROFILES="zte_f7005mv3 zte_f7615mv3 zte_g7615tv2 zte_g7715v5 zte_g7716v6 zte_zxslc-sr1010 star_sg350h"
+          fi
+          for p in $KEY_PROFILES; do
+            grep -Fxq "$p" /tmp/final_profiles.txt || { echo "::error::zte-zwrt (${{ matrix.id }}) missing $p" >&2; exit 1; }
           done
           if ! grep -q '^CONFIG_PACKAGE_luci-app-doanduy-modem=y$' .config; then
             echo "::error::CRITICAL — luci-app-doanduy-modem=y dropped by make defconfig!" >&2
@@ -1172,7 +1182,7 @@ jobs:
           repo = os.environ["GH_REPO"]
           run_id = os.environ["RUN_ID"]
           run_att = os.environ["RUN_ATTEMPT"]
-          pat = re.compile(rf"^ib-stage-(Duydoan-ZWRT-ZTE-ZX279133)-r{re.escape(run_id)}-a{re.escape(run_att)}$")
+          pat = re.compile(rf"^ib-stage-(Duydoan-ZWRT-ZTE-ZX27913[23])-r{re.escape(run_id)}-a{re.escape(run_att)}$")
           import urllib.request, urllib.error
           art_env = os.environ.copy()
           fb_tok = (art_env.get("ART_TOKEN") or art_env.get("FALLBACK_GITHUB_TOKEN") or "").strip()
