@@ -1,22 +1,45 @@
 From: Doanduy09 <doanduy09@users.noreply.github.com>
-Subject: [PATCH] wifi: mt76: provide direct-TX fallback macros when mtk_wed.h lacks ZWRT caps
+Subject: [PATCH] wifi: mt76: provide static inline direct-TX fallbacks when mtk_wed.h lacks ZWRT caps
 
 Targets outside target/linux/zte (e.g. zx279128, zx279131) do not apply
 target/linux/zte/patches-7.3/282-net-mediatek-wed-generic-provider-caps.patch,
 so MTK_WED_CAP_DIRECT_WFDMA and the mtk_wed_device_direct_tx_* inline helpers
-are absent. Define the exact same no-op fallback macros strictly after
-<linux/soc/mediatek/mtk_wed.h> so dma.c/tx.c compile cleanly without altering
-native ZWRT WED targets where MTK_WED_CAP_DIRECT_WFDMA is defined.
+are absent. Provide typed static inline fallback stubs (with a forward
+declaration of struct mtk_wed_device) strictly after
+<linux/soc/mediatek/mtk_wed.h> so dma.c/tx.c compile cleanly under
+-Werror=unused-variable on ARM32/ARM64 without altering native ZWRT WED
+targets where MTK_WED_CAP_DIRECT_WFDMA is defined.
 
 --- a/mt76.h
 +++ b/mt76.h
-@@ -19,6 +19,10 @@
+@@ -19,6 +19,31 @@
  #include "airoha_offload.h"
  #endif
  #include <linux/soc/mediatek/mtk_wed.h>
 +#ifndef MTK_WED_CAP_DIRECT_WFDMA
-+#define mtk_wed_device_direct_tx_has_space(_dev, _ring) true
-+#define mtk_wed_device_direct_tx_enqueue(_dev, _ring, _txwi, _tlen, _sdma, _slen) (-ENODEV)
++struct mtk_wed_device;
++
++static inline bool
++mtk_wed_device_direct_tx_has_space(struct mtk_wed_device *dev, int ring)
++{
++	(void)dev;
++	(void)ring;
++	return true;
++}
++
++static inline int
++mtk_wed_device_direct_tx_enqueue(struct mtk_wed_device *dev, int ring,
++				 const void *txwi, u32 txwi_len,
++				 dma_addr_t skb_dma, u32 skb_len)
++{
++	(void)dev;
++	(void)ring;
++	(void)txwi;
++	(void)txwi_len;
++	(void)skb_dma;
++	(void)skb_len;
++	return -ENODEV;
++}
 +#endif
  #include <net/netlink.h>
  #include <net/mac80211.h>
