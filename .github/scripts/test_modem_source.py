@@ -10,7 +10,7 @@ import modem_source as m
 
 def choose(target="ipq807x", profile="xiaomi_ax3600", manager="doanduy",
            driver="auto", pw="false", mode="defconfig_only"):
-    return m.plan(target, profile, manager, driver, pw, mode)
+    return m.plan(target, profile, manager, driver=driver, passwall=pw, mode=mode)
 
 
 class ModemTests(unittest.TestCase):
@@ -22,10 +22,11 @@ class ModemTests(unittest.TestCase):
                 branches.add(p["branch"])
                 if p["branch"] == "master":
                     branches.add(choose(target, pw="true")["branch"])
-                req, ban = m.overlay(p)
-                self.assertFalse(req & ban)
+                req, rootfs_ban, hard_ban = m.overlay(p)
+                self.assertFalse(req & (rootfs_ban | hard_ban))
                 self.assertEqual(m.DM in req, manager == "doanduy")
-                self.assertTrue(m.LEGACY_CONFLICTS <= ban)
+                self.assertTrue(m.BASE_LEGACY_CONFLICTS <= hard_ban)
+                self.assertTrue(m.ALT_MODEM_CONFLICTS <= rootfs_ban)
         self.assertEqual(branches, set(m.REVISIONS))
 
     def test_invalid(self):
