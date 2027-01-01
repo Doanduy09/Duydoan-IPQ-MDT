@@ -49,9 +49,9 @@ MODEM_PROTO_NAMES = ("3g", "mbim", "modemmanager", "ncm", "qmi", "xmm")
 MODEM_PROTO_PACKAGES = {
     "mbim": ("umbim", "luci-proto-mbim", "wwan", "usb-modeswitch", "kmod-usb-net-cdc-mbim", "kmod-usb-wdm", "kmod-usb-serial-option", "kmod-usb-serial-wwan"),
     "modemmanager": ("modemmanager", "luci-proto-modemmanager", "usb-modeswitch", "kmod-usb-net-qmi-wwan", "kmod-usb-net-cdc-mbim", "kmod-usb-net-cdc-ncm", "kmod-usb-wdm", "kmod-usb-acm", "kmod-usb-serial-option", "kmod-usb-serial-wwan", "kmod-usb-serial-qualcomm"),
-    "xmm": ("xmm-modem", "luci-proto-xmm", "comgt", "usb-modeswitch", "kmod-usb-acm", "kmod-usb-serial-option", "kmod-usb-net-cdc-ncm", "kmod-usb-net-rndis"),
+    "xmm": ("xmm-modem", "luci-proto-xmm", "comgt", "chat", "usb-modeswitch", "kmod-usb-acm", "kmod-usb-serial-option", "kmod-usb-net-cdc-ncm", "kmod-usb-net-rndis"),
     "qmi": ("uqmi", "luci-proto-qmi", "wwan", "usb-modeswitch", "kmod-usb-net-qmi-wwan", "kmod-usb-wdm", "kmod-usb-serial-option", "kmod-usb-serial-wwan", "kmod-usb-serial-qualcomm"),
-    "ncm": ("comgt", "comgt-ncm", "luci-proto-ncm", "wwan", "usb-modeswitch", "kmod-usb-net-cdc-ncm", "kmod-usb-net-huawei-cdc-ncm", "kmod-usb-wdm", "kmod-usb-acm", "kmod-usb-serial-option", "kmod-usb-serial-wwan"),
+    "ncm": ("comgt", "chat", "comgt-ncm", "luci-proto-ncm", "wwan", "usb-modeswitch", "kmod-usb-net-cdc-ncm", "kmod-usb-net-huawei-cdc-ncm", "kmod-usb-wdm", "kmod-usb-acm", "kmod-usb-serial-option", "kmod-usb-serial-wwan"),
     "3g": ("comgt", "chat", "luci-proto-3g", "wwan", "usb-modeswitch", "kmod-ppp", "kmod-usb-serial-option", "kmod-usb-serial-wwan", "kmod-usb-serial-qualcomm", "kmod-usb-acm"),
 }
 PCIE_WWAN_TARGETS = {"ipq807x", "ipq60xx", "ipq50xx", "ipq53xx", "ipq95xx", "mt7981", "mt7986", "filogic", "mt7622", "armv8", "x86"}
