@@ -155,3 +155,40 @@ mkdir -p "$REPORT_DIR"
 	"$LLVM_ROOT/bin/clang" --version
 } | tee "$REPORT_DIR/host-toolchains.txt"
 # [/VERIFIED-GOLDEN]
+
+# kiddin9/op-packages 40c91b98 imports a retired Open-Box release. Pin only
+# that recipe after the optional import, before defconfig scans packages.
+ob_mk=package/kiddin9-luci/luci-app-open-box/Makefile
+if [ -f "$ob_mk" ] && grep -Fxq 'PKG_VERSION:=0.1.521' "$ob_mk"; then
+	python3 - "$ob_mk" <<'PYOPENBOX'
+import hashlib
+from pathlib import Path
+import sys
+
+path = Path(sys.argv[1])
+if path.resolve() != Path.cwd() / path:
+    raise SystemExit("Refusing to modify a symlinked Open-Box recipe")
+source = path.read_bytes()
+if hashlib.sha256(source).hexdigest() != 'abdc5fe19d1592debc9ab939f93736e37f2811b08cc99f5f3614f2ca49fcd24f':
+    raise SystemExit("Unexpected Open-Box 0.1.521 recipe; review download pins")
+
+# SHA256 of the versioned liandu2024/Open-Box v0.1.534 release assets.
+pins = '''OPENBOX_SHA_open-box-v0.1.534-linux-arm64.tar.gz:=0e10b36256c532273ec353c2c2679ff329332dafa385644c134daab5cd58072e
+OPENBOX_SHA_open-box-v0.1.534-linux-arm64-app.tar.gz:=286e6889ebc922b307a9160a9e55a5d81714e249932c3588d7e0e65b0ab41f09
+OPENBOX_SHA_open-box-v0.1.534-linux-arm64-geo.tar.gz:=eea760410c22ac60729cd074f5d107c2ab9f903274fbba0447ecaf3b63f173a4
+OPENBOX_SHA_open-box-v0.1.534-linux-arm64-kernel.tar.gz:=dbe6ebeafcc4a8727db50fd93e52d5f3d58917a3409e85fae499ab5a14cac955
+OPENBOX_SHA_open-box-v0.1.534-linux-arm64-kernel-mihomo.tar.gz:=79da75c101d67f9b144d0c4682a6b83cfe0bd6894745f7bc4b73ad7659df9106
+OPENBOX_SHA_open-box-v0.1.534-linux-x64.tar.gz:=9ed20760cd4e936a37df3e5b6ef0cd9570450f65ae8077742166e3613f1df89a
+OPENBOX_SHA_open-box-v0.1.534-linux-x64-app.tar.gz:=436cd385f07a18c24f060c8213374c38cd1d054195f7d7f3ed2683dedeec5774
+OPENBOX_SHA_open-box-v0.1.534-linux-x64-geo.tar.gz:=b0b6d385a8124ca3f80d9fda8d9a3c17adf3a5c814f35bb99d876ebe4c9e01df
+OPENBOX_SHA_open-box-v0.1.534-linux-x64-kernel.tar.gz:=2b5e49330d1776584fc3b1e0dbf2eda1433571e23b39a70ec9b24cbf70218d02
+OPENBOX_SHA_open-box-v0.1.534-linux-x64-kernel-mihomo.tar.gz:=a18de78943925b5fa7878de1256646a60c5b378200200ccc212a0656858d8e16
+PKG_HASH:=$(OPENBOX_SHA_$(PKG_SOURCE))'''
+recipe = source.decode().replace('PKG_VERSION:=0.1.521', 'PKG_VERSION:=0.1.534')
+recipe = recipe.replace('PKG_HASH:=skip', pins)
+# Defer each component's FILE lookup until make eval parses its Download block.
+recipe = recipe.replace('      HASH:=skip', '      HASH:=$$(OPENBOX_SHA_$$(FILE))')
+path.write_text(recipe, encoding='utf-8')
+print('>> [IB] Pinned Open-Box v0.1.534 with SHA256 for arm64 and x64')
+PYOPENBOX
+fi
