@@ -37,4 +37,13 @@ assert.equal(adv.auditSelection({ proxyCount: 1, totalKb: 200, lang: "vi" }).len
 const hit = adv.findInstantHit("NR3053", [{ id: "viettel_nr3053", name: "NR3053" }]);
 assert.equal(hit.id, "viettel_nr3053");
 
+const sp = adv.buildSmartPresets("mediatek/filogic", "vi");
+const sp5g = sp.find((x) => x.id === "modem5g");
+const spQos = sp.find((x) => x.id === "qos");
+const spClean = sp.find((x) => x.id === "clean");
+assert.deepEqual(sp5g.packages, []);
+assert.deepEqual(spClean.packages, []);
+assert.ok(spQos.packages.includes("luci-app-sqm"));
+assert.ok(!spQos.packages.includes("luci-app-nlbwmon"));
+
 console.log("[PASS] advisor.js unit tests (all assertions green)");

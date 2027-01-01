@@ -42,11 +42,11 @@ const IB_BATCH1_MAP = {
   "Duydoan-WiFi7-QualcommBE-IPQ53xx": { prio: 3, target: "qualcommbe/ipq53xx", ibTag: "ib-Duydoan-WiFi7-QualcommBE-IPQ53xx" },
 };
 const PRESETS = {
-  lite: ["luci-app-statistics", "luci-app-nlbwmon"],
-  mesh: ["luci-app-statistics", "luci-app-nlbwmon", "luci-app-iperf3-server", "luci-app-wolplus", "luci-app-sqm"],
+  lite: ["luci-app-wolplus", "luci-app-upnp"],
+  mesh: [],
   full: [
     "luci-app-statistics", "luci-app-nlbwmon", "luci-app-vnstat2",
-    "luci-app-iperf3-server", "luci-app-wolplus", "luci-app-sqm",
+    "luci-app-iperf3-server", "luci-app-wolplus",
     "luci-app-upnp", "luci-app-ddns", "luci-theme-design",
   ],
   clear: [],
@@ -429,13 +429,17 @@ function renderDefaultRoms() {
   }
 }
 
+function isEmptyBuildAllowed(modemMode, doanduyModules) {
+  return modemMode !== "doanduy" || Boolean(doanduyModules && doanduyModules !== "all");
+}
+
 let selectionKey = "";
 function renderSummary() {
   const { badIp, badHost, badWifiSsid, badWifiKey, privateWifi, net } = readNetwork();
-  const { modemMode, modemProtos, badModem } = (typeof readModemSelection === "function") ? readModemSelection() : { modemMode: "doanduy", modemProtos: [], badModem: false };
+  const { modemMode, modemProtos, badModem, doanduyModules } = (typeof readModemSelection === "function") ? readModemSelection() : { modemMode: "doanduy", modemProtos: [], badModem: false, doanduyModules: "all" };
   const anyBad = badIp || badHost || badWifiSsid || badWifiKey || badModem;
-  const allowEmpty = modemMode !== "doanduy";
-  const key = JSON.stringify([state.profile, state.ibTag, modemMode, modemProtos, ...state.selected]);
+  const allowEmpty = isEmptyBuildAllowed(modemMode, doanduyModules);
+  const key = JSON.stringify([state.profile, state.ibTag, modemMode, modemProtos, doanduyModules || "all", ...state.selected]);
   if (selectionKey && key !== selectionKey) {
     const live = document.getElementById("live-result");
     const wasWatching = Boolean(buildController);
@@ -488,6 +492,7 @@ function renderSummary() {
       presetBar.querySelectorAll(".is-smart").forEach((n) => n.remove());
       for (const sp of window.DDAdvisor.buildSmartPresets(tgt, lang)) {
         const btn = el("button", { type: "button", class: "preset-btn is-smart", text: sp.label });
+        btn.dataset.smartId = sp.id;
         btn.dataset.smartPkgs = sp.packages.join(",");
         presetBar.appendChild(btn);
       }
@@ -507,6 +512,12 @@ function renderSummary() {
   directBtn.disabled = Boolean(buildController) || anyBad || !!invalidPackages.length || (!chosen.length && !allowEmpty);
   ui("owner-issue").disabled = directBtn.disabled || privateWifi || !state.ibTag || (!chosen.length && !allowEmpty);
   if (invalidPackages.length || (!chosen.length && !allowEmpty) || !state.profile || anyBad) {
+    if (state.profile && !chosen.length && !allowEmpty && !anyBad && !invalidPackages.length) {
+      const compat = ui("compatibility");
+      if (compat && !compat.textContent.trim()) {
+        compat.append(note("Cấu hình DoanDuy 5G + Auto-Mesh chuẩn (0 gói ngoài) đã có sẵn ngay tại khung ROM mặc định ở trên — tải trực tiếp không cần chờ build, hoặc chọn kịch bản / tích thêm gói để đóng gói riêng."));
+      }
+    }
     reqEl.removeAttribute("href");
     cmdEl.textContent = "";
     reqEl.classList.add("hidden");
@@ -523,13 +534,18 @@ function renderSummary() {
     } else {
       const pkgSpec = spec || (allowEmpty ? "-" : "");
       const netCli = `${net.lan_ip ? ` -f lan_ip=${net.lan_ip}` : ""}${net.hostname ? ` -f hostname=${net.hostname}` : ""}`;
-      const modemCli = modemMode !== "doanduy" ? ` -f modem_mode=${modemMode}${modemMode === "proto" ? ` -f modem_protos=${modemProtos.join(",")}` : ""}` : "";
+      const modemCli = (modemMode !== "doanduy" ? ` -f modem_mode=${modemMode}${modemMode === "proto" ? ` -f modem_protos=${modemProtos.join(",")}` : ""}` : "") + (doanduyModules && doanduyModules !== "all" ? ` -f doanduy_modules=${doanduyModules}` : "");
       cmdEl.textContent = `gh workflow run custom-imagebuilder.yml --repo ${CATALOG_REPO} -f ib_tag=${state.ibTag} -f target=${state.target} -f profile=${state.profile} -f packages=${pkgSpec}${modemCli}${netCli}`;
       const issue = new URL(`https://github.com/${CATALOG_REPO}/issues/new`);
       const issueSpec = spec || "-";
       const modemLabel = modemMode === "doanduy" ? "DoanDuy Modem 5G" : modemMode === "none" ? "Không cài trình quản lý modem" : `Giao thức rời (${modemProtos.join(", ")})`;
-      const customModemLine = modemMode !== "doanduy"
-        ? `\nCustom-Modem: ${JSON.stringify(modemMode === "proto" ? { modem_mode: modemMode, modem_protos: modemProtos } : { modem_mode: modemMode })}`
+      const customModemPayload = {
+        ...(modemMode !== "doanduy" ? { modem_mode: modemMode } : {}),
+        ...(modemMode === "proto" ? { modem_protos: modemProtos } : {}),
+        ...(doanduyModules && doanduyModules !== "all" ? { doanduy_modules: doanduyModules } : {}),
+      };
+      const customModemLine = Object.keys(customModemPayload).length
+        ? `\nCustom-Modem: ${JSON.stringify(customModemPayload)}`
         : "";
       issue.searchParams.set("title", `Custom build ${state.profile} | ${state.ibTag} | ${state.target} | ${issueSpec}`);
       issue.searchParams.set("body", `Yêu cầu build ROM tùy biến cho **${state.deviceName || state.profile}** (\`${state.profile}\`).\n\n- ImageBuilder: \`${state.ibTag}\`\n- Target: \`${state.target}\`\n- Modem: \`${modemLabel}\`\n- Gói LuCI (${chosen.length}): \`${spec || "(trống)"}\`\n\n👉 Bấm **Create** / **Submit new issue** để GitHub Actions tự động đóng gói (~1–1.5 phút). Sau khi xong, bot sẽ gửi link tải \`.bin\` trực tiếp ngay tại Issue này.${customModemLine}`);
@@ -570,11 +586,22 @@ function isCustomAsset(asset) {
   return Boolean((asset.storage_backend === "r2") && /^https:\/\/[^/]+\/custom-roms\/[1-9][0-9]{4,19}\/[a-zA-Z0-9_+.-]+$/.test(url));
 }
 
-async function firmwareMatcher(profile, packages, getRun, modemMode = "doanduy", modemProtos = []) {
+async function firmwareMatcher(profile, packages, getRun, modemMode = "doanduy", modemProtos = [], doanduyModules = "all") {
   let expected;
   const labels = packages.map(name => name.replace(/^luci-app-/, "").replace(/^luci-/, ""));
-  if (modemMode !== "doanduy") {
-    const sig = `mode=${modemMode}|protos=${[...modemProtos].sort().join(",")}|pkgs=${[...packages].sort().join(",")}`;
+  const modsVal = String(doanduyModules || "all").trim().toLowerCase();
+  if (modemMode !== "doanduy" || modsVal !== "all") {
+    let mSig;
+    if (modsVal === "all") {
+      if (modemMode === "doanduy") mSig = "all";
+      else if (modemMode === "proto") mSig = "adshield,mwan,rf,sentinel,smarthome,sms";
+      else mSig = "adshield,mwan,sentinel,smarthome";
+    } else if (modsVal === "mesh" || modsVal === "none") {
+      mSig = "";
+    } else {
+      mSig = modsVal.split(",").map(s => s.trim()).filter(s => s && s !== "mesh").sort().join(",");
+    }
+    const sig = `mode=${modemMode}|protos=${[...modemProtos].sort().join(",")}|mods=${mSig}|pkgs=${[...packages].sort().join(",")}`;
     const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(sig));
     const hash = Array.from(new Uint8Array(digest, 0, 5), b => b.toString(16).padStart(2, "0")).join("");
     expected = `custom-${packages.length}pkgs-${hash}`;
@@ -619,9 +646,10 @@ function stopBuildWatcher() {
   clearInterval(countdownTimer);
   countdownTimer = null;
   const { badIp, badHost, badWifiSsid, badWifiKey, privateWifi } = readNetwork();
-  const { modemMode, badModem } = readModemSelection();
-  document.getElementById("direct-build").disabled = badIp || badHost || badWifiSsid || badWifiKey || badModem || !!invalidPackages.length || (!state.selected.size && modemMode === "doanduy");
-  ui("owner-issue").disabled = ui("direct-build").disabled || privateWifi || badModem || !state.ibTag || (!state.selected.size && modemMode === "doanduy");
+  const { modemMode, badModem, doanduyModules } = readModemSelection();
+  const allowEmpty = isEmptyBuildAllowed(modemMode, doanduyModules);
+  document.getElementById("direct-build").disabled = badIp || badHost || badWifiSsid || badWifiKey || badModem || !!invalidPackages.length || (!state.selected.size && !allowEmpty);
+  ui("owner-issue").disabled = ui("direct-build").disabled || privateWifi || badModem || !state.ibTag || (!state.selected.size && !allowEmpty);
   document.getElementById("wait-build").textContent = "Chờ & lấy link tải";
 }
 function fmtClock(sec) {
@@ -738,8 +766,8 @@ async function watchBuild(mode) {
   const { profile, target, ibTag } = state;
   const packages = [...state.selected];
   const { badIp, badHost, badWifiSsid, badWifiKey, privateWifi, net } = readNetwork();
-  const { modemMode, modemProtos, badModem } = (typeof readModemSelection === "function") ? readModemSelection() : { modemMode: "doanduy", modemProtos: [], badModem: false };
-  const allowEmpty = modemMode !== "doanduy";
+  const { modemMode, modemProtos, badModem, doanduyModules } = (typeof readModemSelection === "function") ? readModemSelection() : { modemMode: "doanduy", modemProtos: [], badModem: false, doanduyModules: "all" };
+  const allowEmpty = isEmptyBuildAllowed(modemMode, doanduyModules);
   if (privateWifi && mode !== "private_relay") mode = "private_relay";
   if (invalidPackages.length || badIp || badHost || badWifiSsid || badWifiKey || badModem || !profile || !target || !ibTag || (!packages.length && !allowEmpty) || !box ||
       document.getElementById("ib-select").value !== ibTag ||
@@ -754,6 +782,7 @@ async function watchBuild(mode) {
     profile, target, ib_tag: ibTag, packages,
     modem_mode: modemMode,
     ...(modemMode === "proto" ? { modem_protos: modemProtos.join(",") } : {}),
+    ...(doanduyModules && doanduyModules !== "all" ? { doanduy_modules: doanduyModules } : {}),
     ...net,
   };
   ui("owner-issue").disabled = true;
@@ -806,7 +835,7 @@ async function watchBuild(mode) {
 
   try {
     if (mode !== "private_relay") {
-      matches = await firmwareMatcher(profile, packages, () => runId, modemMode, modemProtos);
+      matches = await firmwareMatcher(profile, packages, () => runId, modemMode, modemProtos, doanduyModules || "all");
       signal.throwIfAborted();
     }
     if (mode === "private_relay") {
@@ -831,7 +860,12 @@ async function watchBuild(mode) {
       isLocalBackend = data.storage_backend === "local" || data.storage_backend === "r2";
       runUrl = (!isLocalBackend && runId) ? `https://github.com/${CATALOG_REPO}/actions/runs/${runId}` : "";
       if (data.cache_hit && Array.isArray(data.assets) && data.assets.length) {
-        const hitFws = data.assets.filter((a) => isCustomAsset(a) && /\.(bin|itb|ubi|ubin|img\.gz|img|trx|tar)$/i.test(a.name));
+        const hitPrefix = `doanduy-custom-${profile.toLowerCase()}-`;
+        const hitFws = data.assets.filter((a) => {
+          if (!isCustomAsset(a) || !/\.(bin|itb|ubi|ubin|img\.gz|img|trx|tar)$/i.test(a.name)) return false;
+          if (runId && matches) return matches(a);
+          return a.name.toLowerCase().startsWith(hitPrefix);
+        });
         if (hitFws.length) {
           stopBuildWatcher();
           const updated = [...(data.meta || []).filter(isCustomAsset), ...hitFws];
@@ -1402,6 +1436,16 @@ async function init() {
   document.getElementById("preset-bar").addEventListener("click", (e) => {
     const btn = e.target.closest(".preset-btn");
     if (!btn) return;
+    if (btn.dataset.preset === "mesh" && typeof window.applyDoanduyPreset === "function") {
+      window.applyDoanduyPreset("mesh", false);
+      setPackages([]);
+      return;
+    }
+    if (btn.dataset.smartId === "modem5g" && typeof window.applyDoanduyPreset === "function") {
+      window.applyDoanduyPreset("all", true);
+      setPackages([]);
+      return;
+    }
     const list = btn.dataset.smartPkgs !== undefined ? (btn.dataset.smartPkgs ? btn.dataset.smartPkgs.split(",") : []) : PRESETS[btn.dataset.preset];
     if (!list) return;
     const allowedSet = new Set(((state.catalog && state.catalog.packages) || []).map((p) => p.name));
@@ -1439,8 +1483,8 @@ async function init() {
   });
   updateTokenUi();
   document.getElementById("request").addEventListener("click", () => {
-    const mm = (typeof readModemSelection === "function") ? readModemSelection().modemMode : "doanduy";
-    if (state.ibTag && (state.selected.size || mm !== "doanduy")) startBuildWatcher();
+    const sel = (typeof readModemSelection === "function") ? readModemSelection() : { modemMode: "doanduy", doanduyModules: "all" };
+    if (state.ibTag && (state.selected.size || isEmptyBuildAllowed(sel.modemMode, sel.doanduyModules))) startBuildWatcher();
   });
   document.getElementById("wait-build").addEventListener("click", () => {
     if (pollTimer) {

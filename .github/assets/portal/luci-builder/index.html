@@ -6,10 +6,10 @@
   <title>Duydoan LuCI Customizer</title>
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self'; script-src 'self'; connect-src 'self' https://raw.githubusercontent.com https://api.github.com https://debian.tail4005ab.ts.net:10000; base-uri 'self'; form-action 'none';">
   <link rel="stylesheet" href="builder.css?v=20261225d">
-  <script src="tools.js?v=20270101a" defer></script>
-  <script src="../advisor.js?v=20261226a" defer></script>
-  <script src="builder.js?v=20270101a" defer></script>
-  <script type="module" src="../i18n.js?v=20261225d"></script>
+  <script src="tools.js?v=20270101b" defer></script>
+  <script src="../advisor.js?v=20270101b" defer></script>
+  <script src="builder.js?v=20270101b" defer></script>
+  <script type="module" src="../i18n.js?v=20270101b"></script>
 </head>
 <body>
   <header class="topbar">
@@ -63,6 +63,24 @@
           </div>
           <small id="modem-protos-error" class="is-flash-warn hidden" role="alert">Hãy chọn ít nhất 1 giao thức WWAN.</small>
         </div>
+        <div id="doanduy-modules-box" class="field">
+          <span>Kịch bản DoanDuy đi kèm (Mesh luôn bật · mặc định đầy đủ 100%)</span>
+          <div class="chk-row" id="doanduy-modules-row">
+            <label class="chk-pill checked is-locked" title="Lõi Auto-Mesh Đa Chip + NSS/HNAT/WED + Dual-Channel OTA (luôn bật trên mọi router)"><input type="checkbox" data-ddmod="mesh" checked disabled><span>🌐 Auto-Mesh + OTA (Nền tảng)</span></label>
+            <label class="chk-pill checked"><input type="checkbox" data-ddmod="mwan" checked><span>🚀 Gộp Băng Thông 2–14 WAN</span></label>
+            <label class="chk-pill checked"><input type="checkbox" data-ddmod="dialer" checked><span>📡 Quay Số 5G/LTE (06h–07h)</span></label>
+            <label class="chk-pill checked"><input type="checkbox" data-ddmod="sms" checked><span>📬 SIM, SMS &amp; Gia Hạn</span></label>
+            <label class="chk-pill checked"><input type="checkbox" data-ddmod="rf" checked><span>📶 Khóa Band/Cell &amp; AT</span></label>
+            <label class="chk-pill checked"><input type="checkbox" data-ddmod="adshield" checked><span>🛡️ AdShield &amp; Clean DNS</span></label>
+            <label class="chk-pill checked"><input type="checkbox" data-ddmod="smarthome" checked><span>🏠 Nhà Thông Minh</span></label>
+            <label class="chk-pill checked"><input type="checkbox" data-ddmod="sentinel" checked><span>🤖 Telegram AI, NVR &amp; Từ Xa</span></label>
+          </div>
+          <div class="presets" id="ddmod-presets">
+            <button type="button" class="preset-btn" data-ddpreset="all">Đầy đủ 100% (Mặc định)</button>
+            <button type="button" class="preset-btn" data-ddpreset="mesh">Node Mesh Thuần</button>
+            <button type="button" class="preset-btn" data-ddpreset="fiber">Gateway Cáp Quang</button>
+          </div>
+        </div>
         <label id="source-choice"><input type="checkbox" id="source-toggle"> <span>Build từ mã nguồn MDT</span></label>
         <details class="compact-details hidden" id="compare">
           <summary>So sánh hai bản ROM</summary>
@@ -113,7 +131,7 @@
               <div class="presets" id="preset-bar" role="group" aria-label="Chọn nhanh">
                 <button type="button" class="preset-btn" data-preset="lite">Nhẹ</button>
                 <button type="button" class="preset-btn" data-preset="mesh">Mesh</button>
-                <button type="button" class="preset-btn" data-preset="full">Đầy đủ (9)</button>
+                <button type="button" class="preset-btn" data-preset="full">Đầy đủ (8)</button>
                 <button type="button" class="preset-btn preset-clear" data-preset="clear">Xóa hết</button>
               </div>
             </div>

@@ -1,4 +1,4 @@
-import { english } from "./english.js?v=20261228a";
+import { english } from "./english.js?v=20270101b";
 
 const storageKey = "duydoan.portal.language";
 const attributes = ["placeholder", "title", "aria-label"];

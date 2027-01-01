@@ -33,6 +33,10 @@ SEEDS = {
     "x86": ("master", "x86_64", "x86_64"),
 }
 DM = "luci-app-doanduy-modem"
+DM_MESH = "luci-app-doanduy-mesh"
+DM_COMMON = "doanduy-modem-common"
+DOANDUY_OPTIONAL_MODULES = ("mwan", "dialer", "sms", "rf", "adshield", "smarthome", "sentinel")
+DOANDUY_WWAN_MODULES = frozenset(("dialer", "sms", "rf"))
 BASE_LEGACY_CONFLICTS = {"luci-app-qmodem", "qmodem", "luci-app-qmodem-next", "modem_scan", "ubus-at-daemon"}
 ALT_MODEM_CONFLICTS = {"modemmanager", "luci-proto-modemmanager", "xmm-modem", "luci-proto-xmm"}
 ALL_LUCI_PROTOS = frozenset((
@@ -97,12 +101,38 @@ def normalize_protos(manager, protos=""):
     return sorted(set(raw))
 
 
-def plan(target, profile, manager, protos="", driver="auto", passwall="false", mode="defconfig_only"):
+def plan(target, profile, manager, protos="", driver="auto", passwall="false", mode="defconfig_only", modules="all"):
     if target not in SEEDS or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.+-]{0,99}", profile):
         raise ValueError("Invalid target or device profile")
     if manager not in ("doanduy", "proto", "none") or mode not in ("defconfig_only", "build"):
         raise ValueError("Unknown manager or action")
     sel_protos = normalize_protos(manager, protos)
+    if isinstance(modules, (list, tuple, set)):
+        if len(modules) == 0:
+            raw_mods = ["mesh"]
+        else:
+            raw_mods = [str(x).strip().lower() for x in modules if str(x).strip()]
+    else:
+        raw_mods = [x.strip().lower() for x in re.split(r"[\s,]+", str(modules or "all")) if x.strip()]
+    if not raw_mods or raw_mods == ["all"]:
+        if manager == "doanduy":
+            sel_mods = "all"
+        elif manager == "proto":
+            sel_mods = tuple(m for m in DOANDUY_OPTIONAL_MODULES if m != "dialer")
+        else:
+            sel_mods = tuple(m for m in DOANDUY_OPTIONAL_MODULES if m not in DOANDUY_WWAN_MODULES)
+    elif raw_mods in (["mesh"], ["none"]):
+        sel_mods = ()
+    else:
+        bad_m = sorted(set(raw_mods) - (set(DOANDUY_OPTIONAL_MODULES) | {"mesh"}))
+        if bad_m:
+            raise ValueError(f"Unknown DoanDuy module(s): {bad_m}")
+        sel_mods = tuple(m for m in DOANDUY_OPTIONAL_MODULES if m in raw_mods)
+    if sel_mods != "all":
+        if manager == "proto" and "dialer" in sel_mods:
+            raise ValueError("Cannot select 'dialer' scenario together with manager='proto'.")
+        if manager == "none" and (set(sel_mods) & DOANDUY_WWAN_MODULES):
+            raise ValueError(f"Cannot select WWAN scenario(s) {sorted(set(sel_mods) & DOANDUY_WWAN_MODULES)} with manager='none'.")
     branch, seed, board = SEEDS[target]
     if passwall not in ("true", "false") or (passwall == "true" and branch != "master"):
         raise ValueError("PassWall selection requires a master target")
@@ -111,7 +141,7 @@ def plan(target, profile, manager, protos="", driver="auto", passwall="false", m
     if driver not in ("", "auto", "base"):
         raise ValueError("Custom modem driver selection has been removed")
     modem_key = manager if manager != "proto" else "proto-" + "-".join(sel_protos)
-    return dict(target=target, profile=profile, manager=manager, protos=sel_protos, modem_key=modem_key,
+    return dict(target=target, profile=profile, manager=manager, protos=sel_protos, modules=sel_mods, modem_key=modem_key,
                 driver="base", mode=mode, branch=branch, revision=REVISIONS[branch], seed=seed, board=board)
 
 
@@ -124,18 +154,33 @@ def packages(p):
         hard_excluded.add("xray-core")
     if p["branch"] == "qualcomm-nss-25.12":
         required.update("kmod-qca-nss-dp kmod-qca-nss-drv kmod-qca-nss-ecm kmod-qca-nss-drv-pppoe kmod-qca-nss-drv-bridge-mgr kmod-qca-nss-drv-vlan-mgr".split())
-    if p["manager"] == "doanduy":
+    if p["manager"] == "doanduy" and p.get("modules", "all") == "all":
         required.add(DM)
-    elif p["manager"] == "proto":
-        for pr in p["protos"]:
-            required.update(MODEM_PROTO_PACKAGES[pr])
-            if p["target"] in PCIE_WWAN_TARGETS:
-                required.update(PCIE_WWAN_KMODS[pr])
-        hard_excluded.update(({DM, "luci-i18n-doanduy-modem-vi"} | ALL_LUCI_PROTOS) - required)
-        rootfs_excluded = set(ALL_CELLULAR_FRONTENDS) - required
     else:
-        hard_excluded.update(WWAN_NONE_HARD_EXCLUDE)
-        rootfs_excluded.update(WWAN_NONE_HARD_EXCLUDE)
+        all_opt_pkgs = {f"luci-app-doanduy-{m}" for m in DOANDUY_OPTIONAL_MODULES}
+        if p.get("modules", "all") == "all":
+            if p["manager"] == "proto":
+                want_mods = tuple(m for m in DOANDUY_OPTIONAL_MODULES if m != "dialer")
+            else:
+                want_mods = tuple(m for m in DOANDUY_OPTIONAL_MODULES if m not in DOANDUY_WWAN_MODULES)
+        else:
+            want_mods = tuple(p["modules"])
+        want_mod_pkgs = {f"luci-app-doanduy-{m}" for m in want_mods}
+        if p["manager"] == "doanduy":
+            required.update({DM_MESH} | want_mod_pkgs)
+            hard_excluded.update({DM} | (all_opt_pkgs - want_mod_pkgs))
+        elif p["manager"] == "proto":
+            for pr in p["protos"]:
+                required.update(MODEM_PROTO_PACKAGES[pr])
+                if p["target"] in PCIE_WWAN_TARGETS:
+                    required.update(PCIE_WWAN_KMODS[pr])
+            required.update({DM_MESH} | want_mod_pkgs)
+            hard_excluded.update(({DM, "luci-i18n-doanduy-modem-vi", "luci-app-doanduy-dialer"} | ALL_LUCI_PROTOS | (all_opt_pkgs - want_mod_pkgs)) - required)
+            rootfs_excluded = set(ALL_CELLULAR_FRONTENDS) - required
+        else:
+            required.update({DM_MESH} | want_mod_pkgs)
+            hard_excluded.update(WWAN_NONE_HARD_EXCLUDE | (all_opt_pkgs - want_mod_pkgs))
+            rootfs_excluded.update(WWAN_NONE_HARD_EXCLUDE)
     return required, rootfs_excluded, hard_excluded
 
 

@@ -202,12 +202,12 @@
       {
         id: "modem5g",
         label: isEn ? "5G Modem" : "Modem 5G",
-        packages: ["luci-app-statistics", "luci-app-nlbwmon", "luci-app-wolplus"],
+        packages: [],
       },
       {
         id: "qos",
         label: isEn ? "Gaming / SQM" : "Giảm Ping / SQM",
-        packages: isSmall ? ["luci-app-sqm"] : ["luci-app-sqm", "luci-app-iperf3-server", "luci-app-nlbwmon"],
+        packages: isSmall ? ["luci-app-sqm"] : ["luci-app-sqm", "luci-app-iperf3-server"],
       },
       {
         id: "clean",

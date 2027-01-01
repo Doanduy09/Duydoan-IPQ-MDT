@@ -110,9 +110,7 @@ async function check(browser, width) {
   assert.match(await id("uci-preview").textContent(), /192\.168\.10\.1/);
   assert.equal(await id("modem-manager").inputValue(), "doanduy");
   await id("modem-manager").selectOption("none");
-  assert.ok(await build.isHidden());
-  await build.dispatchEvent("click");
-  assert.equal(posts.length, 0);
+  assert.ok(await build.isVisible());
   assert.match(await id("source-command").textContent(), /target=filogic .*manager=none .*mode=defconfig_only/);
   await id("source-passwall").check();
   await id("source-mode").selectOption("build");

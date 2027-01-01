@@ -43,6 +43,17 @@ function setPackages(tokens) {
 function checkSelection(totalKb) {
   const warnings = ui("compatibility");
   warnings.replaceChildren();
+  const { doanduyModules } = readModemSelection();
+  const hasMwan = doanduyModules === "all" || doanduyModules.split(",").includes("mwan");
+  if (state.selected.has("luci-app-sqm") || state.selected.has("luci-app-eqos")) {
+    warnings.append(note("SQM / EQoS chạy hàng đợi phần mềm (CAKE/HTB), có thể làm giảm hoặc tắt tăng tốc phần cứng PPE / HNAT+WED / NSS."));
+  }
+  if (state.selected.has("luci-app-dawn") || state.selected.has("luci-app-usteer")) {
+    warnings.append(note("DoanDuy Auto-Mesh Đa Chip (802.11k/v + L2 Roaming) đã tích hợp sẵn — không nên cài thêm DAWN / uSteer để tránh xung đột chuyển vùng."));
+  }
+  if (hasMwan && state.selected.has("luci-app-mwan3")) {
+    warnings.append(note("DoanDuy Gộp Băng Thông 2–14 WAN đang bật — cài thêm MWAN3 sẽ xung đột fwmark và bảng định tuyến."));
+  }
   for (const [group,apps] of Object.entries({
     DNS:["smartdns","adguardhome","mosdns"], SMB:["samba4","ksmbd"],
     Adblock:["adblock","adblock-fast","adguardhome"]
@@ -94,15 +105,74 @@ function compareImages() {
   }
 }
 
+function readDoanduyModules() {
+  const mode = ui("modem-manager")?.value || "doanduy";
+  const allBoxes = Array.from(document.querySelectorAll('#doanduy-modules-row input[type="checkbox"][data-ddmod]'))
+    .filter(cb => cb.dataset.ddmod !== "mesh");
+  const checked = allBoxes.filter(cb => !cb.disabled && cb.checked).map(cb => cb.dataset.ddmod);
+  const maxAllowed = allBoxes.filter(cb => !cb.disabled).map(cb => cb.dataset.ddmod);
+  if (mode === "doanduy" && checked.length === maxAllowed.length) return "all";
+  if (mode === "proto" && checked.length === maxAllowed.length) return "all";
+  if (mode === "none" && checked.length === maxAllowed.length) return "all";
+  return checked.length ? ["mesh", ...checked].join(",") : "mesh";
+}
+
+function syncDoanduyModuleLocks() {
+  const mode = ui("modem-manager")?.value || "doanduy";
+  document.querySelectorAll('#doanduy-modules-row input[type="checkbox"][data-ddmod]').forEach(cb => {
+    const k = cb.dataset.ddmod;
+    const pill = cb.closest(".chk-pill");
+    if (k === "mesh") {
+      cb.checked = true;
+      cb.disabled = true;
+      if (pill) pill.classList.add("checked", "is-locked");
+      return;
+    }
+    const lockedByMode = (mode === "proto" && k === "dialer") || (mode === "none" && ["dialer", "sms", "rf"].includes(k));
+    if (lockedByMode) {
+      cb.checked = false;
+      cb.disabled = true;
+      if (pill) { pill.classList.remove("checked"); pill.classList.add("is-disabled"); }
+    } else {
+      if (cb.disabled) cb.checked = true;
+      cb.disabled = false;
+      if (pill) { pill.classList.remove("is-disabled"); pill.classList.toggle("checked", cb.checked); }
+    }
+  });
+}
+
 function readModemSelection() {
   const modemMode = ui("modem-manager")?.value || "doanduy";
-  if (modemMode !== "proto") return { modemMode, modemProtos: [], badModem: false };
+  const doanduyModules = readDoanduyModules();
+  if (modemMode !== "proto") return { modemMode, modemProtos: [], badModem: false, doanduyModules };
   const protos = Array.from(document.querySelectorAll('#modem-protos-row input[type="checkbox"][data-proto]'))
     .filter(cb => cb.checked)
     .map(cb => cb.dataset.proto)
     .sort();
-  return { modemMode, modemProtos: protos, badModem: protos.length === 0 };
+  return { modemMode, modemProtos: protos, badModem: protos.length === 0, doanduyModules };
 }
+
+function applyDoanduyPreset(p, forceDoanduyManager = false) {
+  if (forceDoanduyManager) {
+    const mm = ui("modem-manager");
+    if (mm && mm.value !== "doanduy") {
+      mm.value = "doanduy";
+      const box = ui("modem-protos-box");
+      if (box) box.classList.add("hidden");
+      syncDoanduyModuleLocks();
+    }
+  }
+  const want = p === "all" ? null : p === "mesh" ? new Set() : new Set(["mwan", "adshield"]);
+  document.querySelectorAll('#doanduy-modules-row input[type="checkbox"][data-ddmod]').forEach(cb => {
+    if (cb.disabled || cb.dataset.ddmod === "mesh") return;
+    cb.checked = want === null ? true : want.has(cb.dataset.ddmod);
+    const pill = cb.closest(".chk-pill");
+    if (pill) pill.classList.toggle("checked", cb.checked);
+  });
+  renderSource();
+  if (typeof renderSummary === "function") renderSummary();
+}
+window.applyDoanduyPreset = applyDoanduyPreset;
 
 function initTools() {
   for (const id of ["modem-manager","source-toggle","source-passwall","source-mode"]) {
@@ -110,11 +180,33 @@ function initTools() {
       if (id === "modem-manager") {
         const box = ui("modem-protos-box");
         if (box) box.classList.toggle("hidden", ui("modem-manager").value !== "proto");
+        syncDoanduyModuleLocks();
       }
       renderSource();
       if (typeof renderSummary === "function") renderSummary();
     };
   }
+  const ddModRow = ui("doanduy-modules-row");
+  if (ddModRow) {
+    ddModRow.addEventListener("change", (e) => {
+      const cb = e.target;
+      if (cb && cb.matches && cb.matches('input[type="checkbox"][data-ddmod]')) {
+        const pill = cb.closest(".chk-pill");
+        if (pill) pill.classList.toggle("checked", cb.checked);
+      }
+      renderSource();
+      if (typeof renderSummary === "function") renderSummary();
+    });
+  }
+  const ddPresets = ui("ddmod-presets");
+  if (ddPresets) {
+    ddPresets.addEventListener("click", (e) => {
+      const btn = e.target.closest(".preset-btn");
+      if (!btn || !btn.dataset.ddpreset) return;
+      applyDoanduyPreset(btn.dataset.ddpreset, false);
+    });
+  }
+  syncDoanduyModuleLocks();
   const protosRow = ui("modem-protos-row");
   if (protosRow) {
     protosRow.addEventListener("change", () => {
@@ -201,7 +293,7 @@ function sourceBuild() {
 }
 
 function renderSource() {
-  const { modemMode: manager, modemProtos, badModem } = readModemSelection();
+  const { modemMode: manager, modemProtos, badModem, doanduyModules } = readModemSelection();
   const box = ui("modem-protos-box");
   if (box) box.classList.toggle("hidden", manager !== "proto");
   const err = ui("modem-protos-error");
@@ -243,6 +335,7 @@ function renderSource() {
   }
   const options = {target, profile:state.profile, manager,
     ...(manager === "proto" ? {protos:modemProtos.join(",")} : {}),
+    ...(doanduyModules && doanduyModules !== "all" ? {modules:doanduyModules} : {}),
     passwall:master && ui("source-passwall").checked, mode:ui("source-mode").value};
   ui("source-command").textContent = "gh workflow run modem-source.yml -R Doanduy09/Duydoan-IPQ-MDT --ref master " +
     Object.entries(options).map(([name,value])=>"-f "+name+"="+value).join(" ");

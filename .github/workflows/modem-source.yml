@@ -23,6 +23,11 @@ on:
         type: string
         default: ""
         required: false
+      modules:
+        description: "Mesh-first DoanDuy scenarios (all or comma-separated: mesh,mwan,dialer,sms,rf,adshield,smarthome,sentinel)"
+        type: string
+        default: "all"
+        required: false
       passwall:
         description: "Use master-passwall (master targets only)"
         type: choice
