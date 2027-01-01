@@ -504,7 +504,7 @@ function renderSummary() {
   const directBtn = document.getElementById("direct-build");
   const waitBtn = document.getElementById("wait-build");
   const copyBtn = document.getElementById("copy");
-  directBtn.disabled = Boolean(buildController) || anyBad || !!invalidPackages.length;
+  directBtn.disabled = Boolean(buildController) || anyBad || !!invalidPackages.length || (!chosen.length && !allowEmpty);
   ui("owner-issue").disabled = directBtn.disabled || privateWifi || !state.ibTag || (!chosen.length && !allowEmpty);
   if (invalidPackages.length || (!chosen.length && !allowEmpty) || !state.profile || anyBad) {
     reqEl.removeAttribute("href");
@@ -521,9 +521,10 @@ function renderSummary() {
       cmdEl.textContent = "# Chế độ Wi-Fi riêng tư: khóa xuất CLI/Issue/GitHub công khai. Hãy bấm Build ROM.";
       reqEl.removeAttribute("href");
     } else {
+      const pkgSpec = spec || (allowEmpty ? "-" : "");
       const netCli = `${net.lan_ip ? ` -f lan_ip=${net.lan_ip}` : ""}${net.hostname ? ` -f hostname=${net.hostname}` : ""}`;
       const modemCli = modemMode !== "doanduy" ? ` -f modem_mode=${modemMode}${modemMode === "proto" ? ` -f modem_protos=${modemProtos.join(",")}` : ""}` : "";
-      cmdEl.textContent = `gh workflow run custom-imagebuilder.yml --repo ${CATALOG_REPO} -f ib_tag=${state.ibTag} -f target=${state.target} -f profile=${state.profile} -f packages=${spec}${modemCli}${netCli}`;
+      cmdEl.textContent = `gh workflow run custom-imagebuilder.yml --repo ${CATALOG_REPO} -f ib_tag=${state.ibTag} -f target=${state.target} -f profile=${state.profile} -f packages=${pkgSpec}${modemCli}${netCli}`;
       const issue = new URL(`https://github.com/${CATALOG_REPO}/issues/new`);
       const issueSpec = spec || "-";
       const modemLabel = modemMode === "doanduy" ? "DoanDuy Modem 5G" : modemMode === "none" ? "Không cài trình quản lý modem" : `Giao thức rời (${modemProtos.join(", ")})`;
@@ -619,7 +620,7 @@ function stopBuildWatcher() {
   countdownTimer = null;
   const { badIp, badHost, badWifiSsid, badWifiKey, privateWifi } = readNetwork();
   const { modemMode, badModem } = readModemSelection();
-  document.getElementById("direct-build").disabled = badIp || badHost || badWifiSsid || badWifiKey || badModem || !!invalidPackages.length;
+  document.getElementById("direct-build").disabled = badIp || badHost || badWifiSsid || badWifiKey || badModem || !!invalidPackages.length || (!state.selected.size && modemMode === "doanduy");
   ui("owner-issue").disabled = ui("direct-build").disabled || privateWifi || badModem || !state.ibTag || (!state.selected.size && modemMode === "doanduy");
   document.getElementById("wait-build").textContent = "Chờ & lấy link tải";
 }
@@ -758,7 +759,7 @@ async function watchBuild(mode) {
   ui("owner-issue").disabled = true;
   ui("sent-config").classList.remove("hidden");
   ui("sent-config").replaceChildren(note("Cấu hình lúc gửi"), el("code", {
-    text: [profile, ibTag, packages.join(", "), net.lan_ip || "192.168.1.1", readNetwork().host, privateWifi ? "Wi-Fi: PRIVATE (đã ẩn)" : ""].filter(Boolean).join(" · "),
+    text: [profile, ibTag, modemMode === "none" ? "Không dùng modem" : modemMode === "proto" ? "WWAN: " + modemProtos.join(",") : "DoanDuy Modem", packages.join(", ") || "0 gói", net.lan_ip || "192.168.1.1", readNetwork().host, privateWifi ? "Wi-Fi: PRIVATE (đã ẩn)" : ""].filter(Boolean).join(" · "),
   }));
   let runId = "";
   let runUrl = mode === "relay" ? "" : CUSTOM_WORKFLOW_URL;
@@ -820,7 +821,7 @@ async function watchBuild(mode) {
       const data = mode === "relay"
         ? await request(`${BUILD_RELAY_URL}/build`, inputs)
         : await request(`${api}/actions/workflows/custom-imagebuilder.yml/dispatches`, {
-            ref: "main", inputs: { ...inputs, packages: packages.join(",") },
+            ref: "main", inputs: { ...inputs, packages: packages.join(",") || (allowEmpty ? "-" : "") },
           });
       if (signal.aborted) return;
       if (mode === "relay" && !data.ok) throw new Error("Thiếu xác nhận từ máy build");
