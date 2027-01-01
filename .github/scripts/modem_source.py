@@ -10,12 +10,12 @@ import sys
 
 # Pinned because branch-specific package selections and feed locks change together.
 REVISIONS = {
-    "master": "d695cb4c1e602c3affe37084b8d6a0dcc08c7aca",
-    "master-passwall": "e4fa4de68a0855a0f6f030b13f671424ea2e40f9",
-    "qualcomm-nss-25.12": "d68eacaead90f774bf6426ba5bf0b8732fd60447",
-    "filogic-wed-25.12": "fdf2b2764bf343c951287be4b1f13bb5bd409961",
-    "qualcommbe-wifi7": "b2740bc48a390ebc719ee9dc46cda2ca5ef1c2c3",
-    "rockchip": "5c0c8450f229da31b6d4a5b0f8291abcc1e97b42",
+    "master": "f4a7553de881125742ce712e664e800e8041562f",
+    "master-passwall": "5762757bd26b2f0c689b3a618b66a0933925404a",
+    "qualcomm-nss-25.12": "524042f80d0e490eb5e33316242b11f9881e1633",
+    "filogic-wed-25.12": "ddd4522072caae6d607f2da4bfafa03e648c69d1",
+    "qualcommbe-wifi7": "60c22eb0c3cb8f32c339e9a2a7c9409751603f66",
+    "rockchip": "ca47779c53d99fec5389805785d9d73c7409920d",
 }
 SEEDS = {
     "ipq807x": ("qualcomm-nss-25.12", "qualcomm_ipq807x_nss", "qualcommax_ipq807x"),
