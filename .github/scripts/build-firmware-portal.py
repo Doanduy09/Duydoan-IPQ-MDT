@@ -3032,6 +3032,22 @@ def main() -> int:
             html_txt = re.sub(r'src="advisor\.js(?:\?v=[^"]*)?"', f'src="advisor.js?v={ah}-{dh}"', html_txt)
         idx_html.write_text(html_txt, encoding="utf-8")
 
+    lb_html = out_dir / "luci-builder" / "index.html"
+    if lb_html.is_file():
+        lb_txt = lb_html.read_text(encoding="utf-8")
+        lb_assets = [
+            (r'href="builder\.css(?:\?v=[^"]*)?"', out_dir / "luci-builder" / "builder.css", 'href="builder.css?v={h}-{dh}"'),
+            (r'src="tools\.js(?:\?v=[^"]*)?"', out_dir / "luci-builder" / "tools.js", 'src="tools.js?v={h}-{dh}"'),
+            (r'src="\.\./advisor\.js(?:\?v=[^"]*)?"', out_dir / "advisor.js", 'src="../advisor.js?v={h}-{dh}"'),
+            (r'src="builder\.js(?:\?v=[^"]*)?"', out_dir / "luci-builder" / "builder.js", 'src="builder.js?v={h}-{dh}"'),
+            (r'src="\.\./i18n\.js(?:\?v=[^"]*)?"', out_dir / "i18n.js", 'src="../i18n.js?v={h}-{dh}"'),
+        ]
+        for pat, fpath, repl_fmt in lb_assets:
+            if fpath.is_file():
+                fh = hashlib.sha256(fpath.read_bytes()).hexdigest()[:10]
+                lb_txt = re.sub(pat, repl_fmt.format(h=fh, dh=dh), lb_txt)
+        lb_html.write_text(lb_txt, encoding="utf-8")
+
     st = dataset["stats"]
     print(
         f">> Built {data_path} ({len(data_text) // 1024} KB): "

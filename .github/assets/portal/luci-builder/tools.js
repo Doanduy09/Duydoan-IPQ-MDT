@@ -112,7 +112,7 @@ function initTools() {
     ui(action+"-kit").onclick = ()=>{
       const key="kit:"+state.profile+":"+state.ibTag;
       const result=ui("kit-result");
-      if (!state.profile || !state.ibTag) return result.textContent="Chọn router để bắt đầu";
+      if (!state.profile || !state.ibTag || state.ibTag.startsWith("direct:")) return result.textContent="Thiết bị này dùng ROM đóng gói sẵn ở mục ROM mặc định.";
       try {
         if (action==="save") {
           if (!state.selected.size || invalidPackages.length) return result.textContent="Hãy chọn gói hợp lệ.";

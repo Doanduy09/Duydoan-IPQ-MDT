@@ -41,6 +41,23 @@ const IB_BATCH1_MAP = {
   "Duydoan-WiFi7-QualcommBE-IPQ95xx": { prio: 3, target: "qualcommbe/ipq95xx", ibTag: "ib-Duydoan-WiFi7-QualcommBE-IPQ95xx" },
   "Duydoan-WiFi7-QualcommBE-IPQ53xx": { prio: 3, target: "qualcommbe/ipq53xx", ibTag: "ib-Duydoan-WiFi7-QualcommBE-IPQ53xx" },
 };
+const DIRECT_ROM_TARGETS = {
+  "Duydoan-Broadcom-BCM6755": "bcm6755/generic",
+  "Duydoan-ZWRT-ZTE-ZX279133": "zx279133/generic",
+  "Duydoan-ZWRT-ZTE-ZX279132": "zx279132/generic",
+  "Duydoan-ZWRT-ZTE-ZX279131": "zx279131/generic",
+  "Duydoan-ZWRT-ZTE-ZX279128": "zx279128/generic",
+  "Duydoan-OpenONU-Airoha-AN7581": "airoha/an7581",
+  "Duydoan-OpenONU-Airoha-AN7583": "airoha/an7583",
+  "Duydoan-OpenONU-Realtek-RTL9617C": "realtek/rtl9617c",
+  "Duydoan-OpenONU-Broadcom-BCM685xx": "brcmbca/bcm6858",
+  "Duydoan-Master-Broadcom-BCM4908": "bcm4908/generic",
+  "Duydoan-Master-Siflower-SF21": "siflower/sf21",
+  "Duydoan-Master-Qualcomm-IPQ806x": "ipq806x/generic",
+  "Duydoan-5GCPE-ZLT-X28": "mt6890/generic",
+  "Duydoan-MTWifi-Padavanonly-Extra": "mediatek/filogic-2410",
+};
+const BUILDER_VER = (document.querySelector('script[src*="builder.js?v="]')?.src.split("?v=")[1]) || String(Math.floor(Date.now() / 60000));
 const PRESETS = {
   lite: ["luci-app-statistics", "luci-app-nlbwmon"],
   mesh: ["luci-app-statistics", "luci-app-nlbwmon", "luci-app-iperf3-server", "luci-app-wolplus", "luci-app-sqm"],
@@ -348,12 +365,15 @@ function deviceBranches(dev) {
     if (!g?.key || !b.f?.length) continue;
     const base = g.key.replace(/-Passwall$/, "").replace(/^Duydoan-Master-Passwall-/, "Duydoan-Master-");
     const ib = IB_BATCH1_MAP[base];
-    if (!ib || ALLOWED_IB_TAGS[ib.ibTag] !== ib.target) continue;
-    if (!byTag.has(ib.ibTag)) {
+    const fallbackTarget = DIRECT_ROM_TARGETS[base] || String(g.target || `${g.family || "direct"}/${base.split("-").pop().toLowerCase()}`);
+    const entry = (ib && ALLOWED_IB_TAGS[ib.ibTag] === ib.target)
+      ? { ...ib, noIb: false }
+      : { prio: 9, target: fallbackTarget, ibTag: `direct:${base}`, noIb: true };
+    if (!byTag.has(entry.ibTag)) {
       const label = [g.short_label || base, "Kernel " + g.kernel].join(" · ");
-      byTag.set(ib.ibTag, { ...ib, label, roms: [] });
+      byTag.set(entry.ibTag, { ...entry, label, roms: [] });
     }
-    byTag.get(ib.ibTag).roms.push({ b, g });
+    byTag.get(entry.ibTag).roms.push({ b, g });
   }
   return [...byTag.values()].sort((a, b) => a.prio - b.prio);
 }
@@ -401,12 +421,16 @@ function renderDefaultRoms() {
     const isPw = Boolean(g.passwall);
     const title = isPw ? "🛡️ ROM có PassWall 2" : "⚪ ROM Thuần (Không PassWall)";
     const meta = [g.short_label || g.branch, g.build_date, g.modem_version ? `Modem ${g.modem_version}` : ""].filter(Boolean).join(" · ");
-    const files = (b.f || []).slice().sort((x, y) => Number(y[1] === "sysupgrade") - Number(x[1] === "sysupgrade"));
+    const prio = { sysupgrade: 0, factory: 1, ubi: 2, initramfs: 3, recovery: 4, kit: 5 };
+    const files = (b.f || []).slice().sort((x, y) => (prio[x[1]] ?? 9) - (prio[y[1]] ?? 9));
     const links = files.map((f) => {
       const [fname, ftype, fsize] = f;
       const lbl = ftype === "sysupgrade" ? `Sysupgrade (${fmtBytesMb(fsize)})`
+        : ftype === "factory" ? `${/\.bin$/i.test(fname) ? "Factory .bin" : "Factory"} (${fmtBytesMb(fsize)})`
+        : ftype === "ubi" ? `${String(fname).toLowerCase().includes("mtd0-rootfs") ? "Full UBI / MTD0 .bin" : "UBI Image"} (${fmtBytesMb(fsize)})`
         : ftype === "initramfs" ? `Initramfs (${fmtBytesMb(fsize)})`
-        : ftype === "factory" ? `Factory (${fmtBytesMb(fsize)})`
+        : ftype === "recovery" ? `Recovery (${fmtBytesMb(fsize)})`
+        : ftype === "kit" ? `Hybrid Kit (${fmtBytesMb(fsize)})`
         : `${ftype} (${fmtBytesMb(fsize)})`;
       return el("a", {
         class: "default-dl-btn" + (ftype === "sysupgrade" ? "" : " is-alt"),
@@ -502,8 +526,25 @@ function renderSummary() {
   const directBtn = document.getElementById("direct-build");
   const waitBtn = document.getElementById("wait-build");
   const copyBtn = document.getElementById("copy");
+  const isIbSupported = Boolean(ALLOWED_IB_TAGS[state.ibTag]);
+  const isDirectOnly = Boolean(state.profile) && !isIbSupported && state.profile !== "jdcloud_re-cs-02";
+  if (isDirectOnly) {
+    directBtn.disabled = true;
+    directBtn.classList.add("hidden");
+    ui("owner-issue").disabled = true;
+    copyBtn.disabled = true;
+    reqEl.removeAttribute("href");
+    reqEl.classList.add("hidden");
+    if (waitBtn) waitBtn.classList.add("hidden");
+    cmdEl.textContent = "# Thiết bị này chưa hỗ trợ đóng gói thêm gói qua ImageBuilder — hãy tải trực tiếp tệp ROM .bin đóng gói sẵn ở mục ROM mặc định phía trên.";
+    if (storageEl && storageEl.classList.contains("hidden")) {
+      storageEl.classList.remove("hidden", "is-flash-warn");
+      storageEl.textContent = "ℹ️ Thiết bị này chưa hỗ trợ đóng gói thêm gói qua ImageBuilder — hãy tải trực tiếp tệp ROM .bin đóng gói sẵn ở mục ROM mặc định phía trên.";
+    }
+    return;
+  }
   directBtn.disabled = Boolean(buildController) || anyBad || !!invalidPackages.length;
-  ui("owner-issue").disabled = directBtn.disabled || privateWifi || !state.ibTag || !chosen.length;
+  ui("owner-issue").disabled = directBtn.disabled || privateWifi || !isIbSupported || !chosen.length;
   if (invalidPackages.length || !chosen.length || !state.profile || anyBad) {
     reqEl.removeAttribute("href");
     cmdEl.textContent = "";
@@ -602,8 +643,9 @@ function stopBuildWatcher() {
   clearInterval(countdownTimer);
   countdownTimer = null;
   const { badIp, badHost } = readNetwork();
-  document.getElementById("direct-build").disabled = badIp || badHost || !!invalidPackages.length;
-  ui("owner-issue").disabled = ui("direct-build").disabled || !state.ibTag || !state.selected.size;
+  const isIbSupported = Boolean(ALLOWED_IB_TAGS[state.ibTag]);
+  document.getElementById("direct-build").disabled = badIp || badHost || !!invalidPackages.length || !isIbSupported;
+  ui("owner-issue").disabled = ui("direct-build").disabled || !isIbSupported || !state.selected.size;
   document.getElementById("wait-build").textContent = "Chờ & lấy link tải";
 }
 function fmtClock(sec) {
@@ -721,7 +763,7 @@ async function watchBuild(mode) {
   const packages = [...state.selected];
   const { badIp, badHost, badWifiSsid, badWifiKey, privateWifi, net } = readNetwork();
   if (privateWifi && mode !== "private_relay") mode = "private_relay";
-  if (invalidPackages.length || badIp || badHost || badWifiSsid || badWifiKey || !profile || !target || !ibTag || !packages.length || !box ||
+  if (invalidPackages.length || badIp || badHost || badWifiSsid || badWifiKey || !profile || !target || !ibTag || !ALLOWED_IB_TAGS[ibTag] || !packages.length || !box ||
       document.getElementById("ib-select").value !== ibTag ||
       document.getElementById("device-select").value !== profile) return;
   stopBuildWatcher();
@@ -1068,7 +1110,8 @@ function applySelectedDevice(dev, updateUrl = true, branch = dev.branches[0]) {
       const u = new URL(window.location.href);
       u.searchParams.set("profile", dev.pid);
       u.searchParams.set("target", state.target);
-      u.searchParams.set("ib_tag", state.ibTag);
+      if (ALLOWED_IB_TAGS[state.ibTag]) u.searchParams.set("ib_tag", state.ibTag);
+      else u.searchParams.delete("ib_tag");
       window.history.replaceState(null, "", u.toString());
     } catch (_) {}
   }
@@ -1429,8 +1472,8 @@ async function init() {
   renderUciPreview();
 
   const [catRes, devRes] = await Promise.allSettled([
-    fetch("catalog.json", { cache: "no-cache" }),
-    fetch("../data/devices.json", { cache: "no-cache" }),
+    fetch(`catalog.json?v=${encodeURIComponent(BUILDER_VER)}`, { cache: "no-cache" }),
+    fetch(`../data/devices.json?v=${encodeURIComponent(BUILDER_VER)}`, { cache: "no-cache" }),
   ]);
 
   if (devRes.status === "fulfilled" && devRes.value.ok) {
@@ -1541,7 +1584,7 @@ function initLiveStats() {
     const a = e.target && e.target.closest ? e.target.closest("a[href]") : null;
     if (!a) return;
     const low = String(a.getAttribute("href") || "").toLowerCase();
-    if (!/\.(bin|itb|ubi|ubin|img\.gz|img|trx|tar)(\?|$)/.test(low)) return;
+    if (!/\.(bin|itb|ubi|ubin|img\.gz|img|trx|tar|squashfs)(\?|$)/.test(low)) return;
     let kind = "";
     if (low.includes("duydoan-luci-catalog/releases/download/") || low.includes("/public-dl/") || low.includes("/custom-roms/")) kind = "custom";
     else if (low.includes("duydoan-ipq-mdt/releases/download/")) kind = (low.includes("passwall") && !low.includes("nopasswall")) ? "pw2" : "clean";
@@ -1603,18 +1646,18 @@ async function loadTopDevices() {
     let devicesData = null;
     try {
       const cached = JSON.parse(localStorage.getItem(TOP_DEVICES_CACHE_KEY) || "null");
-      if (cached && Date.now() - Number(cached.ts || 0) < TOP_DEVICES_TTL_MS && Array.isArray(cached.devs)) {
+      if (cached && cached.ver === BUILDER_VER && Date.now() - Number(cached.ts || 0) < TOP_DEVICES_TTL_MS && Array.isArray(cached.devs)) {
         devicesData = cached.devs;
       }
     } catch (_) {}
     if (!devicesData) {
-      const res = await fetch("../data/devices.json", { cache: "no-cache" });
+      const res = await fetch(`../data/devices.json?v=${encodeURIComponent(BUILDER_VER)}`, { cache: "no-cache" });
       if (!res.ok) return;
       const json = await res.json();
       devicesData = Array.isArray(json && json.devices)
         ? json.devices.map((d) => ({ id: d.id, pid: d.pid, dl: Number(d.dl || 0), pdl: Number(d.pdl || 0) }))
         : [];
-      try { localStorage.setItem(TOP_DEVICES_CACHE_KEY, JSON.stringify({ ts: Date.now(), devs: devicesData })); } catch (_) {}
+      try { localStorage.setItem(TOP_DEVICES_CACHE_KEY, JSON.stringify({ ver: BUILDER_VER, ts: Date.now(), devs: devicesData })); } catch (_) {}
     }
     const items = devicesData
       .map((d) => {

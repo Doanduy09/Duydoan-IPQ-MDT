@@ -40,11 +40,17 @@
     { id: "legacy-x86", label: "MT7621 / IPQ40 / x86" },
     { id: "airoha", label: "Airoha EN7523 (K6.18)" },
     { id: "zte-zwrt", label: "ZTE ONT ZWRT (K7.3)" },
+    { id: "broadcom-hybrid", label: "Broadcom BCM6755 (RG-MA2820)" },
+    { id: "openonu-pon", label: "OpenONU PON 10G/2.5G (K7.4)" },
+    { id: "master-extra", label: "BCM4908 / SF21 / IPQ806x" },
+    { id: "filogic-2410", label: "Filogic 24.10 (mt_wifi)" },
+    { id: "5g-cpe-hybrid", label: "5G CPE MT6890 (ZLT X28)" },
   ];
 
   const QUICK_DEVICES = [
     "NR3053",
     "32X6",
+    "RG-MA2820",
     "AX3000T",
     "TUF-AX6000",
     "BE7000",
@@ -85,15 +91,15 @@
     {
       tier: "Tầng 2 · Hệ Thống & Điều Phối Tự Động (5 Workflows)",
       items: [
-        { name: "[2-System] 01 - Lịch Build Tự Động Hằng Đêm (Nightly Orchestrator)", file: "nightly-orchestrator.yml", branch: "master", desc: "Chạy 23:37 ICT hằng đêm, chia 18/20 slot build đủ 26/26 nhóm ROM" },
+        { name: "[2-System] 01 - Lịch Build Tự Động Hằng Đêm (Nightly Orchestrator)", file: "nightly-orchestrator.yml", branch: "master", desc: "Chạy 23:37 ICT hằng đêm, chia 18/20 slot build đủ 47/47 nhóm ROM" },
         { name: "[2-System] 02 - Sync Upstream ImmortalWrt (SNAPSHOT K6.18)", file: "sync-immortalwrt.yml", branch: "master", desc: "Trial-Before-Push đồng bộ nguồn ImmortalWrt mà bảo toàn toàn bộ cấu hình Doanduy" },
         { name: "[2-System] 03 - Auto-Clean & Release Purge", file: "Auto-Clean.yml", branch: "master", desc: "Giữ 2 bản mới nhất/nhóm, gắn nhãn Rollback, dọn cache/artifact & cập nhật Portal" },
-        { name: "[2-System] 04 - Firmware Finder & Device Portal (GitHub Pages)", file: "firmware-finder-pages.yml", branch: "master", desc: "Tổng hợp thiết bị từ 26 Release mới nhất lên trang Tìm Kiếm & Mục Lục OTA" },
+        { name: "[2-System] 04 - Firmware Finder & Device Portal (GitHub Pages)", file: "firmware-finder-pages.yml", branch: "master", desc: "Tổng hợp thiết bị từ 47 Release mới nhất lên trang Tìm Kiếm & Mục Lục OTA" },
         { name: "[2-System] 05 - Security & Upstream Drift Watch (25.12 / LEDE)", file: "security-drift-watch.yml", branch: "master", desc: "Theo dõi cập nhật bảo mật định kỳ Chủ Nhật hằng tuần" },
       ],
     },
     {
-      tier: "Tầng 3 · Tiện Ích & Hỗ Trợ (3 Workflows)",
+      tier: "Tầng 3 · Tiện Ích & Hỗ Trợ (4 Workflows)",
       items: [
         { name: "[3-Utility] 01 - Publish Pending Fallback Releases", file: "publish-pending-fallbacks.yml", branch: "master", desc: "Phát hành bù các artifact release-fallback-* chưa kịp đăng" },
         { name: "[3-Utility] 02 - Bump Embedded Modem Suite Pin (6 Branches)", file: "bump-modem-pin.yml", branch: "master", desc: "Cập nhật đồng bộ commit luci-app-doanduy-modem trên cả 6 nhánh" },
@@ -1460,6 +1466,19 @@
       document.getElementById("footer-updated").textContent =
         "Dữ liệu tự động đồng bộ từ GitHub Releases lúc: " + formatVietnamTime(data.generated_at);
 
+      const relBanner = document.getElementById("releases-info-banner");
+      if (relBanner && Array.isArray(data.groups) && data.groups.length > 0) {
+        const famCnt = new Set(data.groups.map((g) => g.family).filter(Boolean)).size;
+        relBanner.replaceChildren(
+          el("strong", { text: "Mục lục các nhóm firmware chính thức:" }),
+          document.createTextNode(` Toàn bộ ${data.groups.length} nhóm ROM được gom gọn theo ${famCnt} dòng chip, tách rõ `),
+          el("strong", { text: "Bản Mới Nhất" }),
+          document.createTextNode(" và "),
+          el("strong", { text: "⏪ Bản Rollback" }),
+          document.createTextNode(" (tự động đồng bộ ngay sau mỗi đợt build).")
+        );
+      }
+
       const rbBanner = document.getElementById("rebuild-banner");
       if (isRebuilding) {
         rbBanner.textContent = "";
@@ -1601,7 +1620,7 @@
       if (!a) return;
       const href = String(a.getAttribute("href") || "");
       const low = href.toLowerCase();
-      if (!/\.(bin|itb|ubi|img\.gz)(\?|$)/.test(low)) return;
+      if (!/\.(bin|itb|ubi|img\.gz|squashfs)(\?|$)/.test(low)) return;
       let kind = "";
       if (low.includes("duydoan-luci-catalog/releases/download/")) kind = "custom";
       else if (low.includes("duydoan-ipq-mdt/releases/download/")) {
