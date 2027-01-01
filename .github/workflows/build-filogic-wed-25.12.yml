@@ -468,6 +468,36 @@ jobs:
                           shutil.rmtree(mosdns_feed)
                           shutil.copytree(mosdns_src, mosdns_feed, symlinks=True)
                           print(f">> [IB] Replaced feeds/packages/net/mosdns with binary-only {repo}@{commit[:8]}/mosdns (prevents /etc/init.d/mosdns apk clash)")
+              ob_dir = dest_root / "luci-app-open-box"
+              ob_mk = ob_dir / "Makefile"
+              if ob_mk.is_file():
+                  import json, os, re, urllib.request
+                  ob_ok = False
+                  headers = {"Accept": "application/vnd.github+json", "User-Agent": "duydoan-openbox-pin"}
+                  if os.environ.get("GH_TOKEN"):
+                      headers["Authorization"] = f"Bearer {os.environ['GH_TOKEN']}"
+                  try:
+                      req = urllib.request.Request("https://api.github.com/repos/liandu2024/Open-Box/releases?per_page=5", headers=headers)
+                      with urllib.request.urlopen(req, timeout=15) as resp:
+                          rels = json.loads(resp.read().decode("utf-8", errors="replace"))
+                      for rel in rels:
+                          if rel.get("draft"):
+                              continue
+                          ver = str(rel.get("tag_name") or "").lstrip("v").strip()
+                          anames = {str(a.get("name") or "") for a in (rel.get("assets") or [])}
+                          if ver and f"open-box-v{ver}-linux-arm64.tar.gz" in anames and f"open-box-v{ver}-linux-x64.tar.gz" in anames:
+                              mk_txt = ob_mk.read_text(encoding="utf-8")
+                              mk_txt, n_sub = re.subn(r"(?m)^PKG_VERSION:=.*$", f"PKG_VERSION:={ver}", mk_txt, count=1)
+                              if n_sub == 1:
+                                  ob_mk.write_text(mk_txt, encoding="utf-8", newline="\n")
+                                  print(f">> [IB] Resolved live luci-app-open-box PKG_VERSION:={ver}")
+                                  ob_ok = True
+                                  break
+                  except Exception as exc:
+                      print(f"::warning::[IB] Open-Box release lookup failed: {exc}")
+                  if not ob_ok:
+                      shutil.rmtree(ob_dir)
+                      print("::warning::[IB] Removed luci-app-open-box due to missing upstream release tarball")
           PYEOF
             rm -rf tmp/.packageinfo tmp/info
             sed -i -E '/^CONFIG_IB(=|_STANDALONE=)|^# CONFIG_IB(_STANDALONE)? is not set/d' .config
@@ -475,7 +505,13 @@ jobs:
               echo "CONFIG_IB=y"
               echo "CONFIG_IB_STANDALONE=y"
             } >> .config
+            rm -f dl/open-box-v0.1.521-* /mnt/build_wrt/dl/open-box-v0.1.521-* 2>/dev/null || true
             for pkg in luci-compat luci-app-statistics luci-app-nlbwmon luci-app-vnstat2 luci-app-iperf3-server luci-app-wolplus luci-app-timewol luci-app-sqm luci-app-upnp luci-app-ddns luci-app-wol luci-app-ttyd luci-app-zerotier luci-theme-design luci-app-adblock luci-app-banip luci-app-mwan3 luci-app-ksmbd luci-app-diskman luci-proto-wireguard luci-app-adguardhome luci-app-homeproxy luci-app-passwall luci-app-openclash luci-app-xray luci-app-v2raya-nextgen luci-app-hijpass luci-app-open-box luci-app-nikki luci-app-momo luci-app-meow luci-app-clashoo luci-app-ssr-plus luci-app-fchomo luci-app-smartdns luci-app-adblock-fast luci-app-tailscale-community luci-app-frpc luci-app-frps luci-app-cloudflared luci-app-watchcat luci-app-usteer luci-app-dawn luci-app-aria2 luci-app-transmission luci-app-samba4 luci-app-hd-idle luci-app-filebrowser luci-app-openlist luci-app-arpbind luci-app-autoreboot luci-app-ramfree luci-app-netdata luci-theme-material luci-app-mosdns luci-app-socat luci-app-lucky luci-app-filetransfer luci-app-fileassistant luci-theme-alpha luci-theme-kucat; do
+              if [ "$pkg" = "luci-app-open-box" ] && [ ! -d package/kiddin9-luci/luci-app-open-box ]; then
+                sed -i -E "/^(CONFIG_PACKAGE_luci-app-open-box=|# CONFIG_PACKAGE_luci-app-open-box is not set)/d" .config
+                echo "# CONFIG_PACKAGE_luci-app-open-box is not set" >> .config
+                  continue
+              fi
               if ! grep -qx "CONFIG_PACKAGE_${pkg}=y" .config; then
                 sed -i -E "/^(CONFIG_PACKAGE_${pkg}=|# CONFIG_PACKAGE_${pkg} is not set)/d" .config
                 echo "CONFIG_PACKAGE_${pkg}=m" >> .config

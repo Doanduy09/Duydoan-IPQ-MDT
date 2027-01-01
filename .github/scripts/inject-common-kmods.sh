@@ -1107,9 +1107,19 @@ if [ "$STRIP_WWAN" = "1" ]; then
   done
 elif [ "$ALLOW_ALT_MODEM" != "1" ]; then
   # Default DoanDuy cellular dialers/frontends + ImageBuilder =m pool (no silent feed skips; lean_16m keeps =m pool too)
-  for _dp in atinout umbim uqmi sms-tool picocom comgt comgt-ncm chat wwan luci-proto-qmi luci-proto-mbim luci-proto-ncm adb adb-enablemodem; do
+  for _dp in atinout umbim uqmi sms-tool picocom comgt comgt-ncm chat wwan luci-proto-qmi luci-proto-mbim luci-proto-ncm; do
     grep -qE "^CONFIG_PACKAGE_${_dp}=y$" "$CFG" || echo "CONFIG_PACKAGE_${_dp}=y" >> "$CFG"
   done
+  if [ "$LEAN_16M" = "1" ] || grep -q '^CONFIG_TARGET_ramips_mt7621=y$' "$CFG"; then
+    for _ap in adb adb-enablemodem; do
+      sed -i "/^CONFIG_PACKAGE_${_ap}=/d; /^# CONFIG_PACKAGE_${_ap} is not set$/d" "$CFG"
+      echo "# CONFIG_PACKAGE_${_ap} is not set" >> "$CFG"
+    done
+  else
+    for _ap in adb adb-enablemodem; do
+      grep -qE "^CONFIG_PACKAGE_${_ap}=y$" "$CFG" || echo "CONFIG_PACKAGE_${_ap}=y" >> "$CFG"
+    done
+  fi
   for _mp in xmm-modem luci-proto-xmm luci-proto-3g comgt-directip modemmanager luci-proto-modemmanager; do
     grep -qE "^CONFIG_PACKAGE_${_mp}=[ym]$" "$CFG" || echo "CONFIG_PACKAGE_${_mp}=m" >> "$CFG"
   done
