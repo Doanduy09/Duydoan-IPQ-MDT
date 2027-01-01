@@ -74,7 +74,7 @@
         { name: "[1-Build] 05 - Master PassWall2 (Filogic + MT7622 + IPQ50xx + MT7621 + IPQ40xx + x86 | K6.18)", file: "build-master-passwall.yml", branch: "master-passwall", desc: "Bản PassWall 2 Sing-Box Kernel 6.18 cho Filogic, MT7622, IPQ50xx, MT7621, IPQ40xx, x86-64" },
         { name: "[1-Build] 06 - Rockchip ARMv8 (71 Boards | K6.18)", file: "build-rockchip.yml", branch: "rockchip", desc: "71 bo mạch NanoPi R2S..R6S/R28S/R76S, Orange Pi 5+, Radxa, HINLINK" },
         { name: "[1-Build] 07 - ZTE ONT & Router ZWRT (ZX279133 + ZX279132 | K7.3 NPU/PON)", file: "build-zte-zwrt.yml", branch: "zte-zwrt", desc: "68 thiết bị ZTE/Skyworth/Star/CMCC ONT & Router (57 ZX279133 + 11 ZX279132) nền fxfall/ZWRT K7.3" },
-        { name: "[1-Build] 08 - Ruijie RG-MA2820(T) Hybrid OpenWrt (Broadcom BCM6755)", file: "build-bcm6755-rg-ma2820.yml", branch: "master", desc: "Broadcom BCM6755 / BCM947622: CFE RAM-Recovery K6.18 + Bộ đóng gói Hybrid 10 giây (RGOS 4.1.52)" },
+        { name: "[1-Build] 08 - Ruijie RG-MA2820(T) Hybrid OpenWrt (Broadcom BCM6755)", file: "build-bcm6755-rg-ma2820.yml", branch: "master", desc: "Broadcom BCM6755 / BCM947622: Xuất trực tiếp ROM .bin (factory-web.bin & mtd0-rootfs.bin 37MB / 263-LEB) + A/B system.squashfs + CFE Recovery K6.18" },
         { name: "[1-Build] 09 - OpenONU 10G/2.5G PON Gateways (AN7581/83 + RTL9617C + BCM685xx | K7.4)", file: "build-openonu-pon.yml", branch: "master", desc: "28 mẫu quang 10G/2.5G Zero-Blob (Nokia XG-040G, FiberHome, VSOL, Youhua, Tianyi TEWA-1108V)" },
         { name: "[1-Build] 10 - ZTE ZWRT Extra (ZX279131 4 ONTs + ZX279128 Z500 | K7.3)", file: "build-zte-extra.yml", branch: "zte-zwrt", desc: "Ruijie T60G, ZTE F4610U, F7610M0, F7610U (ZX279131) & ZTE ZXHN Z500 (ZX279128 8MiB lean)" },
         { name: "[1-Build] 11 - Master Extra (BCM4908 + Siflower SF21 + IPQ806x | K6.18)", file: "build-master-extra.yml", branch: "master", desc: "42 bo: ASUS GT-AX6000, Netgear RAXE500/R7800, Banana Pi BPI-RV2, Linksys EA8500..." },
@@ -310,7 +310,7 @@
     return normText(s).replace(/[^\p{L}\p{N}]+/gu, "");
   }
 
-  const PRIMARY_FILE_TYPES = new Set(["sysupgrade", "factory", "kit", "sdcard", "combined-efi", "combined", "kernel", "rootfs"]);
+  const PRIMARY_FILE_TYPES = new Set(["sysupgrade", "factory", "ubi", "kit", "sdcard", "combined-efi", "combined", "kernel", "rootfs"]);
 
   function formatFlashTemplate(tpl, stockFile, upgFile) {
     return String(tpl || "")
@@ -475,6 +475,7 @@
     const map = {
       sysupgrade: "Sysupgrade (Nâng cấp)",
       factory: "Factory (Cài lần đầu)",
+      ubi: "Full UBI / MTD0 (.bin)",
       sdcard: "SD Card (Thẻ TF)",
       "combined-efi": "UEFI (x86)",
       combined: "BIOS (x86)",
@@ -794,9 +795,14 @@
     }
 
     const step1SuffixLow = dev && dev.flash && dev.flash.s ? String(dev.flash.s).toLowerCase() : "";
-    const isPrimaryForDev = (f) =>
-      PRIMARY_FILE_TYPES.has(f[1]) ||
-      (step1SuffixLow && !step1SuffixLow.includes(" ") && String(f[0]).toLowerCase().endsWith(step1SuffixLow));
+    const hasDirectBin = build.f.some((x) => x[1] === "factory" || x[1] === "ubi");
+    const isPrimaryForDev = (f) => {
+      if (f[1] === "kit" && hasDirectBin) return false;
+      return (
+        PRIMARY_FILE_TYPES.has(f[1]) ||
+        (step1SuffixLow && !step1SuffixLow.includes(" ") && String(f[0]).toLowerCase().endsWith(step1SuffixLow))
+      );
+    };
     const primaryList = build.f.filter(isPrimaryForDev);
     const extraList = build.f.filter((f) => !isPrimaryForDev(f));
     const filesNodes = [];

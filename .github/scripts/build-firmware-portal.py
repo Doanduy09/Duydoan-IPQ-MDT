@@ -804,7 +804,8 @@ FILE_TYPE_PRIORITY = {
     "combined-efi": 1,
     "combined": 2,
     "factory": 3,
-    "kit": 3,
+    "ubi": 3,
+    "kit": 4,
     "sdcard": 4,
     "recovery": 5,
     "initramfs": 6,
@@ -1745,11 +1746,12 @@ def build_flash_and_warnings(
             profile = "ruijie_rg_ma2820t_ready"
             stock_hint = _short_file_hint(fac_file, pid) or "web.bin"
             upg_hint = _short_file_hint(upg_file, pid) or "system.squashfs"
+            critical = "Đã đóng gói sẵn 2 bản ROM .bin nạp trực tiếp (chuẩn 263 LEBs / 296 PEBs = 37 MiB): (1) *-squashfs-factory-web.bin nạp thẳng từ Web UI AP_RGOS 11.9(4) gốc; (2) *-mtd0-rootfs.bin (38,797,312 B) nạp thẳng phân vùng mtd0 qua CFE / ubiformat / mạch nạp. CHỈ nạp cho RG-MA2820(T) — TUYỆT ĐỐI KHÔNG nạp lên RG-MA2820B R5.2.9 và giữ nguyên phân vùng data MTD gốc."
         else:
             profile = "ruijie_rg_ma2820t_hybrid"
             stock_hint = pick_hint("kit", fallback="hybrid-kit.tar.gz")
             upg_hint = "rg-ma2820t-*-system.squashfs"
-        critical = "Bản Hybrid Broadcom BCM6755 (googlesky/RG-MA2820-OpenWrt-Community): CHỈ dùng stock donor AP_RGOS 11.9(4) đúng của RG-MA2820(T) để repack — TUYỆT ĐỐI KHÔNG dùng firmware RG-MA2820B R5.2.9 (lệch kích thước filestruct). Nên boot thử RAM trước và giữ cáp UART 3.3V khi chuyển đổi lần đầu."
+            critical = "Bản Hybrid Broadcom BCM6755 (googlesky/RG-MA2820-OpenWrt-Community): CHỈ dùng stock donor AP_RGOS 11.9(4) đúng của RG-MA2820(T) để repack — TUYỆT ĐỐI KHÔNG dùng firmware RG-MA2820B R5.2.9 (lệch kích thước filestruct). Nên boot thử RAM trước và giữ cáp UART 3.3V khi chuyển đổi lần đầu."
     elif pid == "zlt_x28":
         profile = "zlt_x28_hybrid"
         stock_hint = pick_hint("kit", "factory", "sysupgrade", fallback="hybrid-kit.tar.gz")
@@ -3004,8 +3006,15 @@ def main() -> int:
             else:
                 shutil.copy2(item, dst)
 
+    data_dir = out_dir / "data"
+    data_dir.mkdir(parents=True, exist_ok=True)
+    data_path = data_dir / "devices.json"
+    data_text = json.dumps(dataset, separators=(",", ":"), ensure_ascii=False)
+    data_path.write_text(data_text + "\n", encoding="utf-8")
+    dh = hashlib.sha256(data_text.encode("utf-8")).hexdigest()[:8]
+
     (out_dir / ".nojekyll").write_text("", encoding="utf-8")
-    # Stamp content-hash cache-busters (?v=<sha10>) onto styles.css & app.js so returning visitors never hit 10m CDN cache skew
+    # Stamp content-hash cache-busters (?v=<sha10>-<data8>) onto app.js & advisor.js so CDN/browser cache always refreshes when devices.json changes
     idx_html = out_dir / "index.html"
     if idx_html.is_file():
         html_txt = idx_html.read_text(encoding="utf-8")
@@ -3017,16 +3026,11 @@ def main() -> int:
             html_txt = re.sub(r'href="styles\.css(?:\?v=[^"]*)?"', f'href="styles.css?v={ch}"', html_txt)
         if js_f.is_file():
             jh = hashlib.sha256(js_f.read_bytes()).hexdigest()[:10]
-            html_txt = re.sub(r'src="app\.js(?:\?v=[^"]*)?"', f'src="app.js?v={jh}"', html_txt)
+            html_txt = re.sub(r'src="app\.js(?:\?v=[^"]*)?"', f'src="app.js?v={jh}-{dh}"', html_txt)
         if adv_f.is_file():
             ah = hashlib.sha256(adv_f.read_bytes()).hexdigest()[:10]
-            html_txt = re.sub(r'src="advisor\.js(?:\?v=[^"]*)?"', f'src="advisor.js?v={ah}"', html_txt)
+            html_txt = re.sub(r'src="advisor\.js(?:\?v=[^"]*)?"', f'src="advisor.js?v={ah}-{dh}"', html_txt)
         idx_html.write_text(html_txt, encoding="utf-8")
-    data_dir = out_dir / "data"
-    data_dir.mkdir(parents=True, exist_ok=True)
-    data_path = data_dir / "devices.json"
-    data_text = json.dumps(dataset, separators=(",", ":"), ensure_ascii=False)
-    data_path.write_text(data_text + "\n", encoding="utf-8")
 
     st = dataset["stats"]
     print(

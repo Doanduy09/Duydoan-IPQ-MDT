@@ -1016,7 +1016,7 @@ body {
 }
 
 .ft-sysupgrade { background: var(--green-bg); color: var(--green-text); border: 1px solid var(--green-border); }
-.ft-factory, .ft-sdcard { background: var(--primary-soft); color: var(--primary); border: 1px solid var(--primary); }
+.ft-factory, .ft-ubi, .ft-sdcard { background: var(--primary-soft); color: var(--primary); border: 1px solid var(--primary); }
 .ft-combined-efi, .ft-combined { background: var(--purple-bg); color: var(--purple-text); border: 1px solid var(--purple-border); }
 .ft-initramfs, .ft-recovery, .ft-kernel { background: var(--amber-bg); color: var(--amber-text); border: 1px solid var(--amber-border); }
 .ft-other, .ft-uboot, .ft-fip, .ft-preloader, .ft-rootfs { background: var(--surface); color: var(--text-muted); border: 1px solid var(--border); }
