@@ -7,7 +7,7 @@
 
 devpath="$(cd -P "/sys/class/net/${INTERFACE}/device" 2>/dev/null && pwd -P)"
 case "$INTERFACE" in
-    wwan*|usb*|rmnet*|mhi*) ;;
+    wwan*|usb*|rmnet*|qmimux*|mhi*) ;;
     eth*)
         case "$devpath" in
             */usb[0-9]*/*) ;;
@@ -27,13 +27,13 @@ if [ "$CPU_COUNT" -eq 2 ] && [ -r /proc/interrupts ]; then
     set -- $CPU_LIST
     CORE_A="$1"
     CORE_B="$2"
-    irq_pat="xhci-hcd|mhi"
+    irq_pat="xhci-hcd|xhci_hcd|mhi|t7xx"
     case "$devpath" in
         */usb[0-9]*/*)
-            grep -iq "xhci-hcd" /proc/interrupts 2>/dev/null && irq_pat="xhci-hcd"
+            grep -iqE "xhci-hcd|xhci_hcd" /proc/interrupts 2>/dev/null && irq_pat="xhci-hcd|xhci_hcd"
             ;;
         *)
-            grep -iq "mhi" /proc/interrupts 2>/dev/null && irq_pat="mhi"
+            grep -iqE "mhi|t7xx" /proc/interrupts 2>/dev/null && irq_pat="mhi|t7xx"
             ;;
     esac
     irq_idx="$(awk -v pat="$irq_pat" '
@@ -88,6 +88,31 @@ else
             MASK_VAL=$(( MASK_VAL | (1 << cpu) ))
         done
     fi
+    if [ -r /proc/interrupts ]; then
+        _irq_excl="$(awk '
+            tolower($0) ~ /xhci-hcd|xhci_hcd|mhi|t7xx/ && $1 ~ /^[0-9]+:$/ {
+                irq = $1; sub(/:/, "", irq)
+                af_file = "/proc/irq/" irq "/smp_affinity"
+                if ((getline af < af_file) > 0) {
+                    close(af_file)
+                    gsub(/[^0-9a-fA-F]/, "", af)
+                    if (af ~ /^[0-9a-fA-F]+$/ && length(af) <= 8) {
+                        v = 0
+                        for (i = 1; i <= length(af); i++) {
+                            d = index("0123456789abcdef", tolower(substr(af, i, 1))) - 1
+                            v = v * 16 + d
+                        }
+                        if (v > 0) print v
+                    }
+                }
+            }
+        ' /proc/interrupts 2>/dev/null)"
+        _m_no_irq="$MASK_VAL"
+        for _im in $_irq_excl; do
+            _m_no_irq=$(( _m_no_irq & ~_im ))
+        done
+        [ "$_m_no_irq" -gt 0 ] && MASK_VAL="$_m_no_irq"
+    fi
 fi
 [ "$MASK_VAL" -gt 0 ] || exit 0
 MASK="$(printf '%x' "$MASK_VAL")"
@@ -99,5 +124,6 @@ if [ ! -x /usr/bin/device_opt.sh ] && [ -x /etc/init.d/mtk_smp ]; then
 fi
 for q in "/sys/class/net/${INTERFACE}"/queues/rx-*/rps_cpus; do
     [ -f "$q" ] && echo "$MASK" > "$q" 2>/dev/null || true
+    [ -w "${q%rps_cpus}rps_flow_cnt" ] && echo 2048 > "${q%rps_cpus}rps_flow_cnt" 2>/dev/null || true
 done
 # [/VERIFIED-GOLDEN]
