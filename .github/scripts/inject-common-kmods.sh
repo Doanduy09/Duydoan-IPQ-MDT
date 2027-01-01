@@ -9,6 +9,8 @@ MODE=""
 STACK=""
 SKIP_FG=0
 EXCL_OUT=""
+STRIP_WWAN=0
+ALLOW_ALT_MODEM=0
 LEAN_16M="${DOANDUY_LEAN_16M:-${LEAN_16M:-0}}"
 shift 1 2>/dev/null || true
 while [ $# -gt 0 ]; do
@@ -22,6 +24,8 @@ while [ $# -gt 0 ]; do
         --lean-16m) LEAN_16M=1 ;;
         --skip-flash-guard) SKIP_FG=1 ;;
         --flash-guard-only) MODE="flash-guard-only" ;;
+        --strip-wwan) STRIP_WWAN=1 ;;
+        --allow-alt-modem) ALLOW_ALT_MODEM=1 ;;
         --exclusions-out)
             shift 1
             EXCL_OUT="${1:-}"
@@ -89,7 +93,7 @@ fi
 if [ "$MODE" = "check" ]; then
     [ -f "$CFG" ] || { echo "Missing config file for --check: $CFG" >&2; exit 1; }
     if [ -z "$STACK" ]; then
-        echo "::error::--check requires explicit --stack <filogic|airoha_ppe|legacy_sw|lean|lean_16m|x86|rockchip|wed|mtk_hnat|nss|ppe>" >&2
+        echo "::error::--check requires explicit --stack <filogic|airoha_ppe|legacy_sw|lean|lean_16m|x86|rockchip|zte_npu|wed|mtk_hnat|nss|ppe>" >&2
         exit 1
     fi
     rc=0
@@ -107,26 +111,47 @@ if [ "$MODE" = "check" ]; then
         exit 1
     fi
 
-    req="kmod-usb-net kmod-usb-net-qmi-wwan kmod-usb-net-cdc-mbim kmod-usb-net-cdc-ncm kmod-usb-net-huawei-cdc-ncm kmod-usb-serial-option kmod-nft-offload kmod-nf-flow usb-modeswitch uqmi umbim atinout"
+    if [ "$ALLOW_ALT_MODEM" != "1" ]; then
+        if grep -Eq '^CONFIG_PACKAGE_(modemmanager|luci-proto-modemmanager|xmm-modem|luci-proto-xmm)=y$' "$CFG"; then
+            echo "::error::Alternative modem manager packages must not be built-in (=y) without --allow-alt-modem" >&2
+            exit 1
+        fi
+    fi
+
+    if [ "$STRIP_WWAN" = "1" ]; then
+        if grep -Eq '^CONFIG_PACKAGE_(luci-app-doanduy-modem|uqmi|umbim|atinout|sms-tool|picocom|comgt|comgt-ncm|comgt-directip|chat|wwan|usb-modeswitch|adb|adb-enablemodem|modemmanager|xmm-modem|luci-proto-(qmi|mbim|ncm|3g|modemmanager|xmm))=[ym]$' "$CFG"; then
+            echo "::error::WWAN/dialer package(s) must be excluded under --strip-wwan" >&2
+            exit 1
+        fi
+        req="kmod-usb-net kmod-nft-offload kmod-nf-flow"
+    elif [ "$ALLOW_ALT_MODEM" = "1" ]; then
+        req="kmod-usb-net kmod-nft-offload kmod-nf-flow"
+    else
+        req="kmod-usb-net kmod-usb-net-qmi-wwan kmod-usb-net-cdc-mbim kmod-usb-net-cdc-ncm kmod-usb-net-huawei-cdc-ncm kmod-usb-serial-option kmod-nft-offload kmod-nf-flow usb-modeswitch uqmi umbim atinout"
+    fi
     if [ "$LEAN_16M" != "1" ] && [ "$STACK" != "lean" ] && [ "$STACK" != "lean_16m" ] && [ "$STACK" != "airoha_ppe" ] && [ "$STACK" != "legacy_sw" ]; then
         req="$req usbutils"
     fi
     if [ "$STACK" != "ppe" ]; then
         req="$req bcp38 luci-app-bcp38"
     fi
+    _wwan_pcie=""
+    if [ "$STRIP_WWAN" != "1" ] && [ "$ALLOW_ALT_MODEM" != "1" ]; then
+        _wwan_pcie="kmod-wwan kmod-mhi-bus kmod-mhi-pci-generic kmod-mhi-net kmod-mhi-wwan-ctrl kmod-mhi-wwan-mbim kmod-mtk-t7xx kmod-iosm kmod-usb-net-sierrawireless kmod-usb-serial-sierrawireless kmod-usb-serial-xr"
+    fi
     case "$STACK" in
         lean|lean_16m|airoha_ppe|legacy_sw)
             req="$req bridger"
             ;;
         filogic)
-            req="$req kmod-wwan kmod-mhi-bus kmod-mhi-pci-generic kmod-mhi-net kmod-mhi-wwan-ctrl kmod-mhi-wwan-mbim kmod-mtk-t7xx kmod-iosm kmod-usb-net-sierrawireless kmod-usb-serial-sierrawireless kmod-usb-serial-xr bridger"
+            req="$req $_wwan_pcie bridger"
             ;;
         wed)
-            req="$req kmod-wwan kmod-mhi-bus kmod-mhi-pci-generic kmod-mhi-net kmod-mhi-wwan-ctrl kmod-mhi-wwan-mbim kmod-mtk-t7xx kmod-iosm kmod-usb-net-sierrawireless kmod-usb-serial-sierrawireless kmod-usb-serial-xr kmod-conninfra kmod-mt_wifi kmod-warp kmod-mediatek_hnat hnat-detect mtk-smp luci-app-turboacc-mtk mtwifi-cfg-ucode luci-app-mtwifi-cfg"
+            req="$req $_wwan_pcie kmod-conninfra kmod-mt_wifi kmod-warp kmod-mediatek_hnat hnat-detect mtk-smp luci-app-turboacc-mtk mtwifi-cfg-ucode luci-app-mtwifi-cfg"
             ;;
         mtk_hnat)
             grep -Fxq 'CONFIG_PACKAGE_MEDIATEK_HNAT_NETSYS_V3=y' "$CFG" || { echo "::error::CONFIG_PACKAGE_MEDIATEK_HNAT_NETSYS_V3=y missing in mtk_hnat stack" >&2; exit 1; }
-            req="$req kmod-wwan kmod-mhi-bus kmod-mhi-pci-generic kmod-mhi-net kmod-mhi-wwan-ctrl kmod-mhi-wwan-mbim kmod-mtk-t7xx kmod-iosm kmod-usb-net-sierrawireless kmod-usb-serial-sierrawireless kmod-usb-serial-xr kmod-mediatek_hnat hnat-detect mtkhnat_util mtk-smp luci-app-turboacc-mtk kmod-mt7996e kmod-mt7990-firmware"
+            req="$req $_wwan_pcie kmod-mediatek_hnat hnat-detect mtkhnat_util mtk-smp luci-app-turboacc-mtk kmod-mt7996e kmod-mt7990-firmware"
             ;;
         nss)
             grep -Fxq 'CONFIG_ATH11K_NSS_SUPPORT=y' "$CFG" || { echo "::error::CONFIG_ATH11K_NSS_SUPPORT=y missing in nss stack" >&2; exit 1; }
@@ -135,16 +160,28 @@ if [ "$MODE" = "check" ]; then
                 echo "::error::kmod-qca-nss-drv-wifi-meshmgr=y enabled while ATH11K_NSS_MESH_SUPPORT is disabled" >&2
                 exit 1
             fi
-            req="$req kmod-wwan kmod-mhi-bus kmod-mhi-pci-generic kmod-mhi-net kmod-mhi-wwan-ctrl kmod-mhi-wwan-mbim kmod-mtk-t7xx kmod-iosm kmod-usb-net-sierrawireless kmod-usb-serial-sierrawireless kmod-usb-serial-xr kmod-qca-nss-dp kmod-qca-nss-drv kmod-qca-nss-ecm kmod-qca-nss-crypto kmod-nss-ifb sqm-scripts-nss"
+            req="$req $_wwan_pcie kmod-qca-nss-dp kmod-qca-nss-drv kmod-qca-nss-ecm kmod-qca-nss-crypto kmod-nss-ifb sqm-scripts-nss"
             ;;
         ppe)
-            req="$req kmod-wwan kmod-mhi-bus kmod-mhi-pci-generic kmod-mhi-net kmod-mhi-wwan-ctrl kmod-mhi-wwan-mbim kmod-mtk-t7xx kmod-iosm kmod-usb-net-sierrawireless kmod-usb-serial-sierrawireless kmod-usb-serial-xr kmod-qcom-ppe wpad-mbedtls"
+            req="$req $_wwan_pcie kmod-qcom-ppe wpad-mbedtls"
             ;;
         x86)
-            req="$req kmod-wwan kmod-mhi-bus kmod-mhi-pci-generic kmod-mhi-net kmod-mhi-wwan-ctrl kmod-mhi-wwan-mbim kmod-mtk-t7xx kmod-iosm kmod-usb-net-sierrawireless kmod-usb-serial-sierrawireless kmod-usb-serial-xr irqbalance"
+            req="$req $_wwan_pcie irqbalance"
             ;;
         rockchip)
-            req="$req kmod-wwan kmod-mhi-bus kmod-mhi-pci-generic kmod-mhi-net kmod-mhi-wwan-ctrl kmod-mhi-wwan-mbim kmod-mtk-t7xx kmod-iosm kmod-usb-net-sierrawireless kmod-usb-serial-sierrawireless kmod-usb-serial-xr"
+            req="$req $_wwan_pcie"
+            ;;
+        zte_npu)
+            if [ -d package/kernel/nnp ]; then
+                npu_req="kmod-nnp nnp-firmware"
+            else
+                npu_req="kmod-zte-npu kmod-zte-fnoffload"
+            fi
+            req="$req firewall4 $_wwan_pcie $npu_req zte-core"
+            if grep -Fxq 'CONFIG_PACKAGE_firewall=y' "$CFG"; then
+                echo "::error::Legacy firewall (fw3) conflicts with firewall4 on stack=$STACK!" >&2
+                exit 1
+            fi
             ;;
         *)
             echo "::error::Unknown --stack value: $STACK" >&2
@@ -161,6 +198,16 @@ if [ "$MODE" = "check" ]; then
     if [ -n "$missing" ]; then
         echo "::error::Required package(s) missing after make defconfig (stack=$STACK):$missing" >&2
         exit 1
+    fi
+    if [ "$STRIP_WWAN" != "1" ] && [ "$ALLOW_ALT_MODEM" != "1" ]; then
+        missing_m=""
+        for mp in xmm-modem luci-proto-xmm luci-proto-3g comgt-directip modemmanager luci-proto-modemmanager; do
+            grep -Eq "^CONFIG_PACKAGE_${mp}=[ym]$" "$CFG" || missing_m="$missing_m $mp"
+        done
+        if [ -n "$missing_m" ]; then
+            echo "::error::WWAN ImageBuilder =m pool package(s) missing after make defconfig (stack=$STACK):$missing_m" >&2
+            exit 1
+        fi
     fi
     exit 0
 fi
@@ -628,20 +675,8 @@ CONFIG_PACKAGE_kmod-usb-printer=y
 CONFIG_PACKAGE_kmod-usbmon=y
 
 # --- 8. DoanDuy 5G (uqmi + umbim + atinout), Auto-Mesh Tools & LuCI VI ---
-CONFIG_PACKAGE_atinout=y
 CONFIG_PACKAGE_bcp38=y
 CONFIG_PACKAGE_luci-app-bcp38=y
-CONFIG_PACKAGE_umbim=y
-CONFIG_PACKAGE_uqmi=y
-CONFIG_PACKAGE_sms-tool=y
-CONFIG_PACKAGE_picocom=y
-CONFIG_PACKAGE_comgt=y
-CONFIG_PACKAGE_comgt-ncm=y
-CONFIG_PACKAGE_chat=y
-CONFIG_PACKAGE_wwan=y
-CONFIG_PACKAGE_luci-proto-qmi=y
-CONFIG_PACKAGE_luci-proto-mbim=y
-CONFIG_PACKAGE_luci-proto-ncm=y
 CONFIG_PACKAGE_luci-proto-wireguard=y
 CONFIG_PACKAGE_wireguard-tools=y
 CONFIG_PACKAGE_iw=y
@@ -661,8 +696,6 @@ CONFIG_PACKAGE_socat=y
 # CONFIG_PACKAGE_etherwake is not set
 # CONFIG_PACKAGE_luci-app-wol is not set
 # CONFIG_PACKAGE_luci-i18n-wol-vi is not set
-CONFIG_PACKAGE_adb=y
-CONFIG_PACKAGE_adb-enablemodem=y
 CONFIG_PACKAGE_zoneinfo-core=y
 CONFIG_PACKAGE_zoneinfo-asia=y
 CONFIG_PACKAGE_autocore=y
@@ -695,7 +728,7 @@ CONFIG_PACKAGE_coreutils-stty=y
 CONFIG_PACKAGE_usign=y
 CONFIG_VERSION_DIST="Doanduy"
 EOF
-  if grep -qE '^CONFIG_TARGET_(x86_64|rockchip|mediatek_filogic|mediatek_mt7622|qualcommax|qualcommbe)=y$' "$CFG"; then
+  if grep -qE '^CONFIG_TARGET_(x86_64|rockchip|mediatek_filogic|mediatek_mt7622|qualcommax|qualcommbe|zte)=y$' "$CFG"; then
     echo "CONFIG_PACKAGE_kmod-iosm=y" >> "$CFG"
   fi
   if grep -q '^define KernelPackage/nf-conntrack6$' package/kernel/linux/modules/netfilter.mk 2>/dev/null; then
@@ -726,7 +759,7 @@ else
 fi
 
 # Enable lightweight SFTP server for WinSCP/MobaXterm file management on spacious-flash targets
-if grep -qE '^CONFIG_TARGET_(qualcommax|qualcommbe|mediatek_mt7622|rockchip|x86)=y$' "$CFG"; then
+if grep -qE '^CONFIG_TARGET_(qualcommax|qualcommbe|mediatek_mt7622|rockchip|x86|zte)=y$' "$CFG"; then
   echo "CONFIG_PACKAGE_openssh-sftp-server=y" >> "$CFG"
 fi
 
@@ -745,8 +778,14 @@ EOF
 fi
 
 # Strip legacy batman-adv & EasyMesh/prplMesh/DAWN bloat across all flash tiers & branches
-# (Empirically breaks NSS/WED hardware offload; DOANDUY Auto-Mesh handles cross-chip 802.11k/v & TQ-255 natively)
-sed -i '/^CONFIG_PACKAGE_kmod-batman-adv=/d; /^CONFIG_PACKAGE_batctl/d; /^CONFIG_PACKAGE_luci-proto-batman-adv=/d; /^CONFIG_PACKAGE_easymesh=/d; /^CONFIG_PACKAGE_luci-app-easymesh=/d; /^CONFIG_PACKAGE_prplmesh/d; /^CONFIG_PACKAGE_dawn=/d; /^CONFIG_PACKAGE_luci-app-dawn=/d' "$CFG"
+# (Empirically breaks NSS/WED hardware offload; DOANDUY Auto-Mesh handles cross-chip 802.11k/v & TQ-255 natively;
+# preserve prplmesh on ZTE ZWRT where Wi-Fi ONT profiles explicitly select ZTE_WIFI_MESH_PACKAGES)
+if grep -q '^CONFIG_TARGET_zte=y$' "$CFG"; then
+  sed -i '/^CONFIG_PACKAGE_kmod-batman-adv=/d; /^CONFIG_PACKAGE_batctl/d; /^CONFIG_PACKAGE_luci-proto-batman-adv=/d; /^CONFIG_PACKAGE_easymesh=/d; /^CONFIG_PACKAGE_luci-app-easymesh=/d; /^CONFIG_PACKAGE_dawn=/d; /^CONFIG_PACKAGE_luci-app-dawn=/d' "$CFG"
+else
+  sed -i '/^CONFIG_PACKAGE_kmod-batman-adv=/d; /^CONFIG_PACKAGE_batctl/d; /^CONFIG_PACKAGE_luci-proto-batman-adv=/d; /^CONFIG_PACKAGE_easymesh=/d; /^CONFIG_PACKAGE_luci-app-easymesh=/d; /^CONFIG_PACKAGE_prplmesh/d; /^CONFIG_PACKAGE_dawn=/d; /^CONFIG_PACKAGE_luci-app-dawn=/d' "$CFG"
+  echo "# CONFIG_PACKAGE_prplmesh is not set" >> "$CFG"
+fi
 cat << 'EOF' >> "$CFG"
 # CONFIG_PACKAGE_kmod-batman-adv is not set
 # CONFIG_PACKAGE_batctl is not set
@@ -756,7 +795,6 @@ cat << 'EOF' >> "$CFG"
 # CONFIG_PACKAGE_luci-proto-batman-adv is not set
 # CONFIG_PACKAGE_easymesh is not set
 # CONFIG_PACKAGE_luci-app-easymesh is not set
-# CONFIG_PACKAGE_prplmesh is not set
 # CONFIG_PACKAGE_dawn is not set
 # CONFIG_PACKAGE_luci-app-dawn is not set
 EOF
@@ -876,6 +914,32 @@ if grep -q '^CONFIG_TARGET_rockchip=y$' "$CFG"; then
 CONFIG_PACKAGE_cpufreq=y
 CONFIG_PACKAGE_luci-app-cpufreq=y
 EOF
+fi
+
+# ==============================================================================
+# [B4] ZTE ZX279133 / ZX279132 (ZWRT K7.3 NPU / PON / SQM)
+# ==============================================================================
+if grep -q '^CONFIG_TARGET_zte=y$' "$CFG"; then
+  sed -i '/^CONFIG_PACKAGE_bridger=/d; /^CONFIG_PACKAGE_firewall=/d; /^# CONFIG_PACKAGE_firewall is not set$/d; /^CONFIG_PACKAGE_firewall4=/d; /^# CONFIG_PACKAGE_firewall4 is not set$/d' "$CFG"
+  cat << 'EOF' >> "$CFG"
+# CONFIG_PACKAGE_bridger is not set
+# CONFIG_PACKAGE_firewall is not set
+CONFIG_PACKAGE_firewall4=y
+CONFIG_PACKAGE_zte-core=y
+CONFIG_PACKAGE_cpufreq=y
+CONFIG_PACKAGE_luci-app-cpufreq=y
+EOF
+  if [ -d package/kernel/nnp ]; then
+    cat << 'EOF' >> "$CFG"
+CONFIG_PACKAGE_kmod-nnp=y
+CONFIG_PACKAGE_nnp-firmware=y
+EOF
+  else
+    cat << 'EOF' >> "$CFG"
+CONFIG_PACKAGE_kmod-zte-npu=y
+CONFIG_PACKAGE_kmod-zte-fnoffload=y
+EOF
+  fi
 fi
 
 # ==============================================================================
@@ -1033,6 +1097,23 @@ if os.path.isfile(vmk):
         with open(vmk, "w", encoding="utf-8") as f:
             f.write(s2)
 PYEOF
+
+# --- [W] ImageBuilder WWAN =m Module Pool (zero rootfs bloat) OR --strip-wwan ---
+if [ "$STRIP_WWAN" = "1" ]; then
+  WWAN_STRIP_LIST="luci-app-doanduy-modem luci-i18n-doanduy-modem-vi uqmi umbim atinout sms-tool picocom comgt comgt-ncm comgt-directip chat wwan usb-modeswitch adb adb-enablemodem modemmanager xmm-modem luci-proto-qmi luci-proto-mbim luci-proto-ncm luci-proto-3g luci-proto-modemmanager luci-proto-xmm kmod-wwan kmod-mhi-bus kmod-mhi-pci-generic kmod-mhi-net kmod-mhi-wwan-ctrl kmod-mhi-wwan-mbim kmod-mtk-t7xx kmod-iosm kmod-qrtr kmod-qrtr-mhi kmod-qrtr-tun kmod-qrtr-smd kmod-rmnet kmod-usb-net-qmi-wwan kmod-usb-net-cdc-mbim kmod-usb-net-huawei-cdc-ncm kmod-usb-net-sierrawireless kmod-usb-net-hso kmod-usb-net-kalmia kmod-usb-serial-option kmod-usb-serial-wwan kmod-usb-serial-qualcomm kmod-usb-serial-sierrawireless kmod-usb-net-cdc-ncm kmod-usb-acm kmod-usb-wdm"
+  for _wp in $WWAN_STRIP_LIST; do
+    sed -i "/^CONFIG_PACKAGE_${_wp}=/d; /^# CONFIG_PACKAGE_${_wp} is not set$/d" "$CFG"
+    echo "# CONFIG_PACKAGE_${_wp} is not set" >> "$CFG"
+  done
+elif [ "$ALLOW_ALT_MODEM" != "1" ]; then
+  # Default DoanDuy cellular dialers/frontends + ImageBuilder =m pool (no silent feed skips; lean_16m keeps =m pool too)
+  for _dp in atinout umbim uqmi sms-tool picocom comgt comgt-ncm chat wwan luci-proto-qmi luci-proto-mbim luci-proto-ncm adb adb-enablemodem; do
+    grep -qE "^CONFIG_PACKAGE_${_dp}=y$" "$CFG" || echo "CONFIG_PACKAGE_${_dp}=y" >> "$CFG"
+  done
+  for _mp in xmm-modem luci-proto-xmm luci-proto-3g comgt-directip modemmanager luci-proto-modemmanager; do
+    grep -qE "^CONFIG_PACKAGE_${_mp}=[ym]$" "$CFG" || echo "CONFIG_PACKAGE_${_mp}=m" >> "$CFG"
+  done
+fi
 fi
 
 # --- [D] Physical Flash Capacity Guard: Auto-skip tiny-flash profiles that cannot physically fit the selected ROM tier ---
