@@ -6,9 +6,9 @@
   <title>Duydoan LuCI Customizer</title>
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self'; script-src 'self'; connect-src 'self' https://raw.githubusercontent.com https://api.github.com https://debian.tail4005ab.ts.net:10000; base-uri 'self'; form-action 'none';">
   <link rel="stylesheet" href="builder.css?v=20261225d">
-  <script src="tools.js?v=20261225d" defer></script>
+  <script src="tools.js?v=20270101a" defer></script>
   <script src="../advisor.js?v=20261226a" defer></script>
-  <script src="builder.js?v=20261229c" defer></script>
+  <script src="builder.js?v=20270101a" defer></script>
   <script type="module" src="../i18n.js?v=20261225d"></script>
 </head>
 <body>
@@ -45,10 +45,24 @@
         <label class="field">
           <span>Trình quản lý modem</span>
           <select id="modem-manager">
-            <option value="doanduy">DoanDuy Modem</option>
-            <option value="none">Không cài trình quản lý</option>
+            <option value="doanduy">DoanDuy Modem (Mặc định · Đầy đủ 5G/Mesh/Multi-WAN)</option>
+            <option value="proto">Tùy chọn giao thức WWAN (MBIM / ModemManager / XMM / QMI / NCM / 3G)</option>
+            <option value="none">Không dùng modem (Gỡ sạch 100% trình quay số &amp; WWAN)</option>
           </select>
         </label>
+        <div id="modem-protos-box" class="field hidden">
+          <span>Chọn giao thức WWAN (tự kèm đủ kmod tương ứng)</span>
+          <div class="chk-row" id="modem-protos-row">
+            <label class="chk-pill"><input type="checkbox" data-proto="mbim" checked><span>MBIM</span></label>
+            <label class="chk-pill"><input type="checkbox" data-proto="modemmanager" checked><span>ModemManager</span></label>
+            <label class="chk-pill"><input type="checkbox" data-proto="xmm" checked><span>XMM (modemfeed)</span></label>
+            <label class="chk-pill"><input type="checkbox" data-proto="qmi" checked><span>QMI</span></label>
+            <label class="chk-pill"><input type="checkbox" data-proto="ncm" checked><span>NCM</span></label>
+            <label class="chk-pill"><input type="checkbox" data-proto="3g" checked><span>3G/PPP</span></label>
+            <button type="button" id="modem-protos-all" class="preset-btn">Chọn tất cả WWAN</button>
+          </div>
+          <small id="modem-protos-error" class="is-flash-warn hidden" role="alert">Hãy chọn ít nhất 1 giao thức WWAN.</small>
+        </div>
         <label id="source-choice"><input type="checkbox" id="source-toggle"> <span>Build từ mã nguồn MDT</span></label>
         <details class="compact-details hidden" id="compare">
           <summary>So sánh hai bản ROM</summary>

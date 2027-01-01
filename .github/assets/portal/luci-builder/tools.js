@@ -94,11 +94,45 @@ function compareImages() {
   }
 }
 
+function readModemSelection() {
+  const modemMode = ui("modem-manager")?.value || "doanduy";
+  if (modemMode !== "proto") return { modemMode, modemProtos: [], badModem: false };
+  const protos = Array.from(document.querySelectorAll('#modem-protos-row input[type="checkbox"][data-proto]'))
+    .filter(cb => cb.checked)
+    .map(cb => cb.dataset.proto)
+    .sort();
+  return { modemMode, modemProtos: protos, badModem: protos.length === 0 };
+}
+
 function initTools() {
   for (const id of ["modem-manager","source-toggle","source-passwall","source-mode"]) {
     ui(id).onchange = () => {
-      if (id === "modem-manager") ui("source-toggle").checked = false;
+      if (id === "modem-manager") {
+        const box = ui("modem-protos-box");
+        if (box) box.classList.toggle("hidden", ui("modem-manager").value !== "proto");
+      }
       renderSource();
+      if (typeof renderSummary === "function") renderSummary();
+    };
+  }
+  const protosRow = ui("modem-protos-row");
+  if (protosRow) {
+    protosRow.addEventListener("change", () => {
+      const { badModem } = readModemSelection();
+      const err = ui("modem-protos-error");
+      if (err) err.classList.toggle("hidden", !badModem);
+      renderSource();
+      if (typeof renderSummary === "function") renderSummary();
+    });
+  }
+  const allBtn = ui("modem-protos-all");
+  if (allBtn) {
+    allBtn.onclick = () => {
+      document.querySelectorAll('#modem-protos-row input[type="checkbox"][data-proto]').forEach(cb => { cb.checked = true; });
+      const err = ui("modem-protos-error");
+      if (err) err.classList.add("hidden");
+      renderSource();
+      if (typeof renderSummary === "function") renderSummary();
     };
   }
   ui("source-copy").onclick = () => copyFrom("source-command", "source-status", "Đã sao chép lệnh.");
@@ -112,7 +146,7 @@ function initTools() {
     ui(action+"-kit").onclick = ()=>{
       const key="kit:"+state.profile+":"+state.ibTag;
       const result=ui("kit-result");
-      if (!state.profile || !state.ibTag || state.ibTag.startsWith("direct:")) return result.textContent="Thiết bị này dùng ROM đóng gói sẵn ở mục ROM mặc định.";
+      if (!state.profile || !state.ibTag) return result.textContent="Chọn router để bắt đầu";
       try {
         if (action==="save") {
           if (!state.selected.size || invalidPackages.length) return result.textContent="Hãy chọn gói hợp lệ.";
@@ -163,13 +197,17 @@ function releaseStatus(g) {
 }
 
 function sourceBuild() {
-  return ui("modem-manager").value !== "doanduy" || ui("source-toggle").checked;
+  return Boolean(ui("source-toggle")?.checked);
 }
 
 function renderSource() {
-  const manager = ui("modem-manager").value;
+  const { modemMode: manager, modemProtos, badModem } = readModemSelection();
+  const box = ui("modem-protos-box");
+  if (box) box.classList.toggle("hidden", manager !== "proto");
+  const err = ui("modem-protos-error");
+  if (err) err.classList.toggle("hidden", !badModem);
   const enabled = sourceBuild();
-  ui("source-choice").classList.toggle("hidden", manager !== "doanduy");
+  ui("source-choice").classList.remove("hidden");
   ui("source-panel").classList.toggle("hidden", !enabled);
   ui("quick-panel").classList.toggle("hidden", enabled);
   ui("quick-build").classList.toggle("hidden", enabled);
@@ -177,7 +215,13 @@ function renderSource() {
   ui("source-command").textContent = "";
   ui("source-copy").disabled = true;
   if (!enabled) return;
-  ui("suite-warning").classList.toggle("hidden", manager === "doanduy");
+  const warn = ui("suite-warning");
+  warn.classList.toggle("hidden", manager === "doanduy");
+  if (manager === "proto") {
+    warn.textContent = "Gỡ bộ DoanDuy Modem/Mesh/Multi-WAN và chỉ cài các giao thức WWAN + kmod đã chọn.";
+  } else if (manager === "none") {
+    warn.textContent = "Gỡ sạch 100% trình quay số, luci-proto-* và WWAN kmod chuyên dụng (giữ nguyên driver Ethernet/USB-LAN).";
+  }
   const targets = {
     "qualcommax/ipq807x":"ipq807x", "qualcommax/ipq60xx":"ipq60xx",
     "qualcommbe/ipq53xx":"ipq53xx", "qualcommbe/ipq95xx":"ipq95xx",
@@ -193,7 +237,12 @@ function renderSource() {
     ui("source-status").textContent = "Chọn router để bắt đầu";
     return;
   }
+  if (badModem) {
+    ui("source-status").textContent = "Hãy chọn ít nhất 1 giao thức WWAN.";
+    return;
+  }
   const options = {target, profile:state.profile, manager,
+    ...(manager === "proto" ? {protos:modemProtos.join(",")} : {}),
     passwall:master && ui("source-passwall").checked, mode:ui("source-mode").value};
   ui("source-command").textContent = "gh workflow run modem-source.yml -R Doanduy09/Duydoan-IPQ-MDT --ref master " +
     Object.entries(options).map(([name,value])=>"-f "+name+"="+value).join(" ");

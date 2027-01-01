@@ -10,12 +10,12 @@ import sys
 
 # Pinned because branch-specific package selections and feed locks change together.
 REVISIONS = {
-    "master": "c45c497a424f88f101895c9497a90858fbfbea7b",
-    "master-passwall": "0f0d5775f3f6a3dbfd2a416cfd6ecf8b6bfcc9a8",
-    "qualcomm-nss-25.12": "1b1df1dc03bf7ef3e9dec670e1420655b814f0c2",
-    "filogic-wed-25.12": "d68a2506cd4f8fdffa344a6ae7b17dfbcb07e01f",
-    "qualcommbe-wifi7": "66e0fd0bf987cf00410f9465e19b4ba40c92206a",
-    "rockchip": "fbdeccb2b7127a362504502fcd94fed51ab1cc1f",
+    "master": "f4047f27ec4e9c63ecf5374a75e3f429b224917b",
+    "master-passwall": "41785c50cab4d74b5d4227ba9095e6caf12cecd7",
+    "qualcomm-nss-25.12": "b650a4548f8b10d5af62bae56b6b503eb3d56943",
+    "filogic-wed-25.12": "3e07a0de11231ddede37365e5dcc8b4c69e18dff",
+    "qualcommbe-wifi7": "58eb503509d71d131922481dc49b84b09955faa4",
+    "rockchip": "59004906e687ef149fd6fda6079946848b534085",
 }
 SEEDS = {
     "ipq807x": ("qualcomm-nss-25.12", "qualcomm_ipq807x_nss", "qualcommax_ipq807x"),
@@ -33,16 +33,76 @@ SEEDS = {
     "x86": ("master", "x86_64", "x86_64"),
 }
 DM = "luci-app-doanduy-modem"
-LEGACY_CONFLICTS = {"luci-app-qmodem", "qmodem", "luci-app-qmodem-next", "modem_scan", "ubus-at-daemon", "modemmanager", "luci-proto-modemmanager"}
+BASE_LEGACY_CONFLICTS = {"luci-app-qmodem", "qmodem", "luci-app-qmodem-next", "modem_scan", "ubus-at-daemon"}
+ALT_MODEM_CONFLICTS = {"modemmanager", "luci-proto-modemmanager", "xmm-modem", "luci-proto-xmm"}
+ALL_LUCI_PROTOS = frozenset((
+    "luci-proto-qmi", "luci-proto-mbim", "luci-proto-ncm",
+    "luci-proto-3g", "luci-proto-modemmanager", "luci-proto-xmm",
+))
+ALL_CELLULAR_FRONTENDS = frozenset((
+    DM, "luci-i18n-doanduy-modem-vi",
+    "uqmi", "umbim", "atinout", "sms-tool", "picocom",
+    "comgt", "comgt-ncm", "comgt-directip", "chat", "wwan",
+    "adb", "adb-enablemodem", "modemmanager", "xmm-modem",
+)) | ALL_LUCI_PROTOS
+MODEM_PROTO_NAMES = ("3g", "mbim", "modemmanager", "ncm", "qmi", "xmm")
+MODEM_PROTO_PACKAGES = {
+    "mbim": ("umbim", "luci-proto-mbim", "wwan", "usb-modeswitch", "kmod-usb-net-cdc-mbim", "kmod-usb-wdm", "kmod-usb-serial-option", "kmod-usb-serial-wwan"),
+    "modemmanager": ("modemmanager", "luci-proto-modemmanager", "usb-modeswitch", "kmod-usb-net-qmi-wwan", "kmod-usb-net-cdc-mbim", "kmod-usb-net-cdc-ncm", "kmod-usb-wdm", "kmod-usb-acm", "kmod-usb-serial-option", "kmod-usb-serial-wwan", "kmod-usb-serial-qualcomm"),
+    "xmm": ("xmm-modem", "luci-proto-xmm", "comgt", "usb-modeswitch", "kmod-usb-acm", "kmod-usb-serial-option", "kmod-usb-net-cdc-ncm", "kmod-usb-net-rndis"),
+    "qmi": ("uqmi", "luci-proto-qmi", "wwan", "usb-modeswitch", "kmod-usb-net-qmi-wwan", "kmod-usb-wdm", "kmod-usb-serial-option", "kmod-usb-serial-wwan", "kmod-usb-serial-qualcomm"),
+    "ncm": ("comgt", "comgt-ncm", "luci-proto-ncm", "wwan", "usb-modeswitch", "kmod-usb-net-cdc-ncm", "kmod-usb-net-huawei-cdc-ncm", "kmod-usb-wdm", "kmod-usb-acm", "kmod-usb-serial-option", "kmod-usb-serial-wwan"),
+    "3g": ("comgt", "chat", "luci-proto-3g", "wwan", "usb-modeswitch", "kmod-ppp", "kmod-usb-serial-option", "kmod-usb-serial-wwan", "kmod-usb-serial-qualcomm", "kmod-usb-acm"),
+}
+PCIE_WWAN_TARGETS = {"ipq807x", "ipq60xx", "ipq50xx", "ipq53xx", "ipq95xx", "mt7981", "mt7986", "filogic", "mt7622", "armv8", "x86"}
+PCIE_WWAN_KMODS = {
+    "mbim": ("kmod-wwan", "kmod-mhi-bus", "kmod-mhi-pci-generic", "kmod-mhi-net", "kmod-mhi-wwan-ctrl", "kmod-mhi-wwan-mbim", "kmod-mtk-t7xx", "kmod-iosm"),
+    "modemmanager": ("kmod-wwan", "kmod-mhi-bus", "kmod-mhi-pci-generic", "kmod-mhi-net", "kmod-mhi-wwan-ctrl", "kmod-mhi-wwan-mbim", "kmod-mtk-t7xx", "kmod-iosm", "kmod-qrtr", "kmod-qrtr-mhi", "kmod-qrtr-tun", "kmod-qrtr-smd", "kmod-rmnet"),
+    "xmm": ("kmod-wwan", "kmod-iosm", "kmod-mtk-t7xx"),
+    "qmi": ("kmod-wwan", "kmod-mhi-bus", "kmod-mhi-pci-generic", "kmod-mhi-net", "kmod-mhi-wwan-ctrl", "kmod-mhi-wwan-mbim", "kmod-mtk-t7xx", "kmod-qrtr", "kmod-qrtr-mhi", "kmod-qrtr-tun", "kmod-qrtr-smd", "kmod-rmnet"),
+    "ncm": (),
+    "3g": (),
+}
+WWAN_NONE_HARD_EXCLUDE = frozenset((
+    DM, "luci-i18n-doanduy-modem-vi",
+    "uqmi", "umbim", "atinout", "sms-tool", "picocom",
+    "comgt", "comgt-ncm", "comgt-directip", "chat", "wwan",
+    "usb-modeswitch", "adb", "adb-enablemodem",
+    "modemmanager", "xmm-modem",
+    "luci-proto-qmi", "luci-proto-mbim", "luci-proto-ncm",
+    "luci-proto-3g", "luci-proto-modemmanager", "luci-proto-xmm",
+    "kmod-wwan", "kmod-mhi-bus", "kmod-mhi-pci-generic", "kmod-mhi-net",
+    "kmod-mhi-wwan-ctrl", "kmod-mhi-wwan-mbim", "kmod-mtk-t7xx", "kmod-iosm",
+    "kmod-qrtr", "kmod-qrtr-mhi", "kmod-qrtr-tun", "kmod-qrtr-smd", "kmod-rmnet",
+    "kmod-usb-net-qmi-wwan", "kmod-usb-net-cdc-mbim", "kmod-usb-net-huawei-cdc-ncm",
+    "kmod-usb-net-sierrawireless", "kmod-usb-net-hso", "kmod-usb-net-kalmia",
+    "kmod-usb-serial-option", "kmod-usb-serial-wwan", "kmod-usb-serial-qualcomm",
+    "kmod-usb-serial-sierrawireless",
+))
 CFG = Path(".config")
 GUARD = ".github/scripts/inject-common-kmods.sh"
 
 
-def plan(target, profile, manager, driver="auto", passwall="false", mode="defconfig_only"):
+def normalize_protos(manager, protos=""):
+    if manager != "proto":
+        return []
+    raw = [x.strip().lower() for x in re.split(r"[\s,]+", str(protos or "")) if x.strip()]
+    if not raw:
+        raise ValueError("manager=proto requires at least one protocol (3g,mbim,modemmanager,ncm,qmi,xmm or all)")
+    if "all" in raw:
+        return list(MODEM_PROTO_NAMES)
+    bad = sorted({x for x in raw if x not in MODEM_PROTO_NAMES})
+    if bad:
+        raise ValueError(f"Unknown modem protocol(s): {bad}")
+    return sorted(set(raw))
+
+
+def plan(target, profile, manager, protos="", driver="auto", passwall="false", mode="defconfig_only"):
     if target not in SEEDS or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.+-]{0,99}", profile):
         raise ValueError("Invalid target or device profile")
-    if manager not in ("doanduy", "none") or mode not in ("defconfig_only", "build"):
+    if manager not in ("doanduy", "proto", "none") or mode not in ("defconfig_only", "build"):
         raise ValueError("Unknown manager or action")
+    sel_protos = normalize_protos(manager, protos)
     branch, seed, board = SEEDS[target]
     if passwall not in ("true", "false") or (passwall == "true" and branch != "master"):
         raise ValueError("PassWall selection requires a master target")
@@ -50,28 +110,41 @@ def plan(target, profile, manager, driver="auto", passwall="false", mode="defcon
         branch = "master-passwall"
     if driver not in ("", "auto", "base"):
         raise ValueError("Custom modem driver selection has been removed")
-    return dict(target=target, profile=profile, manager=manager, driver="base", mode=mode,
-                branch=branch, revision=REVISIONS[branch], seed=seed, board=board)
+    modem_key = manager if manager != "proto" else "proto-" + "-".join(sel_protos)
+    return dict(target=target, profile=profile, manager=manager, protos=sel_protos, modem_key=modem_key,
+                driver="base", mode=mode, branch=branch, revision=REVISIONS[branch], seed=seed, board=board)
 
 
 def packages(p):
-    required, excluded = set(), set(LEGACY_CONFLICTS)
+    required = set()
+    hard_excluded = set(BASE_LEGACY_CONFLICTS) | {"kmod-qmi_wwan_q", "kmod-pcie_mhi"}
+    rootfs_excluded = set(ALT_MODEM_CONFLICTS)
     if p["branch"] == "master-passwall":
         required.update(["luci-app-passwall2", "luci-i18n-passwall2-vi", "sing-box"])
-        excluded.add("xray-core")
+        hard_excluded.add("xray-core")
     if p["branch"] == "qualcomm-nss-25.12":
         required.update("kmod-qca-nss-dp kmod-qca-nss-drv kmod-qca-nss-ecm kmod-qca-nss-drv-pppoe kmod-qca-nss-drv-bridge-mgr kmod-qca-nss-drv-vlan-mgr".split())
-    (required if p["manager"] == "doanduy" else excluded).add(DM)
-    excluded.update(["kmod-qmi_wwan_q", "kmod-pcie_mhi"])
-    return required, excluded
+    if p["manager"] == "doanduy":
+        required.add(DM)
+    elif p["manager"] == "proto":
+        for pr in p["protos"]:
+            required.update(MODEM_PROTO_PACKAGES[pr])
+            if p["target"] in PCIE_WWAN_TARGETS:
+                required.update(PCIE_WWAN_KMODS[pr])
+        hard_excluded.update(({DM, "luci-i18n-doanduy-modem-vi"} | ALL_LUCI_PROTOS) - required)
+        rootfs_excluded = set(ALL_CELLULAR_FRONTENDS) - required
+    else:
+        hard_excluded.update(WWAN_NONE_HARD_EXCLUDE)
+        rootfs_excluded.update(WWAN_NONE_HARD_EXCLUDE)
+    return required, rootfs_excluded, hard_excluded
 
 
 def overlay(p):
-    required, excluded = packages(p)
+    required, rootfs_excluded, hard_excluded = packages(p)
     if p["branch"] == "master-passwall":
         required.update(["luci-app-passwall2_Basic_Core_SingBox", "luci-app-passwall2_Nftables_Transparent_Proxy"])
-        excluded.update(["luci-app-passwall2_Basic_Core_All", "luci-app-passwall2_Basic_Core_Xray"])
-    return required, excluded
+        hard_excluded.update(["luci-app-passwall2_Basic_Core_All", "luci-app-passwall2_Basic_Core_Xray"])
+    return required, rootfs_excluded, hard_excluded
 
 
 def run(*args):
@@ -88,14 +161,19 @@ def configure(p):
     lines = [s for s in seed.splitlines() if not s.startswith(("CONFIG_TARGET_MULTI_PROFILE=", "CONFIG_TARGET_ALL_PROFILES=",
              "CONFIG_TARGET_PER_DEVICE_ROOTFS=", "CONFIG_TARGET_DEVICE_", "CONFIG_TARGET_"+board+"_DEVICE_"))]
     CFG.write_text("\n".join(lines+[device+"=y"])+"\n")
-    run("bash", GUARD, ".config", "--skip-flash-guard")
+    guard_flags = ["--skip-flash-guard"]
+    if p["manager"] == "none":
+        guard_flags.append("--strip-wwan")
+    elif p["manager"] == "proto":
+        guard_flags.append("--allow-alt-modem")
+    run("bash", GUARD, ".config", *guard_flags)
     if p["mode"] == "build":
         run("bash", ".github/scripts/prepare-build-host.sh")
-    required, excluded = overlay(p)
-    lines = [s for s in CFG.read_text().splitlines() if s.removeprefix("# ").split("=")[0].split(" ")[0]
-             not in {"CONFIG_PACKAGE_"+name for name in required | excluded}]
+    required, rootfs_excluded, hard_excluded = overlay(p)
+    drop_keys = {"CONFIG_PACKAGE_"+name for name in required | rootfs_excluded | hard_excluded}
+    lines = [s for s in CFG.read_text().splitlines() if s.removeprefix("# ").split("=")[0].split(" ")[0] not in drop_keys]
     lines += ["CONFIG_PACKAGE_"+x+"=y" for x in sorted(required)]
-    lines += ["# CONFIG_PACKAGE_"+x+" is not set" for x in sorted(excluded)]
+    lines += ["# CONFIG_PACKAGE_"+x+" is not set" for x in sorted(hard_excluded | rootfs_excluded)]
     CFG.write_text("\n".join(lines)+"\n")
     run("make", "defconfig")
     run("bash", GUARD, ".config", "--flash-guard-only")
@@ -103,13 +181,38 @@ def configure(p):
     cfg = set(CFG.read_text().splitlines())
     if device+"=y" not in cfg or "CONFIG_TARGET_MULTI_PROFILE=y" in cfg:
         raise ValueError("Profile was dropped or changed")
-    check_packages(required, excluded, {s[15:-2] for s in cfg if s.startswith("CONFIG_PACKAGE_") and s.endswith("=y")},
-                   {s[15:-2] for s in cfg if s.startswith("CONFIG_PACKAGE_") and s.endswith(("=y", "=m"))})
+    verify_configured(p, cfg, required, rootfs_excluded, hard_excluded)
     print("Validated", p, flush=True)
 
 
-def check_packages(required, excluded, installed, selected):
-    missing, conflicts = required-installed, excluded & selected
+def verify_configured(p, cfg_lines, required, rootfs_excluded, hard_excluded):
+    installed = {s[15:-2] for s in cfg_lines if s.startswith("CONFIG_PACKAGE_") and s.endswith("=y")}
+    selected = {s[15:-2] for s in cfg_lines if s.startswith("CONFIG_PACKAGE_") and s.endswith(("=y", "=m"))}
+    check_packages(required, rootfs_excluded, hard_excluded, installed, selected)
+    if p["manager"] == "doanduy":
+        if DM not in installed:
+            raise RuntimeError(f"manager=doanduy missing {DM}=y after defconfig")
+    elif p["manager"] == "proto":
+        if DM in selected:
+            raise RuntimeError(f"manager=proto leaked {DM} after defconfig")
+        req_chk = set()
+        for pr in p["protos"]:
+            req_chk.update(MODEM_PROTO_PACKAGES[pr])
+            if p["target"] in PCIE_WWAN_TARGETS and pr in ("mbim", "modemmanager", "xmm", "qmi"):
+                req_chk.add("kmod-wwan")
+        missing_p = sorted(req_chk - installed)
+        leaked_p = sorted((ALL_LUCI_PROTOS - required) & installed)
+        if missing_p or leaked_p:
+            raise RuntimeError(f"manager=proto check failed: missing={missing_p} leaked_protos={leaked_p}")
+    else:
+        leaked_n = sorted((ALL_CELLULAR_FRONTENDS | {"usb-modeswitch"}) & selected)
+        if leaked_n:
+            raise RuntimeError(f"manager=none leaked WWAN packages after defconfig: {leaked_n}")
+
+
+def check_packages(required, rootfs_excluded, hard_excluded, installed, selected):
+    missing = required - installed
+    conflicts = (rootfs_excluded & installed) | (hard_excluded & selected)
     if missing or conflicts:
         raise ValueError(f"Missing {sorted(missing)}, conflicting {sorted(conflicts)}")
 
@@ -124,7 +227,8 @@ def collect(p):
         raise ValueError("Missing manifest")
     for manifest in manifests:
         installed = {line.split()[0] for line in manifest.read_text().splitlines() if line.strip()}
-        check_packages(*packages(p), installed, installed)
+        req, rexc, hexc = packages(p)
+        check_packages(req, rexc, hexc, installed, installed)
     out = Path("../result")
     out.mkdir()
     sums = []
@@ -154,6 +258,7 @@ if __name__ == "__main__":
     if sys.argv[1] == "plan":
         with open(os.environ["GITHUB_OUTPUT"], "a") as f:
             print("revision="+p["revision"], file=f)
+            print("modem_key="+p["modem_key"], file=f)
         print(p)
     else:
         {"configure": configure, "collect": collect}[sys.argv[1]](p)
