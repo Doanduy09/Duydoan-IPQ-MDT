@@ -33,7 +33,6 @@ case "$(board_name)" in
 ariaboard,photonicat|\
 ariaboard,photonicat2|\
 armsom,sige3|\
-armsom,sige7|\
 ezpro,mrkaio-m68s|\
 firefly,rk3568-roc-pc|\
 friendlyarm,nanopi-r28s|\
@@ -49,8 +48,7 @@ radxa,e20c|\
 radxa,e25|\
 sinovoip,rk3568-bpi-r2pro|\
 widora,mangopi-m28c|\
-widora,mangopi-m28k|\
-xunlong,orangepi-5-plus)
+widora,mangopi-m28k)
 	set_interface_core 2 "eth0"
 	set_interface_core 4 "eth1"
 	;;
@@ -73,6 +71,7 @@ xunlong,orangepi-r1-plus-lts)
 	set_interface_core 2 "eth0"
 	set_interface_core 4 "eth1" "xhci-hcd:usb[0-9]+"
 	;;
+armsom,sige7|\
 friendlyarm,nanopi-m5|\
 friendlyarm,nanopi-r4s|\
 friendlyarm,nanopi-r4se|\
@@ -80,7 +79,8 @@ friendlyarm,nanopi-r4s-enterprise|\
 friendlyarm,nanopi-r6c|\
 friendlyarm,nanopi-r76s|\
 radxa,rock-5-itx|\
-radxa,rock-5t)
+radxa,rock-5t|\
+xunlong,orangepi-5-plus)
 	set_interface_core 10 "eth0"
 	set_interface_core 20 "eth1"
 	;;
