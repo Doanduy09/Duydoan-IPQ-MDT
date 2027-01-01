@@ -7,8 +7,8 @@ echo "=========================================================="
 echo ">> [1/4] Embedding DoanDuy Modem Suite & atinout..."
 echo "=========================================================="
 # 1. Embed DoanDuy Modem, Auto-Mesh & SmartHome Suite directly into package/
-DEFAULT_MODEM_SHA="0a806d88f2cb21e8722f944b086b4e54230ce800"
-DEFAULT_MODEM_VERSION="2.9.0-r271"
+DEFAULT_MODEM_SHA="3e8b3d2263045bec839fe8dadf0729bd7337a5c7"
+DEFAULT_MODEM_VERSION="2.9.0-r273"
 modem_sha="${DOANDUY_MODEM_REVISION:-}"
 target_modem_version=""
 if [[ -z "$modem_sha" && "${DOANDUY_MODEM_PIN_ONLY:-0}" != "1" ]]; then
@@ -127,6 +127,689 @@ endef
 $(eval $(call BuildPackage,$(PKG_NAME)))
 AT_EOF
 fi
+
+
+# 2b. Vendor xmm-modem (0.1.7) & luci-proto-xmm (koshev-msk/modemfeed @ a13269470b180fc011e0ef13277c52c3d34af6ea)
+mkdir -p "package/network/utils/xmm-modem"
+cat << 'XMM_VENDOR_EOF' > "package/network/utils/xmm-modem/Makefile"
+include $(TOPDIR)/rules.mk
+
+PKG_NAME:=xmm-modem
+PKG_VERSION:=0.1.7
+PKG_RELEASE:=1
+PKG_MAINTAINER:=Konstantine Shevlakov <shevlakov@132lan.ru>
+
+include $(INCLUDE_DIR)/package.mk
+
+define Package/$(PKG_NAME)
+  PKGARCH:=all
+  DEPENDS:=+comgt +kmod-usb-acm +kmod-usb-serial-option \
+	+kmod-usb-net-cdc-ncm +kmod-usb-net-rndis
+  TITLE:=Fibocom L850/L860/FM350 protocol
+endef
+
+define Package/$(PKG_NAME)/description
+	Simple connect to cellular for Fibocom L850/L860/FM350 module.
+	Intel XMM LTE-A 7360/7560 and MediaTek T700 chipsets
+endef
+
+
+define Build/Prepare
+endef
+
+define Build/Configure
+endef
+
+define Build/Compile
+endef
+
+
+define Package/$(PKG_NAME)/install
+	$(CP) ./root/* $(1)/
+endef
+
+$(eval $(call BuildPackage,$(PKG_NAME)))
+XMM_VENDOR_EOF
+mkdir -p "package/network/utils/xmm-modem/root/etc/gcom"
+cat << 'XMM_VENDOR_EOF' > "package/network/utils/xmm-modem/root/etc/gcom/probeport.gcom"
+let $d = $env("DEVPORT")
+if $d = "" goto timeout
+
+open com $d
+set com 57600n81
+set senddelay 0.05
+waitquiet 2 0.5
+send "AT^m"
+waitfor 2 "OK"
+if % = -1 goto timeout
+if % = 0 goto continue
+exit 0
+
+:continue
+send "AT+CPIN?^m"
+waitfor 2 "+CME ERROR:"
+if % = 0 goto simerr
+exit 0
+
+:timeout
+  exit 1
+
+:simerr
+  exit 2
+XMM_VENDOR_EOF
+mkdir -p "package/network/utils/xmm-modem/root/etc/gcom"
+cat << 'XMM_VENDOR_EOF' > "package/network/utils/xmm-modem/root/etc/gcom/xmm-auth.gcom"
+opengt
+ set com 115200n81
+ set comecho off
+ set senddelay 0.02
+ waitquiet 0.2 0.2
+
+ send "AT+"
+ send $env("AUTHCMD")
+ send "="
+ send $env("CID")
+ send ","
+ send $env("AUTH")
+ send ",\""
+ send $env("USER")
+ send "\",\""
+ send $env("PASS")
+ send "\"^m"
+XMM_VENDOR_EOF
+mkdir -p "package/network/utils/xmm-modem/root/etc/gcom"
+cat << 'XMM_VENDOR_EOF' > "package/network/utils/xmm-modem/root/etc/gcom/xmm-config.gcom"
+opengt
+ set com 115200n81
+ set comecho off
+ set senddelay 0.02
+ waitquiet 0.2 0.2
+
+ send "AT+CGPADDR="
+ send $env("CID")
+ send "^m"
+ get 1 "" $s
+ print $s
+
+ send "AT+"
+ send $env("DNSQUERY")
+ send "^m"
+ get 1 "" $s
+ print $s
+XMM_VENDOR_EOF
+mkdir -p "package/network/utils/xmm-modem/root/etc/gcom"
+cat << 'XMM_VENDOR_EOF' > "package/network/utils/xmm-modem/root/etc/gcom/xmm-connect.gcom"
+opengt
+ set com 115200n81
+ set comecho off
+ set senddelay 0.02
+ waitquiet 0.2 0.2
+
+ send "AT+CMEE=2^m"
+ send "AT+COPS=0^m"
+ send "AT+CGPIAF=1,0,0,0^m"
+
+ if $env("PREFIX") = "xmm" goto sendxdns
+ goto skipxdns
+
+:sendxdns
+ send "AT+XDNS="
+ send $env("CID")
+ send ",1^m"
+
+:skipxdns
+ send "AT+CGDCONT="
+ send $env("CID")
+ send "^m"
+ send "AT+CGDCONT="
+ send $env("CID")
+ send ",\""
+ send $env("PDP")
+ send "\",\""
+ send $env("APN")
+ send "\"^m"
+ send "AT+CGACT=1,"
+ send $env("CID")
+ send "^m"
+ send "AT+CGPADDR="
+ send $env("CID")
+ send "^m"
+
+ if $env("PREFIX") = "xmm" goto senddatachannel
+ goto skipdatachannel
+
+:senddatachannel
+ send "AT+XDATACHANNEL=1,1,\"/USBCDC/0\",\"/USBHS/NCM/0\",2,"
+ send $env("CID")
+ send "^m"
+ send "AT+CGDATA=\"M-RAW_IP\","
+ send $env("CID")
+ send "^m"
+
+:skipdatachannel
+ get 1 "" $s
+ print $s
+XMM_VENDOR_EOF
+mkdir -p "package/network/utils/xmm-modem/root/etc/gcom"
+cat << 'XMM_VENDOR_EOF' > "package/network/utils/xmm-modem/root/etc/gcom/xmm-disconnect.gcom"
+opengt
+ set com 115200n81
+ set comecho off
+ set senddelay 0.02
+ waitquiet 0.2 0.2
+
+ send "AT+CGACT=0,"
+ send $env("CID")
+ send "^m"
+
+ send "AT+XDATACHANNEL=0^m"
+XMM_VENDOR_EOF
+mkdir -p "package/network/utils/xmm-modem/root/etc/hotplug.d/usb"
+cat << 'XMM_VENDOR_EOF' > "package/network/utils/xmm-modem/root/etc/hotplug.d/usb/01_xmm.sh"
+#!/bin/sh
+. /lib/functions.sh
+. /lib/netifd/netifd-proto.sh
+
+
+find_xmm_iface() {
+	local cfg="$1"
+	local proto section
+
+	config_get proto "$cfg" proto
+	[ "$proto" = xmm ] || return 0
+
+	local dev=$(uci_get network "$cfg" device)
+	local devname=$(basename $dev)
+
+	if ! [ -e "/sys/${DEVPATH}" ]; then
+		if ! [ -e "/sys/class/tty/${devname}" ]; then
+			if [ "$ACTION" = remove ]; then
+				proto_set_available "$cfg" 0
+			fi
+		fi
+	fi
+	if [ -e "/sys/${DEVPATH}" ]; then
+		if [ -e "/sys/class/tty/${devname}" ]; then
+			if [ "$ACTION" = add ]; then
+				proto_set_available "$cfg" 1
+			fi
+		fi
+	fi
+}
+
+[ "$ACTION" = add ] || [ "$ACTION" = remove ] || exit 0
+
+config_load network
+config_foreach find_xmm_iface interface
+XMM_VENDOR_EOF
+mkdir -p "package/network/utils/xmm-modem/root/lib/netifd/proto"
+cat << 'XMM_VENDOR_EOF' > "package/network/utils/xmm-modem/root/lib/netifd/proto/xmm.sh"
+#!/bin/sh
+
+# protocol handler for INTEL-like modem
+# XMM7530 XMM7650 T700 chipsents
+# by Konstatntine Shevlakov 2024-2025 <shevlakov@132lan.ru>
+
+. /lib/functions.sh
+. /lib/functions/network.sh
+. ../netifd-proto.sh
+init_proto "$@"
+
+
+valid_ip4(){
+	/bin/ipcalc.sh "${1}/${ip4mask}" > /dev/null 2>&1
+}
+
+
+proto_xmm_init_config() {
+	no_device=1
+	available=1
+	proto_config_add_string "device:device"
+	proto_config_add_string "apn"
+	proto_config_add_string "pdp"
+	proto_config_add_int "delay"
+	proto_config_add_string "pincode"
+	proto_config_add_string "username"
+	proto_config_add_string "password"
+	proto_config_add_string "auth"
+	proto_config_add_int "profile"
+	proto_config_add_int "maxfail"
+	proto_config_add_defaults
+}
+
+proto_xmm_setup() {
+	local interface="$1"
+	local devname devpath hwaddr ip4addr ip4mask dns1 dns2 defroute lladdr
+	local name ifname proto extendprefix auth username password
+	local device ifname auth username password apn pdp profile maxfail pincode delay $PROTO_DEFAULT_OPTIONS
+	json_get_vars device ifname auth username password apn pdp profile maxfail pincode delay $PROTO_DEFAULT_OPTIONS
+
+	[ "$profile" = "" ] && profile="1"
+	[ "$metric" = "" ] && metric="0"
+	[ "$delay" = "" ] && delay="5"
+	[ "$maxfail" = "" ] && maxfail="5"
+	sleep $delay
+	[ -z $ifname ] && {
+		devname=$(basename $device)
+		devpath="$(readlink -f /sys/class/tty/$devname/device)"
+		case "$devname" in
+			*ttyACM*|*ttyUSB*)
+				if [ -r $(readlink -f /sys/class/tty/$devname/device/../idVendor) ]; then
+					VID=$(cat $(readlink -f /sys/class/tty/$devname/device/../idVendor))
+					PID=$(cat $(readlink -f /sys/class/tty/$devname/device/../idProduct))
+				else
+					VID=$(cat $(readlink -f /sys/class/tty/$devname/device/../../idVendor))
+					PID=$(cat $(readlink -f /sys/class/tty/$devname/device/../../idProduct))
+				fi
+				VIDPID=$VID$PID
+				case $VIDPID in
+					8087095a)
+						PREFIX="xmm"
+						hwaddr="$(ls -1 $devpath/../*/net/*/*address*)"
+						XMMDNS="XDNS"
+						AUTHCMD="XGAUTH"
+						DNSQUERY="XDNS?"
+					;;
+					0e8d7126|0e8d7127)
+						PREFIX="fm350"
+						hwaddr="$(ls -1 $devpath/../../*/net/*/*address*)"
+						XMMDNS="GTDNS"
+						AUTHCMD="CGAUTH"
+						DNSQUERY="GTDNS=$profile"
+					;;
+					*)
+						echo "Modem not supported!"
+						proto_notify_error "$interface" NO_DEVICE_SUPPORT
+						proto_set_available "$interface" 0
+						return 1
+					;;
+				esac
+			;;
+			*)
+				echo "AT port not valid!"
+				proto_notify_error "$interface" NO_PORT_FOUND
+			;;
+		esac
+		echo "Setup $PREFIX interface $interface with port ${device}"
+
+		[ "${devpath}x" != "x" ] && {
+			echo "Found path $devpath"
+			for h in $hwaddr; do
+				if [ "$(cat ${h})" = "00:00:11:12:13:14" ]; then
+					ifname=$(echo ${h} | awk -F [\/] '{print $(NF-1)}')
+				fi
+			done
+		} || {
+			echo "Device path not found!"
+			proto_notify_error "$interface" NO_DEVICE_FOUND
+			return 1
+		}
+	}
+
+	[ -n "$ifname" ] && {
+		echo "Found interface $ifname"
+	} || {
+		echo "The interface could not be found."
+		proto_notify_error "$interface" NO_IFACE
+		proto_set_available "$interface" 0
+		return 1
+	}
+
+	# probes for AT port and SIM-card
+	for p in $(seq 1 $maxfail); do
+		DEVPORT=$device gcom -s /etc/gcom/probeport.gcom
+		DEVERR=$?
+		[ "$DEVERR" = "0" ] && break
+		if [ "$p" -eq "$maxfail" ]; then
+			case $DEVERR in
+				1)
+					echo "AT port not answer!"
+					proto_notify_error "$interface" NO_PORT_ANSWER
+					proto_set_available "$interface" 0
+					return 1
+				;;
+				2)
+					echo "SIM-card not insert!"
+					proto_notify_error "$interface" NO_SIM_CARD
+					proto_set_available "$interface" 0
+					return 1
+				;;
+			esac
+		fi
+	
+		sleep 3
+	done
+
+	if [ -n "$pincode" ]; then
+		PINCODE="$pincode" gcom -d "$device" -s /etc/gcom/setpin.gcom || {
+			proto_notify_error "$interface" PIN_FAILED
+			proto_block_restart "$interface"
+			return 1
+		}
+	fi
+
+	pdp=$(echo $pdp | awk '{print toupper($0)}')
+	[ "$pdp" = "IP" -o "$pdp" = "IPV6" -o "$pdp" = "IPV4V6" ] || pdp="IP"
+	echo "Setting up $ifname"
+	[ -n "$username" ] && [ -n "$password" ] && {
+		echo "Using auth type is: $auth"
+		case $auth in
+			pap) AUTH=1 ;;
+			chap) AUTH=2 ;;
+			*) AUTH=0 ;;
+		esac
+		CID=$profile AUTH=$AUTH AUTHCMD=$AUTHCMD USER="$username" PASS="$password" gcom -d "$device" -s /etc/gcom/xmm-auth.gcom >/dev/null 2>&1
+	}
+
+	CID=$profile APN=$apn PDP=$pdp PREFIX=$PREFIX gcom -d $device -s /etc/gcom/xmm-connect.gcom >/dev/null 2>&1
+	proto_init_update "$ifname" 1
+	proto_add_data
+	proto_close_data
+	DATA=$(CID=$profile DNSQUERY=$DNSQUERY gcom -d $device -s /etc/gcom/xmm-config.gcom)
+	ip4addr=$(echo "$DATA" | awk -F [,] '/^\+CGPADDR/{gsub("\r|\"", ""); print $2}') >/dev/null 2>&1
+	lladdr=$(echo "$DATA" | awk -F [,] '/^\+CGPADDR/{gsub("\r|\"", ""); print $3}') >/dev/null 2>&1
+	ns=$(echo "$DATA" | awk -F [,] '/^\+'$XMMDNS': /{gsub("\r|\"",""); gsub("0.0.0.0",""); print $2" "$3}' | sed 's/^[[:space:]]//g' | uniq)
+
+	case $ip4addr in
+		*FE80*)
+			lladdr=$ip4addr
+			ip4addr=""
+		;;
+		*)
+			ip4mask=24
+			defroute=$(echo $ip4addr | awk -F [.] '{print $1"."$2"."$3".1"}')
+		;;
+	esac
+
+	for n in $(echo $ns); do
+		$(valid_ip4 $n) && {
+			[ ! "$(echo $dns1 | grep $n)" ] && {
+				dns1="$dns1 $n"
+			}
+		}
+	done
+
+	proto_set_keep 1
+	ip link set dev $ifname arp off
+	echo "PDP type is: $pdp"
+	[ "$pdp" = "IP" -o "$pdp" = "IPV4V6" ] && {
+		$(valid_ip4 $ip4addr) && [ "$ip4addr" != "0.0.0.0" ] && {
+			echo "Set IPv4 address: ${ip4addr}/${ip4mask}"
+			proto_add_ipv4_address $ip4addr $ip4mask
+			proto_add_ipv4_route "0.0.0.0" 0 $defroute $ip4addr
+		} || {
+			echo "Failed to configure interface"
+			proto_notify_error "$interface" CONFIGURE_FAILED
+			return 1
+		}
+		[ -n "$dns1" ] && {
+			proto_add_dns_server "$dns1"
+			echo "Using IPv4 DNS: $dns1"
+		}
+	}
+
+	proto_add_data
+	proto_close_data
+	proto_send_update "$interface"
+
+	[ "$pdp" = "IPV6" -o "$pdp" = "IPV4V6" ] && {
+		json_init
+		json_add_string name "${interface}_6"
+		json_add_string ifname "@$interface"
+		json_add_string proto "dhcpv6"
+		json_add_string extendprefix 1
+		proto_add_dynamic_defaults
+		json_close_object
+		ubus call network add_dynamic "$(json_dump)"
+	}
+}
+
+proto_xmm_teardown() {
+	local interface="$1"
+	local device profile
+	json_get_vars device profile
+	[ "$profile" = "" ] && profile="1"
+	CID=$profile gcom -d $device -s /etc/gcom/xmm-disconnect.gcom >/dev/null 2>&1
+	echo "Modem $device disconnected"
+	proto_kill_command "$interface"
+}
+
+[ -n "$INCLUDE_ONLY" ] || add_protocol xmm
+XMM_VENDOR_EOF
+mkdir -p "package/network/utils/luci-proto-xmm"
+cat << 'XMM_VENDOR_EOF' > "package/network/utils/luci-proto-xmm/Makefile"
+#
+# Copyright (C) 2008-2014 The LuCI Team <luci@lists.subsignal.org>
+#
+# This is free software, licensed under the Apache License, Version 2.0 .
+#
+
+include $(TOPDIR)/rules.mk
+
+LUCI_TITLE:=Support for Intel XMM
+LUCI_DEPENDS:=+xmm-modem
+
+include $(firstword $(wildcard $(TOPDIR)/feeds/luci/luci.mk $(TOPDIR)/package/feeds/luci/luci.mk))
+
+# call BuildPackage - OpenWrt buildroot signature
+XMM_VENDOR_EOF
+mkdir -p "package/network/utils/luci-proto-xmm/htdocs/luci-static/resources/protocol"
+cat << 'XMM_VENDOR_EOF' > "package/network/utils/luci-proto-xmm/htdocs/luci-static/resources/protocol/xmm.js"
+'use strict';
+'require rpc';
+'require form';
+'require network';
+
+var callFileList = rpc.declare({
+	object: 'file',
+	method: 'list',
+	params: [ 'path' ],
+	expect: { entries: [] },
+	filter: function(list, params) {
+		var rv = [];
+		for (var i = 0; i < list.length; i++)
+			if (list[i].name.match(/^ttyACM/) || list[i].name.match(/^ttyUSB/))
+				rv.push(params.path + list[i].name);
+		return rv.sort();
+	}
+});
+
+var callXmmPorts = rpc.declare({
+	object: 'luci.proto.xmm',
+	method: 'ports',
+	expect: { ports: [] }
+});
+
+network.registerPatternVirtual(/^xmm-.+$/);
+network.registerErrorCode('NO_DEVICE_SUPPORT', _('Unsupported modem'));
+network.registerErrorCode('NO_PORT_FOUND', _('No control device specified'));
+network.registerErrorCode('NO_PORT_ANSWER', _('Failed to get modem information'));
+network.registerErrorCode('NO_DEVICE_FOUND', _('Failed to initialize modem'));
+network.registerErrorCode('NO_IFACE', _('The interface could not be found'));
+network.registerErrorCode('NO_SIM_CARD', _('SIM-card not insert!'));
+network.registerErrorCode('CONFIGURE_FAILED', _('Failed to configure modem'));
+
+
+return network.registerProtocol('xmm', {
+	getI18n: function() {
+		return _('Intel XMM Cellular');
+	},
+
+	getIfname: function() {
+		return this._ubus('l3_device') || 'xmm-%s'.format(this.sid);
+	},
+
+	getOpkgPackage: function() {
+		return 'xmm-modem';
+	},
+
+	isFloating: function() {
+		return true;
+	},
+
+	isVirtual: function() {
+		return true;
+	},
+
+	getDevices: function() {
+		return null;
+	},
+
+	containsDevice: function(ifname) {
+		return (network.getIfnameOf(ifname) == this.getIfname());
+	},
+
+	renderFormOptions: function(s) {
+		var dev = this.getL3Device() || this.getDevice(), o;
+
+		o = s.taboption('general', form.Value, 'device', _('Modem port'));
+		o.ucioption = 'device';
+		o.rmempty = false;
+		o.load = function(section_id) {
+			return callXmmPorts().then(L.bind(function(devices) {
+				if (!devices || !devices.length) {
+					/* Fallback. Show all ports */
+					return callFileList('/dev/').then(L.bind(function(devs) {
+						for (var i = 0; i < devs.length; i++)
+							this.value(devs[i]);
+						return form.Value.prototype.load.apply(this, [section_id]);
+					}, this));
+				}
+				for (var i = 0; i < devices.length; i++)
+					this.value(devices[i]);
+				return form.Value.prototype.load.apply(this, [section_id]);
+			}, this));
+		};
+
+		o = s.taboption('general', form.Value, 'apn', _('APN'));
+		o.validate = function(section_id, value) {
+			if (value == null || value == '')
+				return true;
+
+			if (!/^[a-zA-Z0-9\-.]*[a-zA-Z0-9]$/.test(value))
+				return _('Invalid APN provided');
+
+			return true;
+		};
+
+		o = s.taboption('general', form.Value, 'pincode', _('PIN'));
+		o.datatype = 'and(uinteger,minlength(4),maxlength(8))';
+
+		o = s.taboption('general', form.Value, 'username', _('PAP/CHAP username'));
+
+		o = s.taboption('general', form.Value, 'password', _('PAP/CHAP password'));
+
+		o = s.taboption('general', form.ListValue, 'auth', _('Auth Type'));
+		o.value('auto', 'Auto');
+		o.value('pap', 'PAP');
+		o.value('chap', 'CHAP');
+		o.default = 'auto';
+
+		o = s.taboption('advanced', form.Value, 'delay', _('Modem init timeout'), _('Maximum amount of seconds to wait for the modem to become ready'));
+		o.placeholder = '10';
+		o.datatype    = 'min(1)';
+
+		o = s.taboption('advanced', form.Value, 'mtu', _('Override MTU'));
+		o.placeholder = dev ? (dev.getMTU() || '1500') : '1500';
+		o.datatype    = 'max(9200)';
+
+		o = s.taboption('general', form.ListValue, 'pdp', _('PDP Type'));
+		o.value('ipv4v6', 'IPv4/IPv6');
+		o.value('ip', 'IPv4');
+		o.value('ipv6', 'IPv6');
+		o.default = 'ipv4v6';
+
+		o = s.taboption('advanced', form.Flag, 'defaultroute',
+			_('Use default gateway'),
+			_('If unchecked, no default route is configured'));
+		o.default = o.enabled;
+
+		o = s.taboption('advanced', form.Value, 'metric',
+			_('Use gateway metric'));
+			o.placeholder = '0';
+		o.datatype = 'uinteger';
+		o.depends('defaultroute', '1');
+
+		o = s.taboption('advanced', form.Flag, 'peerdns',
+			_('Use DNS servers advertised by peer'),
+			_('If unchecked, the advertised DNS server addresses are ignored'));
+		o.default = o.enabled;
+	}
+});
+XMM_VENDOR_EOF
+mkdir -p "package/network/utils/luci-proto-xmm/root/usr/libexec/rpcd"
+cat << 'XMM_VENDOR_EOF' > "package/network/utils/luci-proto-xmm/root/usr/libexec/rpcd/luci.proto.xmm"
+#!/bin/sh
+
+# "vidpid" "interface_hex"
+is_xmm_port() {
+	local vidpid="$1"
+	local iface="$2"
+	case "${vidpid}:${iface}" in
+		8087095a:00|8087095a:02) return 0 ;;
+		0e8d7126:04) return 0 ;;
+		0e8d7127:06) return 0 ;;
+	esac
+	return 1
+}
+
+list_ports() {
+	local first=1
+	printf '{"ports":['
+	for dev in $(ls /sys/class/tty/ 2>/dev/null | grep -E '^ttyACM|^ttyUSB'); do
+		local real
+		real=$(readlink -f "/sys/class/tty/$dev/device" 2>/dev/null) || continue
+		local iface_path="$real"
+		while [ -n "$iface_path" ] && [ "$iface_path" != "/" ]; do
+			[ -f "$iface_path/bInterfaceNumber" ] && break
+			iface_path=$(dirname "$iface_path")
+		done
+		[ -f "$iface_path/bInterfaceNumber" ] || continue
+		local usb_path
+		usb_path=$(dirname "$iface_path")
+		[ -f "$usb_path/idVendor" ] || continue
+		local vid pid iface
+		vid=$(cat "$usb_path/idVendor" 2>/dev/null)
+		pid=$(cat "$usb_path/idProduct" 2>/dev/null)
+		iface=$(cat "$iface_path/bInterfaceNumber" 2>/dev/null)
+		is_xmm_port "${vid}${pid}" "$iface" || continue
+		[ $first -eq 1 ] || printf ','
+		printf '"/dev/%s"' "$dev"
+		first=0
+	done
+	printf ']}'
+}
+
+case "$1" in
+	list)
+		printf '{"ports":{}}'
+	;;
+	call)
+		case "$2" in
+			ports) list_ports ;;
+		esac
+	;;
+esac
+XMM_VENDOR_EOF
+mkdir -p "package/network/utils/luci-proto-xmm/root/usr/share/rpcd/acl.d"
+cat << 'XMM_VENDOR_EOF' > "package/network/utils/luci-proto-xmm/root/usr/share/rpcd/acl.d/luci-proto-xmm.json"
+{
+	"luci-proto-xmm": {
+		"description": "Grant access to XMM modem protocol resources",
+		"read": {
+			"file": {
+				"/dev/ttyACM*": [ "list" ],
+				"/dev/ttyUSB*": [ "list" ]
+			},
+			"ubus": {
+				"file": [ "list" ],
+				"luci.proto.xmm": [ "ports" ]
+			}
+		}
+	}
+}
+XMM_VENDOR_EOF
+chmod 755 package/network/utils/xmm-modem/root/lib/netifd/proto/xmm.sh package/network/utils/xmm-modem/root/etc/hotplug.d/usb/01_xmm.sh package/network/utils/luci-proto-xmm/root/usr/libexec/rpcd/luci.proto.xmm
 
 # 3. Idempotent KernelPackage/iosm guard (restores Intel XMM7560 L860-GL PCIe WWAN kmod if upstream sync overwrites netdevices.mk)
 NETDEV_MK="package/kernel/linux/modules/netdevices.mk"
