@@ -432,7 +432,7 @@ GROUP_SPECS: dict[str, dict] = {
         "kernel": "6.18 / 4.1.52",
         "accel": "Broadcom BCM6755 wl.ko Wi-Fi 6 + A/B Rollback + N-Node Wired Roaming",
         "passwall": False,
-        "title_base": "[Hybrid · BCM6755] Ruijie RG-MA2820(T) Wi-Fi 6 (CFE RAM-Recovery + 10s Donor Repack Kit)",
+        "title_base": "[Hybrid · BCM6755] Ruijie RG-MA2820(T) Wi-Fi 6 (Direct ROM .bin + 263-LEB UBI + Kit)",
     },
     "Duydoan-OpenONU-Airoha-AN7581": {
         "order": 33,
@@ -856,12 +856,14 @@ def classify_file(name: str, img_type: str = "") -> str:
         return "sdcard"
     if t == "firmware":
         return "initramfs" if "initramfs" in low else "factory"
-    if t in ("sysupgrade", "factory", "kit", "combined-efi", "combined", "recovery", "initramfs", "kernel", "rootfs"):
+    if t in ("sysupgrade", "factory", "kit", "ubi", "combined-efi", "combined", "recovery", "initramfs", "kernel", "rootfs"):
         if "initramfs" in low and t == "kernel":
             return "initramfs"
         return t
     if "hybrid-kit" in low:
         return "kit"
+    if "mtd0-rootfs" in low:
+        return "ubi"
     if "sysupgrade" in low:
         return "sysupgrade"
     if "combined-efi" in low:
@@ -1467,9 +1469,9 @@ FLASH_PROFILES: dict[str, dict[str, str]] = {
         "access": "LAN: Nhận IP DHCP từ mạng chính (hoặc Link-Local / mDNS · user: root · pass: root — hãy đổi mật khẩu ngay trước khi nối WAN)  |  Wi-Fi cài đặt lần đầu: RG-MA2820-Setup",
     },
     "ruijie_rg_ma2820t_ready": {
-        "badge": "Broadcom BCM6755 Hybrid · A/B System Upgrade",
-        "stock": "Từ giao diện RGOS 11.9(4) gốc (hoặc công cụ rg-eweb.py upload-flash), kiểm tra SHA256 và nạp tệp {stock_file} (web.bin). Giữ nguyên phân vùng data MTD gốc.",
-        "upgrade": "Khi đã chạy hệ A/B Hybrid trên RG-MA2820(T), chép tệp {upg_file} vào /tmp và chạy rg-ma2820-system-upgrade để ghi vào phân vùng A/B dự phòng (TUYỆT ĐỐI KHÔNG dùng sysupgrade -n).",
+        "badge": "Broadcom BCM6755 Hybrid · Direct ROM .bin (263-LEB UBI)",
+        "stock": "Từ giao diện RGOS 11.9(4) gốc (hoặc công cụ rg-eweb.py upload-flash), kiểm tra SHA256 và nạp thẳng tệp {stock_file} (factory-web.bin). Nếu nạp bằng CFE / ubiformat / mạch nạp, dùng bản *-mtd0-rootfs.bin (đủ 296 PEBs = 38,797,312 B, layout 263 LEBs). Giữ nguyên phân vùng data MTD gốc.",
+        "upgrade": "Khi đã chạy hệ A/B Hybrid trên RG-MA2820(T), chép tệp {upg_file} (system.squashfs) vào /tmp và chạy rg-ma2820-system-upgrade để ghi vào phân vùng A/B dự phòng (TUYỆT ĐỐI KHÔNG dùng sysupgrade -n; lệnh sysupgrade chuẩn đã được khóa bảo vệ).",
         "cmd": "rg-ma2820-system-upgrade /tmp/{ssh_target}",
         "access": "LAN: Nhận IP DHCP từ mạng chính (hoặc Link-Local / mDNS · user: root · pass: root — hãy đổi mật khẩu ngay trước khi nối WAN)  |  Wi-Fi cài đặt lần đầu: RG-MA2820-Setup",
     },
@@ -2113,7 +2115,7 @@ def _custom_asset_stem(name: str) -> str:
         "-sysupgrade.bin", "-sysupgrade.itb", "-sysupgrade.img.gz",
         "-squashfs-combined-efi.img.gz", "-squashfs-combined.img.gz",
         "-combined-efi.img.gz", "-combined.img.gz",
-        "-squashfs-factory.bin", "-squashfs-factory.ubi", "-factory.bin", "-factory.ubi",
+        "-squashfs-factory.bin", "-squashfs-factory.ubi", "-squashfs-factory-web.bin", "-mtd0-rootfs.bin", "-factory.bin", "-factory.ubi",
         "-initramfs-kernel.bin", "-initramfs-kernel.lz", "-initramfs.itb", "-initramfs.bin", "-initramfs.uimage",
         "-hybrid-kit.tar.gz", "-system.squashfs", "-recovery.squashfs",
         ".bin", ".itb", ".ubi", ".img.gz", ".lz", ".uimage", ".chk", ".trx",

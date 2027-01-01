@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: MIT
-name: "[1-Build] 08 - Ruijie RG-MA2820(T) Hybrid OpenWrt (Broadcom BCM6755 | K6.18 Recovery + RGOS 4.1.52 Kit)"
-run-name: "[1-Build] Ruijie RG-MA2820(T) · Broadcom BCM6755 (CFE RAM-Recovery + Hybrid Repack Kit)"
+name: "[1-Build] 08 - Ruijie RG-MA2820(T) Hybrid OpenWrt (Broadcom BCM6755 | Direct ROM .bin + 263-LEB UBI)"
+run-name: "[1-Build] Ruijie RG-MA2820(T) · Broadcom BCM6755 (Direct ROM .bin + K6.18 Recovery + Kit)"
 
 on:
   workflow_dispatch:
@@ -29,6 +29,9 @@ jobs:
       COMMUNITY_PIN: eff922eb
       OPENWRT_SUBMODULE_SHA: 928cd26bd938b8ac46b79e14f5f9f4b1d772abe8
       RELEASE_PREFIX: Duydoan-Broadcom-BCM6755
+      DONOR_VAULT_TAG: bcm6755-donor-vault
+      DONOR_ENC_NAME: rg-ma2820t-rgos4152-donor.tar.xz.enc
+      DONOR_ENC_SHA256: e6fc184fe1b070fd390894f45fe17df673622ebd938be029f1cf5a671328aaf8
     steps:
       - name: Free Disk, Choose Build Root & Install Dependencies
         env:
@@ -69,6 +72,7 @@ jobs:
           sparse-checkout: |
             target/linux/bcm6755
             scripts/bcm6755-cfe-kernel.py
+            scripts/bcm6755-apply-rg-ma2820-improvements.py
 
       - name: Checkout googlesky/RG-MA2820-OpenWrt-Community (Pinned) & OpenWrt Submodule
         run: |
@@ -107,6 +111,7 @@ jobs:
         run: |
           set -euo pipefail
           cd "$SRC_DIR"
+          python3 "$GITHUB_WORKSPACE/_repo_bcm6755/scripts/bcm6755-apply-rg-ma2820-improvements.py" "$SRC_DIR"
           msgfmt --check --check-format -o /dev/null luci-app-rg-ma2820/po/vi/rg-ma2820.po
           ./tools/run-source-tests.sh
 
@@ -445,6 +450,91 @@ jobs:
           tar -C "$BUILD_ROOT/kit-stage" --numeric-owner --owner=0 --group=0 -czpf "$KIT_TAR" rg-ma2820-hybrid-kit
           ls -lh "$STAGE"
 
+      - name: Build Direct Flashable ROM Images (263-LEB UBI + EWEB/WFI .bin)
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          RG_MA2820_DONOR_KEY: ${{ secrets.RG_MA2820_DONOR_KEY }}
+        run: |
+          set -euo pipefail
+          # [VERIFIED-GOLDEN: bcm6755-rg-ma2820-direct-rom-v1 | 2027-01-01 | DO NOT MODIFY UNLESS TARGETED]
+          if [ -z "${RG_MA2820_DONOR_KEY:-}" ]; then
+            echo "::notice::RG_MA2820_DONOR_KEY not set; keeping initramfs + hybrid-kit fallback only."
+            exit 0
+          fi
+          STAGE="$BUILD_ROOT/release-stage"
+          DONOR_TMP="$(mktemp -d "${RUNNER_TEMP}/rg-donor.XXXXXXXX")"
+          ROM_OUT="${RUNNER_TEMP}/rg-rom-out-${GITHUB_RUN_ID}"
+          rm -rf "$ROM_OUT"
+          trap 'rm -rf -- "$DONOR_TMP" "$ROM_OUT"' EXIT
+
+          gh release download "$DONOR_VAULT_TAG" \
+            --repo "$GH_REPO" \
+            --pattern "$DONOR_ENC_NAME" \
+            --dir "$DONOR_TMP"
+          ENC_PATH="$DONOR_TMP/$DONOR_ENC_NAME"
+          ACTUAL_ENC_SHA="$(sha256sum "$ENC_PATH" | awk '{print $1}')"
+          if [ "$ACTUAL_ENC_SHA" != "$DONOR_ENC_SHA256" ]; then
+            echo "::error::Donor vault SHA256 mismatch: $ACTUAL_ENC_SHA != $DONOR_ENC_SHA256" >&2
+            exit 1
+          fi
+          openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -md sha256 \
+            -in "$ENC_PATH" \
+            -out "$DONOR_TMP/donor.tar.xz" \
+            -pass env:RG_MA2820_DONOR_KEY
+          tar -C "$DONOR_TMP" -xJf "$DONOR_TMP/donor.tar.xz"
+          test -f "$DONOR_TMP/vendor-root/lib/modules/4.1.52/extra/wl.ko"
+          test -f "$DONOR_TMP/volumes/img-0_vol-filestruct_full.bin.ubifs"
+          ! find "$DONOR_TMP" -iname '*kernel_nvram*' | grep -q .
+          ! find "$DONOR_TMP" -iname 'dropbear_*_host_key' | grep -q .
+
+          cd "$SRC_DIR"
+          VER="r${{ github.run_number }}-duydoan"
+          RG_UBI_LAYOUT=263 \
+          UBINIZE="$SRC_DIR/openwrt/staging_dir/host/bin/ubinize" \
+            ./tools/build-community-release.sh \
+            "$VER" "$ROM_OUT" "$RUNTIME_ROOT" \
+            "$DONOR_TMP/vendor-root" "$DONOR_TMP/volumes"
+
+          SYS_SQ="$ROM_OUT/rg-ma2820t-community-${VER}-system.squashfs"
+          REC_SQ="$ROM_OUT/rg-ma2820t-community-${VER}-recovery.squashfs"
+          MTD0_BIN="$ROM_OUT/rg-ma2820t-community-${VER}-mtd0-rootfs.bin"
+          WEB_BIN="$ROM_OUT/RG-MA2820T-OpenWrt-Community-${VER}-web.bin"
+
+          # Gate A: strict 263-LEB byte budgets (88 LEBs system, 30 LEBs recovery)
+          SYS_SZ="$(stat -c%s "$SYS_SQ")"
+          REC_SZ="$(stat -c%s "$REC_SQ")"
+          echo ">> Gate A sizes: system=${SYS_SZ}/11173888 B, recovery=${REC_SZ}/3809280 B"
+          test "$SYS_SZ" -le 11173888
+          test "$REC_SZ" -le 3809280
+          python3 ./tools/verify-vendor-squashfs.py "$SYS_SQ"
+          python3 ./tools/verify-vendor-squashfs.py "$REC_SQ"
+
+          # Gate B: community safety audit (already called above, verify exit code explicitly)
+          ./tools/audit-community-images.sh "$SYS_SQ" "$REC_SQ"
+
+          # Gate C: padded 296-PEB mtd0 image exact size + EC CRCs + ubireader extraction
+          MTD0_SZ="$(stat -c%s "$MTD0_BIN")"
+          echo ">> Gate C mtd0 size: ${MTD0_SZ}/38797312 B"
+          test "$MTD0_SZ" -eq 38797312
+          "$UBIREADER_EXTRACT_IMAGES" -o "$DONOR_TMP/ubi-verify" "$MTD0_BIN"
+          for vol in rootfs_ubifs METADATA METADATACOPY system_a bootstate filestruct_full.bin; do
+            find "$DONOR_TMP/ubi-verify" -type f -name "img-*_vol-${vol}.ubifs" | grep -q . || {
+              echo "::error::Missing UBI volume after extract: $vol" >&2
+              exit 1
+            }
+          done
+
+          # Gate D: RGOS EWEB 2048B header + Broadcom WFI 0x47622 CRC32 inspection
+          python3 ./tools/rg-web-image.py inspect "$WEB_BIN"
+
+          cp -f "$WEB_BIN" "$STAGE/${RELEASE_PREFIX}-bcm6755-generic-ruijie_rg-ma2820t-squashfs-factory-web.bin"
+          cp -f "$MTD0_BIN" "$STAGE/${RELEASE_PREFIX}-bcm6755-generic-ruijie_rg-ma2820t-mtd0-rootfs.bin"
+          cp -f "$SYS_SQ" "$STAGE/${RELEASE_PREFIX}-bcm6755-generic-ruijie_rg-ma2820t-system.squashfs"
+          cp -f "$REC_SQ" "$STAGE/${RELEASE_PREFIX}-bcm6755-generic-ruijie_rg-ma2820t-recovery.squashfs"
+          ls -lh "$STAGE"
+          # [/VERIFIED-GOLDEN]
+
       - name: Generate profiles.json & sha256sums
         run: |
           set -euo pipefail
@@ -469,9 +559,11 @@ jobs:
                   return "kit"
               if "initramfs" in low:
                   return "initramfs"
-              if "factory" in low:
+              if "mtd0-rootfs" in low:
+                  return "ubi"
+              if "factory" in low or low.endswith("-web.bin"):
                   return "factory"
-              if "sysupgrade" in low:
+              if "sysupgrade" in low or low.endswith("-system.squashfs"):
                   return "sysupgrade"
               if "recovery" in low:
                   return "recovery"
@@ -532,16 +624,21 @@ jobs:
           TS="$(TZ=Asia/Ho_Chi_Minh date +%Y.%m.%d-%H%M)"
           DAY="$(TZ=Asia/Ho_Chi_Minh date +%Y.%m.%d)"
           TAG="${RELEASE_PREFIX}-${TS}-r${{ github.run_number }}-a${{ github.run_attempt }}"
-          TITLE="[K6.18 + RGOS 4.1.52 · Broadcom BCM6755] Ruijie RG-MA2820(T) Wi-Fi 6 Hybrid Cluster (${DAY})"
+          TITLE="[K6.18 + RGOS 4.1.52 · Broadcom BCM6755] Ruijie RG-MA2820(T) Wi-Fi 6 Direct ROM .bin + 263-LEB UBI (${DAY})"
           cat <<EOF > /tmp/rg_notes.md
-          ## Ruijie RG-MA2820(T) — Broadcom BCM6755 / BCM947622 (Hybrid OpenWrt)
+          ## Ruijie RG-MA2820(T) — Broadcom BCM6755 / BCM947622 (Direct ROM .bin · 263-LEB UBI)
           - **Nguồn upstream**: [googlesky/RG-MA2820-OpenWrt-Community](https://github.com/googlesky/RG-MA2820-OpenWrt-Community) @ \`${COMMUNITY_FULL_SHA:0:8}\` (OpenWrt \`${OPENWRT_ACTUAL_SHA:0:8}\`)
-          - **Cô lập hoàn toàn**: Bản vá tương thích kernel 4.1.52 (\`ubus\` & \`netifd SIOCBRADDBR\`) chỉ chạy trong nhánh build riêng này, không ảnh hưởng 779 router khác trên \`master\`.
+          - **Cải tiến từ dịch ngược firmware thật (\`AP_RGOS 11.9(4)B1B01\` & live \`mtd0\` \`r33-wifi-fixed2\`)**:
+            - Sửa layout UBI từ \`725\` LEBs (tràn phân vùng!) về chuẩn **`263` LEBs / `296` PEBs (`38,797,312` B = 37 MiB)**: \`recovery=30, overlay=30, system_a=88, system_b=88, metadata=1x2, bootstate=1, filestruct=24\`.
+            - Vá 5 lỗi phần cứng thật: \`write_factory_config() return 0\`, tắt \`FT-SAE\` lỗi trên Broadcom BCA 17.10, tương thích header CGI \`uhttpd\`, tra IP client qua \`/proc/net/arp\` + \`lladdr\`, \`remove_neighbor ssid=\`, và khóa bảo vệ \`/sbin/sysupgrade\`.
           - **Tệp đính kèm**:
-            - \`*-hybrid-kit.tar.gz\`: Bộ đóng gói **10 giây** đã biên dịch sẵn \`root-bcm6755\` + \`led-traffic\` + \`ubinize\` + **\`FLASH-WINDOWS-1CLICK.bat\`** (kéo-thả stock trên Windows 11/WSL hoặc chạy \`./repack-from-stock.sh mtd0-rootfs.raw\` trên Linux).
-            - \`*-initramfs-kernel.lz\`: Ảnh CFE RAM-recovery (CPU/UART/SPI/NAND để cứu hộ & dump MTD).
-            - **Bảo mật & bản quyền**: CI công khai không nhận URL donor và không phát hành firmware chứa \`wl.ko\` độc quyền; mọi thao tác lắp ráp \`*-web.bin\` + \`*-system.squashfs\` thực hiện 100% cục bộ trên máy chủ sở hữu thiết bị.
-          - **Cảnh báo**: Chỉ dùng stock donor \`AP_RGOS 11.9(4)\` đúng của RG-MA2820(T). **Không** dùng \`RG-MA2820B R5.2.9\`. Luôn đối chiếu \`sha256sums\`.
+            - \`*-squashfs-factory-web.bin\`: ROM nạp thẳng từ Web UI \`AP_RGOS 11.9(4)\` gốc (hoặc \`rg-eweb.py upload-flash\`).
+            - \`*-mtd0-rootfs.bin\`: Ảnh raw UBI đủ \`296\` PEBs (\`38,797,312\` B) cho CFE / \`ubiformat /dev/mtd0\` / mạch nạp.
+            - \`*-system.squashfs\`: Ảnh nâng cấp slot A/B qua \`rg-ma2820-system-upgrade /tmp/<file>-system.squashfs\` (**KHÔNG** dùng \`sysupgrade -n\`).
+            - \`*-recovery.squashfs\`: Phân vùng recovery khôi phục bất biến.
+            - \`*-initramfs-kernel.lz\`: Ảnh CFE RAM-recovery (K6.18).
+            - \`*-hybrid-kit.tar.gz\`: Bộ tự đóng gói 10 giây (dành cho ai muốn tự repack cục bộ bằng stock riêng).
+          - **Cảnh báo**: Chỉ dành cho **Ruijie RG-MA2820(T)** (\`AP_RGOS 11.9(4)\`). **Không** nạp lên \`RG-MA2820B R5.2.9\`. Giữ nguyên phân vùng \`data\` MTD gốc và luôn đối chiếu \`sha256sums\`.
           EOF
           gh release create "$TAG" "$STAGE"/* \
             --repo "$GH_REPO" \

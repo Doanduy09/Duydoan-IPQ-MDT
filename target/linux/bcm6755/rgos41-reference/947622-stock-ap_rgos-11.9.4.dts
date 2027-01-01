@@ -1,0 +1,253 @@
+// SPDX-License-Identifier: GPL-2.0-only
+// Decompiled reference DTB from Ruijie RG-MA2820(T) AP_RGOS 11.9(4)B1B01
+// Source blob: filestruct_full.bin -> 947622.dtb (5,231 bytes, sha256 896bff39...)
+/dts-v1/;
+
+/ {
+	#address-cells = <0x1>;
+	#size-cells = <0x1>;
+	model = "Broadcom BCM947622";
+	compatible = "brcm,bcm947622";
+	interrupt-parent = <0x1>;
+	chosen {
+		bootargs = "console=ttyAMA0 earlyprintk debug irqaffinity=0 pci=pcie_bus_safe";
+	};
+	memory {
+		device_type = "memory";
+		reg = <0x0 0x4000000>;
+	};
+	rng@ff800b80 {
+		compatible = "brcm,iproc-rng200";
+		reg = <0xff800b80 0x28>;
+	};
+	reserved-memory {
+		#address-cells = <0x1>;
+		#size-cells = <0x1>;
+		ranges;
+	};
+	cpus {
+		#address-cells = <0x1>;
+		#size-cells = <0x0>;
+		cpu@0 {
+			device_type = "cpu";
+			compatible = "arm,cortex-a7";
+			reg = <0x0>;
+			next-level-cache = <0x2>;
+			linux,phandle = <0x3>;
+			phandle = <0x3>;
+		};
+		cpu@1 {
+			device_type = "cpu";
+			compatible = "arm,cortex-a7";
+			reg = <0x1>;
+			next-level-cache = <0x2>;
+			enable-method = "brcm,bca-smp";
+			linux,phandle = <0x4>;
+			phandle = <0x4>;
+		};
+		cpu@2 {
+			device_type = "cpu";
+			compatible = "arm,cortex-a7";
+			reg = <0x2>;
+			next-level-cache = <0x2>;
+			enable-method = "brcm,bca-smp";
+			linux,phandle = <0x5>;
+			phandle = <0x5>;
+		};
+		cpu@3 {
+			device_type = "cpu";
+			compatible = "arm,cortex-a7";
+			reg = <0x3>;
+			next-level-cache = <0x2>;
+			enable-method = "brcm,bca-smp";
+			linux,phandle = <0x6>;
+			phandle = <0x6>;
+		};
+		l2-cache0 {
+			compatible = "cache";
+			linux,phandle = <0x2>;
+			phandle = <0x2>;
+		};
+	};
+	interrupt-controller@81000000 {
+		compatible = "arm,cortex-a7-gic";
+		#interrupt-cells = <0x3>;
+		#address-cells = <0x0>;
+		interrupt-controller;
+		reg = <0x81001000 0x1000 0x81002000 0x2000>;
+		linux,phandle = <0x1>;
+		phandle = <0x1>;
+	};
+	timer {
+		compatible = "arm,armv7-timer";
+		interrupts = <0x1 0xd 0x308 0x1 0xe 0x308 0x1 0xb 0x308 0x1 0xa 0x308>;
+		arm,cpu-registers-not-fw-configured = <0x1>;
+	};
+	pmu {
+		compatible = "arm,cortex-a7-pmu";
+		interrupts = <0x0 0x7 0x4 0x0 0x8 0x4 0x0 0x9 0x4 0x0 0xa 0x4>;
+		interrupt-affinity = <0x3 0x4 0x5 0x6>;
+	};
+	uartclk {
+		compatible = "fixed-clock";
+		#clock-cells = <0x0>;
+		clock-frequency = <0x2faf080>;
+		linux,phandle = <0xa>;
+		phandle = <0xa>;
+	};
+	clocks {
+		#address-cells = <0x1>;
+		#size-cells = <0x1>;
+		ranges;
+		i2s_clkmclk_syscon@0xFF802080 {
+			compatible = "brcm,i2s-audio-clkmclk-syscon", "syscon";
+			reg = <0xff802080 0x7f>;
+			linux,phandle = <0x8>;
+			phandle = <0x8>;
+		};
+		oscillator {
+			#clock-cells = <0x0>;
+			compatible = "fixed-clock";
+			clock-frequency = <0xbebc200>;
+			linux,phandle = <0x7>;
+			phandle = <0x7>;
+		};
+		i2sclk@0x80158000 {
+			#clock-cells = <0x0>;
+			compatible = "brcm,i2s-clock";
+			clocks = <0x7>;
+			clk-mclk-syscon = <0x8>;
+			clock-output-names = "i2s_clk";
+			linux,phandle = <0x9>;
+			phandle = <0x9>;
+		};
+	};
+	ubus@ff800000 {
+		compatible = "simple-bus";
+		#address-cells = <0x1>;
+		#size-cells = <0x1>;
+		ranges = <0x0 0xff800000 0x7fffff>;
+		nand@ff801800 {
+			#address-cells = <0x1>;
+			#size-cells = <0x0>;
+			compatible = "brcm,nand-bcm63xx", "brcm,brcmnand-v7.1";
+			reg = <0x1800 0x600 0x2000 0x10>;
+			reg-names = "nand", "nand-int-base";
+			status = "okay";
+			nandcs@0 {
+				compatible = "brcm,nandcs";
+				reg = <0x0>;
+				nand-on-flash-bbt;
+			};
+		};
+		watchdog@480 {
+			compatible = "brcm,bcm96xxx-wdt";
+			reg = <0x480 0x10>;
+			timeout-sec = <0x50>;
+		};
+		bcm63xx-i2s {
+			compatible = "brcm,bcm63xx-i2s";
+			reg = <0x2080 0x7f>;
+			interrupts = <0x0 0x4e 0x4>;
+			clocks = <0x9 0x7>;
+			clock-names = "i2sclk", "i2sosc";
+		};
+		i2c@0xff802100 {
+			compatible = "brcm,bcm63000-i2c";
+			reg = <0x2100 0x60>;
+		};
+		serial@ff812000 {
+			#address-cells = <0x1>;
+			#size-cells = <0x1>;
+			compatible = "arm,pl011", "arm,primecell";
+			reg = <0x12000 0x1000>;
+			interrupts = <0x0 0x20 0x4>;
+			clocks = <0xa 0xa>;
+			clock-names = "uartclk", "apb_pclk";
+		};
+		gpio-controller@0xff80050c {
+			compatible = "brcm,bcm6345-gpio";
+			reg-names = "dirout", "dat";
+			reg = <0x50c 0x4 0x52c 0x4>;
+			ngpios = <0x20>;
+			#gpio-cells = <0x2>;
+			gpio-controller;
+		};
+		gpio-controller@0xff800508 {
+			compatible = "brcm,bcm6345-gpio";
+			reg-names = "dirout", "dat";
+			reg = <0x508 0x4 0x528 0x4>;
+			ngpios = <0x20>;
+			#gpio-cells = <0x2>;
+			gpio-controller;
+		};
+		gpio-controller@0xff800504 {
+			compatible = "brcm,bcm6345-gpio";
+			reg-names = "dirout", "dat";
+			reg = <0x504 0x4 0x524 0x4>;
+			ngpios = <0x20>;
+			#gpio-cells = <0x2>;
+			gpio-controller;
+		};
+		gpio-controller@0xff800500 {
+			compatible = "brcm,bcm6345-gpio";
+			reg-names = "dirout", "dat";
+			reg = <0x500 0x4 0x520 0x4>;
+			ngpios = <0x20>;
+			#gpio-cells = <0x2>;
+			gpio-controller;
+		};
+		sdhci@ff810000 {
+			compatible = "brcm,bcm63xx-sdhci";
+			#address-cells = <0x1>;
+			#size-cells = <0x1>;
+			reg = <0x10000 0x100>;
+			interrupts = <0x0 0x56 0x4>;
+			bus-width = <0x8>;
+			no-1-8-v;
+		};
+	};
+	brcm-legacy {
+		compatible = "brcm,brcm-legacy";
+	};
+	cs4345 {
+		compatible = "crus,cs4345-dac";
+	};
+	pcie@85000000 {
+		compatible = "brcm,bcm963xx-vpcie";
+		device_type = "vpci";
+		reg = <0x85000000 0x1000000 0x86000000 0x1000000>;
+		brcm,coreid = <0x1>;
+	};
+	pcie@80040000 {
+		compatible = "brcm,bcm963xx-pcie";
+		device_type = "pci";
+		reg = <0x80040000 0xa000>;
+		#address-cells = <0x3>;
+		#size-cells = <0x2>;
+		ranges = <0x2000000 0x0 0xc0000000 0xc0000000 0x0 0x10000000>;
+		interrupt-names = "intr";
+		interrupts = <0x0 0x2b 0x4>;
+		#interrupt-cells = <0x1>;
+		interrupt-map-mask = <0x0 0x0 0x0 0x0>;
+		interrupt-map = <0x0 0x0 0x0 0x0 0x1 0x0 0x2b 0x4>;
+		brcm,coreid = <0x0>;
+	};
+	pdc@0x8001c000 {
+		compatible = "brcm,pdc";
+		reg = <0x8001c000 0x448>;
+		interrupts = <0x0 0x5b 0x4>;
+		brcm,num_chan = <0x4>;
+		dma-coherent;
+	};
+	spu-crypto@0x8001d000 {
+		compatible = "brcm,spu-crypto";
+		reg = <0x8001d000 0x64>;
+		brcm,num_spu = <0x1>;
+		dma-coherent;
+	};
+	brcm-therm {
+		compatible = "brcm,therm";
+		status = "okay";
+	};
+};
