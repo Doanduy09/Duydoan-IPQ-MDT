@@ -356,7 +356,8 @@ jobs:
           ./scripts/ci-prepare.sh
           # Surgical IPQ50xx K6.12 header patch omitted by upstream laipeng668/nss-packages 0004
           if [ -d feeds/nss_packages/qca-nss-crypto/patches ]; then
-            python3 -c 'import base64,pathlib; p=pathlib.Path("feeds/nss_packages/qca-nss-crypto/patches/0005-nss-crypto-ipq50xx-support-kernel-6.12.patch"); p.exists() or p.write_bytes(base64.b64decode("ZGlmZiAtLWdpdCBhL3YyLjAvc3JjL2hhbC9pcHE1MHh4L25zc19jcnlwdG9fY2U1LmMgYi92Mi4wL3NyYy9oYWwvaXBxNTB4eC9uc3NfY3J5cHRvX2NlNS5jCmluZGV4IGE3YTQ2ZTAuLjlhYzlkMzIgMTAwNjQ0Ci0tLSBhL3YyLjAvc3JjL2hhbC9pcHE1MHh4L25zc19jcnlwdG9fY2U1LmMKKysrIGIvdjIuMC9zcmMvaGFsL2lwcTUweHgvbnNzX2NyeXB0b19jZTUuYwpAQCAtMTUsNiArMTUsOCBAQAogICogUEVSRk9STUFOQ0UgT0YgVEhJUyBTT0ZUV0FSRS4KICAqLwogCisjaW5jbHVkZSA8bGludXgvb2YuaD4KKyNpbmNsdWRlIDxsaW51eC9vZl9hZGRyZXNzLmg+CiAjaW5jbHVkZSAibnNzX2NyeXB0b19obG9zLmgiCiAjaW5jbHVkZSA8bnNzX2FwaV9pZi5oPgogI2luY2x1ZGUgPG5zc19jcnlwdG9fZGVmaW5lcy5oPgpkaWZmIC0tZ2l0IGEvdjIuMC9zcmMvaGFsL2lwcTUweHgvbnNzX2NyeXB0b19jZTUuaCBiL3YyLjAvc3JjL2hhbC9pcHE1MHh4L25zc19jcnlwdG9fY2U1LmgKaW5kZXggZjFmYTc2NC4uNTA3ZTI2MSAxMDA2NDQKLS0tIGEvdjIuMC9zcmMvaGFsL2lwcTUweHgvbnNzX2NyeXB0b19jZTUuaAorKysgYi92Mi4wL3NyYy9oYWwvaXBxNTB4eC9uc3NfY3J5cHRvX2NlNS5oCkBAIC0xNyw2ICsxNyw5IEBACiAjaWZuZGVmIF9fTlNTX0NSWVBUT19DRTVfSAogI2RlZmluZSBfX05TU19DUllQVE9fQ0U1X0gKIAorI2luY2x1ZGUgPGxpbnV4L2lvLmg+CisjaW5jbHVkZSA8bGludXgvb2YuaD4KKyNpbmNsdWRlIDxsaW51eC9vZl9wbGF0Zm9ybS5oPgogI2luY2x1ZGUgPGxpbnV4L3R5cGVzLmg+CiAKIC8qCmRpZmYgLS1naXQgYS92Mi4wL3NyYy9oYWwvaXBxNTB4eC9uc3NfY3J5cHRvX2h3LmMgYi92Mi4wL3NyYy9oYWwvaXBxNTB4eC9uc3NfY3J5cHRvX2h3LmMKaW5kZXggYjI5NTg5Yy4uOTgzYjk5ZiAxMDA2NDQKLS0tIGEvdjIuMC9zcmMvaGFsL2lwcTUweHgvbnNzX2NyeXB0b19ody5jCisrKyBiL3YyLjAvc3JjL2hhbC9pcHE1MHh4L25zc19jcnlwdG9faHcuYwpAQCAtMTUsOCArMTUsMTAgQEAKICAqIFBFUkZPUk1BTkNFIE9GIFRISVMgU09GVFdBUkUuCiAgKi8KIAorI2luY2x1ZGUgPGxpbnV4L29mLmg+CiAjaW5jbHVkZSA8bGludXgvb2ZfcGxhdGZvcm0uaD4KICNpbmNsdWRlICJuc3NfY3J5cHRvX2NlNS5oIgorI2luY2x1ZGUgIm5zc19jcnlwdG9faHcuaCIKIAogLyoKICAqIG5zc19jcnlwdG9faHdfZGVpbml0KCkK"))'
+            python3 -c 'import base64,pathlib; p=pathlib.Path("feeds/nss_packages/qca-nss-crypto/patches/0005-nss-crypto-ipq50xx-support-kernel-6.12.patch"); p.parent.mkdir(parents=True, exist_ok=True); p.write_bytes(base64.b64decode("ZGlmZiAtLWdpdCBhL3YyLjAvc3JjL2hhbC9pcHE1MHh4L25zc19jcnlwdG9fY2U1LmMgYi92Mi4wL3NyYy9oYWwvaXBxNTB4eC9uc3NfY3J5cHRvX2NlNS5jCmluZGV4IGM4OWNkMzguLjk4NmIwYTggMTAwNjQ0Ci0tLSBhL3YyLjAvc3JjL2hhbC9pcHE1MHh4L25zc19jcnlwdG9fY2U1LmMKKysrIGIvdjIuMC9zcmMvaGFsL2lwcTUweHgvbnNzX2NyeXB0b19jZTUuYwpAQCAtMTUsNiArMTUsOCBAQAogICogUEVSRk9STUFOQ0UgT0YgVEhJUyBTT0ZUV0FSRS4KICAqLwogCisjaW5jbHVkZSA8bGludXgvb2YuaD4KKyNpbmNsdWRlIDxsaW51eC9vZl9hZGRyZXNzLmg+CiAjaW5jbHVkZSAibnNzX2NyeXB0b19obG9zLmgiCiAjaW5jbHVkZSA8bnNzX2FwaV9pZi5oPgogI2luY2x1ZGUgPG5zc19jcnlwdG9fZGVmaW5lcy5oPgpAQCAtMjMyLDcgKzIzNCw3IEBAIHN0YXRpYyBzdHJ1Y3QgbnNzX2NyeXB0b19jZTVfY3R4X2N0cmwgZ19jdHhfaW5mb1tOU1NfQ1JZUFRPX0NNTl9BTEdPX01BWF0gPSB7CiAgKiBuc3NfY3J5cHRvX2NlNV9jdHhfZmlsbCgpCiAgKglGaWxsIGNvbnRleHQgcmVjb3JkIHNwZWNpZmljIGluZm9ybWF0aW9uCiAgKi8KLWludCBuc3NfY3J5cHRvX2NlNV9jdHhfZmlsbChzdHJ1Y3QgbnNzX2NyeXB0b19jdHggKmN0eCwgc3RydWN0IG5zc19jcnlwdG9fc2Vzc2lvbl9kYXRhICpkYXRhLAorc3RhdGljIGludCBuc3NfY3J5cHRvX2NlNV9jdHhfZmlsbChzdHJ1Y3QgbnNzX2NyeXB0b19jdHggKmN0eCwgc3RydWN0IG5zc19jcnlwdG9fc2Vzc2lvbl9kYXRhICpkYXRhLAogCQkJCXN0cnVjdCBuc3NfY3J5cHRvX2Ntbl9jdHggKm1zZykKIHsKIAlzdHJ1Y3QgbnNzX2NyeXB0b19jZTVfY3R4X2N0cmwgKmN0eF9jdHJsOwpAQCAtMjY4LDcgKzI3MCw3IEBAIGludCBuc3NfY3J5cHRvX2NlNV9jdHhfZmlsbChzdHJ1Y3QgbnNzX2NyeXB0b19jdHggKmN0eCwgc3RydWN0IG5zc19jcnlwdG9fc2Vzc2lvCiAgKiBuc3NfY3J5cHRvX2NlNV9lbmdpbmVfaW5pdCgpCiAgKglhbGxvY2F0ZSAmIGluaXRpYWxpemUgZW5naW5lCiAgKi8KLWludCBuc3NfY3J5cHRvX2NlNV9lbmdpbmVfaW5pdChzdHJ1Y3QgcGxhdGZvcm1fZGV2aWNlICpwZGV2LCBzdHJ1Y3QgcmVzb3VyY2UgKmNyeXB0b19yZXMsCitzdGF0aWMgaW50IG5zc19jcnlwdG9fY2U1X2VuZ2luZV9pbml0KHN0cnVjdCBwbGF0Zm9ybV9kZXZpY2UgKnBkZXYsIHN0cnVjdCByZXNvdXJjZSAqY3J5cHRvX3JlcywKIAkJc3RydWN0IHJlc291cmNlICpiYW1fcmVzLCB1aW50OF90IGVuZ19pZCkKIHsKIAlzdHJ1Y3QgbnNzX2NyeXB0b19ub2RlICpub2RlID0gcGxhdGZvcm1fZ2V0X2RydmRhdGEocGRldik7CkBAIC0zMjYsNyArMzI4LDcgQEAgaW50IG5zc19jcnlwdG9fY2U1X2VuZ2luZV9pbml0KHN0cnVjdCBwbGF0Zm9ybV9kZXZpY2UgKnBkZXYsIHN0cnVjdCByZXNvdXJjZSAqY3IKICAqIG5zc19jcnlwdG9fY2U1X25vZGVfaW5pdCgpCiAgKglhbGxvY2F0ZSAmIGluaXRpYWxpemUgY2U1IG5vZGUKICAqLwotaW50IG5zc19jcnlwdG9fY2U1X25vZGVfaW5pdChzdHJ1Y3QgcGxhdGZvcm1fZGV2aWNlICpwZGV2LCBjb25zdCBjaGFyICpuYW1lKQorc3RhdGljIGludCBuc3NfY3J5cHRvX2NlNV9ub2RlX2luaXQoc3RydWN0IHBsYXRmb3JtX2RldmljZSAqcGRldiwgY29uc3QgY2hhciAqbmFtZSkKIHsKIAlzdHJ1Y3QgZGV2aWNlX25vZGUgKm5wID0gb2Zfbm9kZV9nZXQocGRldi0+ZGV2Lm9mX25vZGUpOwogCXN0cnVjdCBuc3NfY3J5cHRvX25vZGUgKm5vZGU7CmRpZmYgLS1naXQgYS92Mi4wL3NyYy9oYWwvaXBxNTB4eC9uc3NfY3J5cHRvX2NlNS5oIGIvdjIuMC9zcmMvaGFsL2lwcTUweHgvbnNzX2NyeXB0b19jZTUuaAppbmRleCBmMWZhNzY0Li41MDdlMjYxIDEwMDY0NAotLS0gYS92Mi4wL3NyYy9oYWwvaXBxNTB4eC9uc3NfY3J5cHRvX2NlNS5oCisrKyBiL3YyLjAvc3JjL2hhbC9pcHE1MHh4L25zc19jcnlwdG9fY2U1LmgKQEAgLTE3LDYgKzE3LDkgQEAKICNpZm5kZWYgX19OU1NfQ1JZUFRPX0NFNV9ICiAjZGVmaW5lIF9fTlNTX0NSWVBUT19DRTVfSAogCisjaW5jbHVkZSA8bGludXgvaW8uaD4KKyNpbmNsdWRlIDxsaW51eC9vZi5oPgorI2luY2x1ZGUgPGxpbnV4L29mX3BsYXRmb3JtLmg+CiAjaW5jbHVkZSA8bGludXgvdHlwZXMuaD4KIAogLyoKZGlmZiAtLWdpdCBhL3YyLjAvc3JjL2hhbC9pcHE1MHh4L25zc19jcnlwdG9faHcuYyBiL3YyLjAvc3JjL2hhbC9pcHE1MHh4L25zc19jcnlwdG9faHcuYwppbmRleCBiMjk1ODljLi45ODNiOTlmIDEwMDY0NAotLS0gYS92Mi4wL3NyYy9oYWwvaXBxNTB4eC9uc3NfY3J5cHRvX2h3LmMKKysrIGIvdjIuMC9zcmMvaGFsL2lwcTUweHgvbnNzX2NyeXB0b19ody5jCkBAIC0xNSw4ICsxNSwxMCBAQAogICogUEVSRk9STUFOQ0UgT0YgVEhJUyBTT0ZUV0FSRS4KICAqLwogCisjaW5jbHVkZSA8bGludXgvb2YuaD4KICNpbmNsdWRlIDxsaW51eC9vZl9wbGF0Zm9ybS5oPgogI2luY2x1ZGUgIm5zc19jcnlwdG9fY2U1LmgiCisjaW5jbHVkZSAibnNzX2NyeXB0b19ody5oIgogCiAvKgogICogbnNzX2NyeXB0b19od19kZWluaXQoKQo="))'
+            rm -rf build_dir/target-*/linux-*/qca-nss-crypto-* staging_dir/target-*/stamp/.qca-nss-crypto*
             test -s feeds/nss_packages/qca-nss-crypto/patches/0005-nss-crypto-ipq50xx-support-kernel-6.12.patch
             echo ">> [IPQ50xx K6.12] Verified 0005-nss-crypto-ipq50xx-support-kernel-6.12.patch"
           else
@@ -364,6 +365,8 @@ jobs:
           fi
 
       - name: Configure Seed & PassWall Toggle (qualcomm-nss-25.12 / ${{ matrix.id }})
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           cp "${{ matrix.config }}" .config
           sed -i '/luci-app-passwall/d; /CONFIG_PACKAGE_xray-core/d; /CONFIG_PACKAGE_haproxy/d' .config
@@ -478,6 +481,36 @@ jobs:
                           shutil.rmtree(mosdns_feed)
                           shutil.copytree(mosdns_src, mosdns_feed, symlinks=True)
                           print(f">> [IB] Replaced feeds/packages/net/mosdns with binary-only {repo}@{commit[:8]}/mosdns (prevents /etc/init.d/mosdns apk clash)")
+              ob_dir = dest_root / "luci-app-open-box"
+              ob_mk = ob_dir / "Makefile"
+              if ob_mk.is_file():
+                  import json, os, re, urllib.request
+                  ob_ok = False
+                  headers = {"Accept": "application/vnd.github+json", "User-Agent": "duydoan-openbox-pin"}
+                  if os.environ.get("GH_TOKEN"):
+                      headers["Authorization"] = f"Bearer {os.environ['GH_TOKEN']}"
+                  try:
+                      req = urllib.request.Request("https://api.github.com/repos/liandu2024/Open-Box/releases?per_page=5", headers=headers)
+                      with urllib.request.urlopen(req, timeout=15) as resp:
+                          rels = json.loads(resp.read().decode("utf-8", errors="replace"))
+                      for rel in rels:
+                          if rel.get("draft"):
+                              continue
+                          ver = str(rel.get("tag_name") or "").lstrip("v").strip()
+                          anames = {str(a.get("name") or "") for a in (rel.get("assets") or [])}
+                          if ver and f"open-box-v{ver}-linux-arm64.tar.gz" in anames and f"open-box-v{ver}-linux-x64.tar.gz" in anames:
+                              mk_txt = ob_mk.read_text(encoding="utf-8")
+                              mk_txt, n_sub = re.subn(r"(?m)^PKG_VERSION:=.*$", f"PKG_VERSION:={ver}", mk_txt, count=1)
+                              if n_sub == 1:
+                                  ob_mk.write_text(mk_txt, encoding="utf-8", newline="\n")
+                                  print(f">> [IB] Resolved live luci-app-open-box PKG_VERSION:={ver}")
+                                  ob_ok = True
+                                  break
+                  except Exception as exc:
+                      print(f"::warning::[IB] Open-Box release lookup failed: {exc}")
+                  if not ob_ok:
+                      shutil.rmtree(ob_dir)
+                      print("::warning::[IB] Removed luci-app-open-box due to missing upstream release tarball")
           PYEOF
             rm -rf tmp/.packageinfo tmp/info
             sed -i -E '/^CONFIG_IB(=|_STANDALONE=)|^# CONFIG_IB(_STANDALONE)? is not set/d' .config
@@ -485,7 +518,13 @@ jobs:
               echo "CONFIG_IB=y"
               echo "CONFIG_IB_STANDALONE=y"
             } >> .config
+            rm -f dl/open-box-v0.1.521-* /mnt/build_wrt/dl/open-box-v0.1.521-* 2>/dev/null || true
             for pkg in luci-compat luci-app-statistics luci-app-nlbwmon luci-app-vnstat2 luci-app-iperf3-server luci-app-wolplus luci-app-timewol luci-app-sqm luci-app-upnp luci-app-ddns luci-app-wol luci-app-ttyd luci-app-zerotier luci-theme-design luci-app-adblock luci-app-banip luci-app-mwan3 luci-app-ksmbd luci-app-diskman luci-proto-wireguard luci-app-adguardhome luci-app-homeproxy luci-app-passwall luci-app-openclash luci-app-xray luci-app-v2raya-nextgen luci-app-hijpass luci-app-open-box luci-app-nikki luci-app-momo luci-app-meow luci-app-clashoo luci-app-ssr-plus luci-app-fchomo luci-app-smartdns luci-app-adblock-fast luci-app-tailscale-community luci-app-frpc luci-app-frps luci-app-cloudflared luci-app-eqos luci-app-watchcat luci-app-usteer luci-app-dawn luci-app-aria2 luci-app-transmission luci-app-samba4 luci-app-hd-idle luci-app-filebrowser luci-app-openlist luci-app-arpbind luci-app-autoreboot luci-app-ramfree luci-app-netdata luci-theme-material luci-app-mosdns luci-app-socat luci-app-lucky luci-app-filetransfer luci-app-fileassistant luci-theme-alpha luci-theme-kucat; do
+              if [ "$pkg" = "luci-app-open-box" ] && [ ! -d package/kiddin9-luci/luci-app-open-box ]; then
+                sed -i -E "/^(CONFIG_PACKAGE_luci-app-open-box=|# CONFIG_PACKAGE_luci-app-open-box is not set)/d" .config
+                echo "# CONFIG_PACKAGE_luci-app-open-box is not set" >> .config
+                  continue
+              fi
               if ! grep -qx "CONFIG_PACKAGE_${pkg}=y" .config; then
                 sed -i -E "/^(CONFIG_PACKAGE_${pkg}=|# CONFIG_PACKAGE_${pkg} is not set)/d" .config
                 echo "CONFIG_PACKAGE_${pkg}=m" >> .config
@@ -536,6 +575,10 @@ jobs:
           # 3) Run Flash Guard and record exact dropped profile IDs, then re-run defconfig
           : > /tmp/fg_excluded.txt
           bash .github/scripts/inject-common-kmods.sh .config --flash-guard-only --exclusions-out /tmp/fg_excluded.txt
+          if [ "${{ matrix.id }}" = "qualcomm-ipq807x" ] && [ "${{ matrix.passwall }}" = "true" ] && grep -Fxq "oppo_ckb01" /tmp/baseline_profiles.txt; then
+            sed -i -E 's/^CONFIG_TARGET_ALL_PROFILES=y$/# CONFIG_TARGET_ALL_PROFILES is not set/; s/^(CONFIG_TARGET_DEVICE_[^=]+_DEVICE_oppo_ckb01)=y$/# \1 is not set/' .config
+            echo "oppo_ckb01" >> /tmp/fg_excluded.txt
+          fi
           LC_ALL=C sort -u -o /tmp/fg_excluded.txt /tmp/fg_excluded.txt
           make defconfig
           extract_profiles .config > /tmp/final_profiles.txt
@@ -557,9 +600,19 @@ jobs:
 
           # 5) Explicit stack kmod check + export REQUIRED_DEVICE_PROFILE
           bash .github/scripts/inject-common-kmods.sh .config --check --stack "$EXPECTED_BUILD_STACK"
-          REQ_CSV=$(paste -sd, /tmp/final_profiles.txt)
+          : > /tmp/kernel_only_profiles.txt
+          cp /tmp/final_profiles.txt /tmp/sysupgrade_profiles.txt
+          if [ "${{ matrix.id }}" = "qualcomm-ipq807x" ] && grep -Fxq "oppo_ckb01" /tmp/final_profiles.txt; then
+            echo "oppo_ckb01" > /tmp/kernel_only_profiles.txt
+            grep -Fxv "oppo_ckb01" /tmp/final_profiles.txt > /tmp/sysupgrade_profiles.txt || true
+          fi
+          LC_ALL=C sort -u /tmp/sysupgrade_profiles.txt /tmp/kernel_only_profiles.txt > /tmp/union_profiles.txt
+          cmp -s /tmp/final_profiles.txt /tmp/union_profiles.txt || { echo "::error::profile split mismatch!" >&2; exit 1; }
+          REQ_CSV=$(paste -sd, /tmp/sysupgrade_profiles.txt)
+          REQ_K_CSV=$(paste -sd, /tmp/kernel_only_profiles.txt)
           echo "REQUIRED_DEVICE_PROFILE=$REQ_CSV" >> "$GITHUB_ENV"
-          echo ">> [PROFILE GATE] Enforcing $(wc -l < /tmp/final_profiles.txt) profile(s): $REQ_CSV"
+          echo "REQUIRED_KERNEL_ONLY_PROFILE=$REQ_K_CSV" >> "$GITHUB_ENV"
+          echo ">> [PROFILE GATE] Enforcing $(wc -l < /tmp/sysupgrade_profiles.txt) sysupgrade + $(wc -l < /tmp/kernel_only_profiles.txt) kernel-only profile(s): $REQ_CSV | kernel_only=$REQ_K_CSV"
           case "${{ matrix.id }}" in
             qualcomm-ipq50xx)
               grep -Fxq 'xiaomi_ax6000' /tmp/final_profiles.txt || { echo "::error::ipq50xx NSS missing xiaomi_ax6000" >&2; exit 1; }
