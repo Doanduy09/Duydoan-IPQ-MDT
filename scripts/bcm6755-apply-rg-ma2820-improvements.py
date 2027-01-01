@@ -578,7 +578,17 @@ if (length_value >= 0 && length(body) != length_value)
     )
 
     # Guard /sbin/sysupgrade against accidental execution on hybrid A/B UBI
+    # and strip unused Broadcom factory manufacturing test modules (8.73 MB).
     pkg = root / "tools/package-persistent-rootfs.sh"
+    replace_exact(
+        pkg,
+        """rsync -a "$vendor_rootfs/lib/modules/4.1.52" \\
+\t"$system_root/lib/modules/\"""",
+        """# RG_STRIP_MFGTEST_KO: drop unused 8.7 MB Broadcom factory test modules so system fits 88-LEB slot.
+rsync -a --exclude='*_mfgtest.ko' "$vendor_rootfs/lib/modules/4.1.52" \\
+\t"$system_root/lib/modules/\"""",
+        "# RG_STRIP_MFGTEST_KO",
+    )
     replace_exact(
         pkg,
         """if [ ! -e "$system_root/init" ] && [ ! -L "$system_root/init" ]; then

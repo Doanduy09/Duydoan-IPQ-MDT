@@ -485,8 +485,8 @@ jobs:
           tar -C "$DONOR_TMP" -xJf "$DONOR_TMP/donor.tar.xz"
           test -f "$DONOR_TMP/vendor-root/lib/modules/4.1.52/extra/wl.ko"
           test -f "$DONOR_TMP/volumes/img-0_vol-filestruct_full.bin.ubifs"
-          ! find "$DONOR_TMP" -iname '*kernel_nvram*' | grep -q .
-          ! find "$DONOR_TMP" -iname 'dropbear_*_host_key' | grep -q .
+          [ -z "$(find "$DONOR_TMP" -iname '*kernel_nvram*' -print -quit)" ]
+          [ -z "$(find "$DONOR_TMP" -iname 'dropbear_*_host_key' -print -quit)" ]
 
           cd "$SRC_DIR"
           VER="r${{ github.run_number }}-duydoan"
@@ -519,7 +519,7 @@ jobs:
           test "$MTD0_SZ" -eq 38797312
           "$UBIREADER_EXTRACT_IMAGES" -o "$DONOR_TMP/ubi-verify" "$MTD0_BIN"
           for vol in rootfs_ubifs METADATA METADATACOPY system_a bootstate filestruct_full.bin; do
-            find "$DONOR_TMP/ubi-verify" -type f -name "img-*_vol-${vol}.ubifs" | grep -q . || {
+            [ -n "$(find "$DONOR_TMP/ubi-verify" -type f -name "img-*_vol-${vol}.ubifs" -print -quit)" ] || {
               echo "::error::Missing UBI volume after extract: $vol" >&2
               exit 1
             }
