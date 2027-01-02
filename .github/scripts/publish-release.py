@@ -251,6 +251,7 @@ def normalize_firmware_filenames(fw_dir: str, tag: str, has_pw: bool) -> None:
     prefix = compute_doanduy_prefix(tag, has_pw)
     referenced_raw = _load_referenced_profile_images(fw_dir)
     rename_map = {}
+    purged_tiny = set()
     for name in sorted(os.listdir(fw_dir)):
         if name in SKIP_NAMES or name in ("profiles.json", "sha256sums", "config.buildinfo", "feeds.buildinfo", "version.buildinfo"):
             continue
@@ -264,6 +265,7 @@ def normalize_firmware_filenames(fw_dir: str, tag: str, has_pw: bool) -> None:
         if os.path.getsize(full) > 0 and is_corrupt_tiny_firmware(full):
             print(f"  [PURGE-TINY] Removed broken sub-4MB firmware file: {name} ({os.path.getsize(full)} bytes)", flush=True)
             os.remove(full)
+            purged_tiny.add(name)
             continue
         m = TARGET_TAIL_RE.search(name)
         if m:
@@ -283,6 +285,20 @@ def normalize_firmware_filenames(fw_dir: str, tag: str, has_pw: bool) -> None:
     with open(pp, encoding="utf-8") as profiles_file:
         metadata = json.load(profiles_file)
     metadata["image_prefix"] = prefix
+    if purged_tiny:
+        empty_pids = []
+        for pid, profile in metadata.get("profiles", {}).items():
+            orig_imgs = profile.get("images", [])
+            kept_imgs = [img for img in orig_imgs if img.get("name") not in purged_tiny]
+            if len(kept_imgs) != len(orig_imgs):
+                removed_names = [img.get("name") for img in orig_imgs if img.get("name") in purged_tiny]
+                print(f"  [PURGE-TINY] Pruned {removed_names} from profiles.json[{pid}]", flush=True)
+                profile["images"] = kept_imgs
+            if not kept_imgs:
+                empty_pids.append(pid)
+        for pid in empty_pids:
+            print(f"  [PURGE-TINY] Removed empty profile {pid} from profiles.json (0 valid images left)", flush=True)
+            del metadata["profiles"][pid]
     for profile in metadata["profiles"].values():
         if "image_prefix" in profile:
             match = TARGET_TAIL_RE.search(profile["image_prefix"])
