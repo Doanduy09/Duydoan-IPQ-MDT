@@ -10,7 +10,7 @@ import sys
 
 # Pinned because branch-specific package selections and feed locks change together.
 REVISIONS = {
-    "master": "f4a7553de881125742ce712e664e800e8041562f",
+    "master": "4dd5bab03d3b776c3abf5d15b41c7e74bd56d2ff",
     "master-passwall": "c1684af2637f5fde342a91330417cf351138359a",
     "qualcomm-nss-25.12": "29ef093aee60ec2394f516771b696310259a7ac4",
     "filogic-wed-25.12": "888b285a153592d9f19000e104e5665bc040bf1d",
