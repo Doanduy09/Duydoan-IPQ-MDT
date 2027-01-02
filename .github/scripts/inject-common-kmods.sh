@@ -913,7 +913,10 @@ if grep -q '^CONFIG_TARGET_rockchip=y$' "$CFG"; then
   cat << 'EOF' >> "$CFG"
 CONFIG_PACKAGE_cpufreq=y
 CONFIG_PACKAGE_luci-app-cpufreq=y
+CONFIG_PACKAGE_kmod-r8126=y
+CONFIG_PACKAGE_kmod-igc=y
 EOF
+  [ -d package/kernel/r8127 ] && echo "CONFIG_PACKAGE_kmod-r8127=m" >> "$CFG"
 fi
 
 # ==============================================================================
@@ -1107,9 +1110,19 @@ if [ "$STRIP_WWAN" = "1" ]; then
   done
 elif [ "$ALLOW_ALT_MODEM" != "1" ]; then
   # Default DoanDuy cellular dialers/frontends + ImageBuilder =m pool (no silent feed skips; lean_16m keeps =m pool too)
-  for _dp in atinout umbim uqmi sms-tool picocom comgt comgt-ncm chat wwan luci-proto-qmi luci-proto-mbim luci-proto-ncm adb adb-enablemodem; do
+  for _dp in atinout umbim uqmi sms-tool picocom comgt comgt-ncm chat wwan luci-proto-qmi luci-proto-mbim luci-proto-ncm; do
     grep -qE "^CONFIG_PACKAGE_${_dp}=y$" "$CFG" || echo "CONFIG_PACKAGE_${_dp}=y" >> "$CFG"
   done
+  if [ "$LEAN_16M" = "1" ] || grep -q '^CONFIG_TARGET_ramips_mt7621=y$' "$CFG"; then
+    for _ap in adb adb-enablemodem; do
+      sed -i "/^CONFIG_PACKAGE_${_ap}=/d; /^# CONFIG_PACKAGE_${_ap} is not set$/d" "$CFG"
+      echo "# CONFIG_PACKAGE_${_ap} is not set" >> "$CFG"
+    done
+  else
+    for _ap in adb adb-enablemodem; do
+      grep -qE "^CONFIG_PACKAGE_${_ap}=y$" "$CFG" || echo "CONFIG_PACKAGE_${_ap}=y" >> "$CFG"
+    done
+  fi
   for _mp in xmm-modem luci-proto-xmm luci-proto-3g comgt-directip modemmanager luci-proto-modemmanager; do
     grep -qE "^CONFIG_PACKAGE_${_mp}=[ym]$" "$CFG" || echo "CONFIG_PACKAGE_${_mp}=m" >> "$CFG"
   done
@@ -1133,7 +1146,7 @@ if os.path.isfile(cfg_path):
     elif has_pw2:
         min_kb, min_ubi_nand_kb, tier = 47104, 53248, "PassWall2-SingBox (>=46MB / UBI-NAND >=52MB)"
     else:
-        min_kb, min_ubi_nand_kb, tier = 16384, 16384, "NoPassWall (>=16MB)"
+        min_kb, min_ubi_nand_kb, tier = 16384, 28672, "NoPassWall (>=16MB / UBI-NAND >=28MB)"
 
     m_part = re.search(r"^CONFIG_TARGET_ROOTFS_PARTSIZE=(\d+)$", cfg_txt, re.M)
     rootfs_part_mb = int(m_part.group(1)) if m_part else 160
@@ -1223,6 +1236,30 @@ if os.path.isfile(cfg_path):
         parents = "\n".join(resolve_block(p, next_seen) for p in p_names)
         return f"{parents}\n{blk}" if parents else blk
 
+    def _has_ubi_checked_recipe(merged: str) -> bool:
+        unfolded = re.sub(r"\\\r?\n", " ", merged)
+        recipes = {}
+        images = {"sysupgrade.bin"}
+        for raw_ln in unfolded.splitlines():
+            m_img = re.match(r"^\s*IMAGES\s*(:=|\+=|=)\s*(.*)$", raw_ln)
+            if m_img:
+                toks = m_img.group(2).strip().split()
+                if m_img.group(1) == "+=":
+                    images.update(toks)
+                else:
+                    images = set(toks)
+            m_rec = re.match(r"^\s*IMAGE/([^\s:=+]+)\s*(:=|\+=|=)\s*(.*)$", raw_ln)
+            if m_rec:
+                k, op, val = m_rec.group(1), m_rec.group(2), m_rec.group(3).strip()
+                recipes[k] = f"{recipes[k]} {val}" if (op == "+=" and k in recipes) else val
+        for img_name, rec in recipes.items():
+            base_img = img_name.split("/", 1)[0]
+            if images and base_img not in images and img_name not in images:
+                continue
+            if re.search(r"\b(?:append-ubi|ubinize-image)\b", rec) and re.search(r"\bcheck-size\b(?!\s+\d)", rec):
+                return True
+        return False
+
     def effective_limit_kb(merged: str):
         msz = re.findall(r"^\s*IMAGE_SIZE\s*:=\s*([^\n]*)", merged, re.M)
         if not msz or not msz[-1].strip():
@@ -1239,12 +1276,15 @@ if os.path.isfile(cfg_path):
                 blk_kb = (parse_kb(mblk[-1]) if (mblk and mblk[-1].strip()) else None) or file_default_blk_kb
                 kb -= (nand_kb * 20) // 1024 + 4 * blk_kb
                 is_ubi_nand = True
+        elif _has_ubi_checked_recipe(merged):
+            is_ubi_nand = True
         return kb, is_ubi_nand
 
     # [VERIFIED-GOLDEN: wg3526-16m-flash-guard-allow | 2026-12-19 | DO NOT MODIFY UNLESS TARGETED]
     lean_16m_allow = {"zbtlink_zbt-wg3526-16m"} if (not has_pw1 and not has_pw2) else set()
     too_small = set()
     dev_sizes = {}
+    dev_req_kb = {}
     for dev in blocks:
         if dev == "Default":
             continue
@@ -1253,6 +1293,7 @@ if os.path.isfile(cfg_path):
         if kb is not None:
             dev_sizes[dev] = kb
             req_kb = min_ubi_nand_kb if is_ubi_nand else min_kb
+            dev_req_kb[dev] = req_kb
             if kb < req_kb and not (dev in lean_16m_allow and kb >= 15360):
                 too_small.add(dev)
     # [/VERIFIED-GOLDEN]
@@ -1276,7 +1317,7 @@ if os.path.isfile(cfg_path):
         if not has_multi and m_single and m_single.group(1) in too_small:
             sdev = m_single.group(1)
             raise SystemExit(
-                f"[FLASH GUARD] Single-profile device '{sdev}' (IMAGE_SIZE={dev_sizes.get(sdev, '?')} KiB) is below tier '{tier}' minimum {min_kb} KiB!"
+                f"[FLASH GUARD] Single-profile device '{sdev}' (IMAGE_SIZE={dev_sizes.get(sdev, '?')} KiB) is below tier '{tier}' minimum {dev_req_kb.get(sdev, min_kb)} KiB!"
             )
         out_lines = []
         for ln in cfg_txt.splitlines():

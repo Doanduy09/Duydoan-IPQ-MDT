@@ -7,15 +7,24 @@ echo "=========================================================="
 echo ">> [1/4] Embedding DoanDuy Modem Suite & atinout..."
 echo "=========================================================="
 # 1. Embed DoanDuy Modem, Auto-Mesh & SmartHome Suite directly into package/
-DEFAULT_MODEM_SHA="3e8b3d2263045bec839fe8dadf0729bd7337a5c7"
-DEFAULT_MODEM_VERSION="2.9.0-r273"
+DEFAULT_MODEM_SHA="abc9f343ab659e6df91273b36914bd9fe20033d0"
+DEFAULT_MODEM_VERSION="3.0.0-r3"
+DEFAULT_MODEM_PUB="RWQ5FXMns/zcQHWMWIKEk/KdNJhkz04gtAWc4BxPBkhgNowWHUeRcsYX"
 modem_sha="${DOANDUY_MODEM_REVISION:-}"
 target_modem_version=""
 if [[ -z "$modem_sha" && "${DOANDUY_MODEM_PIN_ONLY:-0}" != "1" ]]; then
-    if live_meta=$(python3 - << 'PYMODEM' 2>/dev/null
-import json, re, urllib.request
-url = "https://github.com/Doanduy09/luci-app-doanduy-modem/releases/download/app-manifest/latest.json"
-data = json.loads(urllib.request.urlopen(url, timeout=15).read().decode("utf-8"))
+    if live_meta=$(DEFAULT_MODEM_PUB="$DEFAULT_MODEM_PUB" python3 - << 'PYMODEM' 2>/dev/null
+import base64, json, os, re, urllib.request
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
+base = "https://github.com/Doanduy09/luci-app-doanduy-modem/releases/download/app-manifest"
+raw = urllib.request.urlopen(f"{base}/latest.json", timeout=15).read()
+sig_lines = [ln.strip() for ln in urllib.request.urlopen(f"{base}/latest.json.sig", timeout=15).read().decode("utf-8").splitlines() if ln.strip()]
+raw_sig = base64.b64decode(sig_lines[1])
+raw_pub = base64.b64decode(os.environ["DEFAULT_MODEM_PUB"])
+if len(raw_pub) != 42 or raw_pub[:2] != b"Ed" or len(raw_sig) != 74 or raw_sig[:2] != b"Ed" or raw_sig[2:10] != raw_pub[2:10]:
+    raise SystemExit(1)
+Ed25519PublicKey.from_public_bytes(raw_pub[10:42]).verify(raw_sig[10:74], raw)
+data = json.loads(raw.decode("utf-8"))
 sha = str(data.get("source_sha") or "").strip().lower()
 ver = str(data.get("version") or "").strip().lstrip("v")
 if re.fullmatch(r"[0-9a-f]{40}", sha) and re.fullmatch(r"\d+(?:\.\d+)+-r\d+", ver):
@@ -23,9 +32,9 @@ if re.fullmatch(r"[0-9a-f]{40}", sha) and re.fullmatch(r"\d+(?:\.\d+)+-r\d+", ve
 PYMODEM
     ) && [[ -n "$live_meta" ]]; then
         read -r modem_sha target_modem_version <<< "$live_meta"
-        echo ">> Auto-synced verified OTA modem manifest: v${target_modem_version} (${modem_sha:0:8})"
+        echo ">> Auto-synced Ed25519-verified OTA modem manifest: v${target_modem_version} (${modem_sha:0:8})"
     else
-        echo ">> [WARN] Could not fetch app-manifest/latest.json; falling back to pinned v${DEFAULT_MODEM_VERSION}"
+        echo ">> [WARN] Could not fetch/verify signed app-manifest/latest.json; falling back to pinned v${DEFAULT_MODEM_VERSION}"
     fi
 fi
 if [[ -z "$modem_sha" ]]; then
@@ -44,6 +53,10 @@ git -C "$modem_tmp" fetch -q --depth 1 https://github.com/Doanduy09/luci-app-doa
 git -C "$modem_tmp" checkout -q --detach FETCH_HEAD
 echo ">> DoanDuy modem source: $modem_sha"
 cp -r "$modem_tmp/luci-app-doanduy-modem" package/
+if [[ -d "$modem_tmp/scenarios" ]]; then
+    mkdir -p package/scenarios
+    cp -f "$modem_tmp/scenarios/build_modular_packages.py" "$modem_tmp/scenarios/package_modules.json" package/scenarios/
+fi
 modem_makefile=package/luci-app-doanduy-modem/Makefile
 modem_version=$(sed -n 's/^PKG_VERSION[[:space:]]*:=[[:space:]]*//p' "$modem_makefile")
 modem_release=$(sed -n 's/^PKG_RELEASE[[:space:]]*:=[[:space:]]*//p' "$modem_makefile")
