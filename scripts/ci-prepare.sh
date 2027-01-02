@@ -7,8 +7,8 @@ echo "=========================================================="
 echo ">> [1/4] Embedding DoanDuy Modem Suite & atinout..."
 echo "=========================================================="
 # 1. Embed DoanDuy Modem, Auto-Mesh & SmartHome Suite directly into package/
-DEFAULT_MODEM_SHA="253f33080d49c4661a15aac0304f9c5f05bb4334"
-DEFAULT_MODEM_VERSION="3.0.0-r6"
+DEFAULT_MODEM_SHA="1722e25d34a79966a76770ef6570a08fa34cf6fc"
+DEFAULT_MODEM_VERSION="3.0.0-r8"
 DEFAULT_MODEM_PUB="RWQ5FXMns/zcQHWMWIKEk/KdNJhkz04gtAWc4BxPBkhgNowWHUeRcsYX"
 modem_sha="${DOANDUY_MODEM_REVISION:-}"
 target_modem_version=""
@@ -1389,7 +1389,7 @@ for d in files/etc files/usr package/base-files/files/etc/uci-defaults package/b
          target/linux/rockchip/armv8/base-files/etc/uci-defaults \
          target/linux/qualcommbe/base-files/etc/uci-defaults \
          target/linux/qualcommbe/ipq95xx/base-files/lib/upgrade target/linux/qualcommbe/ipq53xx/base-files/lib/upgrade \
-         target/linux/qualcommbe/ipq95xx/base-files/etc/uci-defaults target/linux/qualcommbe/ipq53xx/base-files/etc/uci-defaults; do
+         target/linux/qualcommbe/ipq95xx/base-files/etc/uci-defaults target/linux/qualcommbe/ipq53xx/base-files/etc/uci-defaults target/linux/zte; do
   [ -d "$d" ] || continue
   while IFS= read -r sf; do
     [ -f "$sf" ] || continue
