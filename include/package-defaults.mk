@@ -23,7 +23,12 @@ define Package/Default
   SOURCE:=$(patsubst $(TOPDIR)/%,%,$(CURDIR))
   ifneq ($(PKG_VERSION),)
     ifneq ($(PKG_RELEASE),)
-      VERSION:=$(PKG_VERSION)-$(PKG_RELEASE)
+      # Match OTA for all split modem IPKs; the staging script needs raw PKG_RELEASE.
+      ifeq ($(PKG_NAME),luci-app-doanduy-modem)
+        VERSION:=$(PKG_VERSION)-r$(patsubst r%,%,$(PKG_RELEASE))
+      else
+        VERSION:=$(PKG_VERSION)-$(PKG_RELEASE)
+      endif
     else
       VERSION:=$(PKG_VERSION)
     endif
