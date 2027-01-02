@@ -1,4 +1,5 @@
 import hashlib
+import itertools
 import json
 import os
 import tempfile
@@ -69,6 +70,81 @@ class ModemTests(unittest.TestCase):
         ]:
             with self.assertRaises(ValueError):
                 choose(**bad)
+
+    def test_exhaustive_module_matrix(self):
+        mods = m.DOANDUY_OPTIONAL_MODULES
+        checked = 0
+        # 128 doanduy cases: "all" + 127 proper subsets
+        dm_specs = ["all"] + [
+            ",".join(sub) if sub else "mesh"
+            for r in range(len(mods))
+            for sub in itertools.combinations(mods, r)
+        ]
+        self.assertEqual(len(dm_specs), 128)
+        for spec in dm_specs:
+            p = choose(manager="doanduy", modules=spec)
+            req, rban, hban = m.overlay(p)
+            self.assertFalse(req & (rban | hban), f"doanduy conflict for {spec}")
+            if spec == "all":
+                self.assertIn(m.DM, req)
+            else:
+                want_wwan = bool(set(p["modules"]) & m.DOANDUY_WWAN_MODULES)
+                self.assertEqual(m.DM_COMMON in req, want_wwan, f"DM_COMMON req mismatch for {spec}")
+                self.assertEqual(m.DM_COMMON in hban, not want_wwan, f"DM_COMMON hban mismatch for {spec}")
+            cfg = {f"CONFIG_PACKAGE_{pkg}=y" for pkg in req}
+            m.verify_configured(p, cfg, req, rban, hban)
+            checked += 1
+
+        # 64 proto=mbim x non-dialer module subsets
+        non_dialer = [x for x in mods if x != "dialer"]
+        proto_specs = [
+            ",".join(sub) if sub else "mesh"
+            for r in range(len(non_dialer) + 1)
+            for sub in itertools.combinations(non_dialer, r)
+        ]
+        self.assertEqual(len(proto_specs), 64)
+        for spec in proto_specs:
+            p = choose(manager="proto", protos="mbim", modules=spec)
+            req, rban, hban = m.overlay(p)
+            self.assertFalse(req & (rban | hban), f"proto conflict for {spec}")
+            want_wwan = bool(set(p["modules"]) & m.DOANDUY_WWAN_MODULES)
+            self.assertEqual(m.DM_COMMON in req, want_wwan, f"proto DM_COMMON req mismatch for {spec}")
+            self.assertEqual(m.DM_COMMON in hban, not want_wwan, f"proto DM_COMMON hban mismatch for {spec}")
+            self.assertEqual("atinout" in req, "rf" in p["modules"] or "sms" in p["modules"])
+            self.assertEqual("sms-tool" in req, "sms" in p["modules"])
+            cfg = {f"CONFIG_PACKAGE_{pkg}=y" for pkg in req}
+            m.verify_configured(p, cfg, req, rban, hban)
+            checked += 1
+
+        # 16 none x non-WWAN module subsets
+        non_wwan = [x for x in mods if x not in m.DOANDUY_WWAN_MODULES]
+        none_specs = [
+            ",".join(sub) if sub else "mesh"
+            for r in range(len(non_wwan) + 1)
+            for sub in itertools.combinations(non_wwan, r)
+        ]
+        self.assertEqual(len(none_specs), 16)
+        for spec in none_specs:
+            p = choose(manager="none", modules=spec)
+            req, rban, hban = m.overlay(p)
+            self.assertFalse(req & (rban | hban), f"none conflict for {spec}")
+            self.assertIn(m.DM_COMMON, hban)
+            self.assertNotIn(m.DM_COMMON, req)
+            cfg = {f"CONFIG_PACKAGE_{pkg}=y" for pkg in req}
+            m.verify_configured(p, cfg, req, rban, hban)
+            checked += 1
+
+        self.assertEqual(checked, 208)
+
+        # Negative verify_configured checks
+        p_dm_mod = choose(manager="doanduy", modules="mesh")
+        req, rban, hban = m.overlay(p_dm_mod)
+        with self.assertRaises(ValueError):
+            m.verify_configured(p_dm_mod, {f"CONFIG_PACKAGE_{pkg}=y" for pkg in req | {m.DM}}, req, rban, hban)
+        p_none = choose(manager="none", modules="mesh")
+        req_n, rban_n, hban_n = m.overlay(p_none)
+        with self.assertRaises(ValueError):
+            m.verify_configured(p_none, {f"CONFIG_PACKAGE_{pkg}=y" for pkg in req_n | {m.DM_COMMON}}, req_n, rban_n, hban_n)
 
     def test_invalid(self):
         for args in [dict(profile="../x"), dict(profile="-f"), dict(profile="foo;id"),

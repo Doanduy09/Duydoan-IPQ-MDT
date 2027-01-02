@@ -11,11 +11,11 @@ import sys
 # Pinned because branch-specific package selections and feed locks change together.
 REVISIONS = {
     "master": "f4a7553de881125742ce712e664e800e8041562f",
-    "master-passwall": "5762757bd26b2f0c689b3a618b66a0933925404a",
-    "qualcomm-nss-25.12": "524042f80d0e490eb5e33316242b11f9881e1633",
-    "filogic-wed-25.12": "ddd4522072caae6d607f2da4bfafa03e648c69d1",
-    "qualcommbe-wifi7": "60c22eb0c3cb8f32c339e9a2a7c9409751603f66",
-    "rockchip": "ca47779c53d99fec5389805785d9d73c7409920d",
+    "master-passwall": "c1684af2637f5fde342a91330417cf351138359a",
+    "qualcomm-nss-25.12": "29ef093aee60ec2394f516771b696310259a7ac4",
+    "filogic-wed-25.12": "888b285a153592d9f19000e104e5665bc040bf1d",
+    "qualcommbe-wifi7": "64005ef5d6616668e90ec3a85971a03f6a572f8f",
+    "rockchip": "99ff8b66b892690f5e7f897fe4e61d38c21d8082",
 }
 SEEDS = {
     "ipq807x": ("qualcomm-nss-25.12", "qualcomm_ipq807x_nss", "qualcommax_ipq807x"),
@@ -166,6 +166,10 @@ def packages(p):
         else:
             want_mods = tuple(p["modules"])
         want_mod_pkgs = {f"luci-app-doanduy-{m}" for m in want_mods}
+        if set(want_mods) & DOANDUY_WWAN_MODULES:
+            required.add(DM_COMMON)
+        else:
+            hard_excluded.add(DM_COMMON)
         if p["manager"] == "doanduy":
             required.update({DM_MESH} | want_mod_pkgs)
             hard_excluded.update({DM} | (all_opt_pkgs - want_mod_pkgs))
@@ -174,6 +178,10 @@ def packages(p):
                 required.update(MODEM_PROTO_PACKAGES[pr])
                 if p["target"] in PCIE_WWAN_TARGETS:
                     required.update(PCIE_WWAN_KMODS[pr])
+            if "rf" in want_mods or "sms" in want_mods:
+                required.add("atinout")
+            if "sms" in want_mods:
+                required.add("sms-tool")
             required.update({DM_MESH} | want_mod_pkgs)
             hard_excluded.update(({DM, "luci-i18n-doanduy-modem-vi", "luci-app-doanduy-dialer"} | ALL_LUCI_PROTOS | (all_opt_pkgs - want_mod_pkgs)) - required)
             rootfs_excluded = set(ALL_CELLULAR_FRONTENDS) - required
@@ -235,8 +243,11 @@ def verify_configured(p, cfg_lines, required, rootfs_excluded, hard_excluded):
     selected = {s[15:-2] for s in cfg_lines if s.startswith("CONFIG_PACKAGE_") and s.endswith(("=y", "=m"))}
     check_packages(required, rootfs_excluded, hard_excluded, installed, selected)
     if p["manager"] == "doanduy":
-        if DM not in installed:
-            raise RuntimeError(f"manager=doanduy missing {DM}=y after defconfig")
+        if p.get("modules", "all") == "all":
+            if DM not in installed:
+                raise RuntimeError(f"manager=doanduy missing {DM}=y after defconfig")
+        elif DM_MESH not in installed or DM in selected:
+            raise RuntimeError(f"manager=doanduy modular check failed: mesh_ok={DM_MESH in installed} dm_leaked={DM in selected}")
     elif p["manager"] == "proto":
         if DM in selected:
             raise RuntimeError(f"manager=proto leaked {DM} after defconfig")
@@ -250,7 +261,7 @@ def verify_configured(p, cfg_lines, required, rootfs_excluded, hard_excluded):
         if missing_p or leaked_p:
             raise RuntimeError(f"manager=proto check failed: missing={missing_p} leaked_protos={leaked_p}")
     else:
-        leaked_n = sorted((ALL_CELLULAR_FRONTENDS | {"usb-modeswitch"}) & selected)
+        leaked_n = sorted((ALL_CELLULAR_FRONTENDS | {"usb-modeswitch", DM_COMMON}) & selected)
         if leaked_n:
             raise RuntimeError(f"manager=none leaked WWAN packages after defconfig: {leaked_n}")
 

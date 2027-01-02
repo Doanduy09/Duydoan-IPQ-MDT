@@ -433,10 +433,25 @@ function isEmptyBuildAllowed(modemMode, doanduyModules) {
   return modemMode !== "doanduy" || Boolean(doanduyModules && doanduyModules !== "all");
 }
 
+function syncModemUrl(modemMode, modemProtos, doanduyModules) {
+  if (!state.profile) return;
+  try {
+    const u = new URL(window.location.href);
+    if (modemMode && modemMode !== "doanduy") u.searchParams.set("modem", modemMode);
+    else u.searchParams.delete("modem");
+    if (modemMode === "proto" && Array.isArray(modemProtos) && modemProtos.length) u.searchParams.set("protos", modemProtos.join(","));
+    else u.searchParams.delete("protos");
+    if (doanduyModules && doanduyModules !== "all") u.searchParams.set("ddmods", doanduyModules);
+    else u.searchParams.delete("ddmods");
+    if (u.toString() !== window.location.href) window.history.replaceState(null, "", u.toString());
+  } catch (_) {}
+}
+
 let selectionKey = "";
 function renderSummary() {
   const { badIp, badHost, badWifiSsid, badWifiKey, privateWifi, net } = readNetwork();
   const { modemMode, modemProtos, badModem, doanduyModules } = (typeof readModemSelection === "function") ? readModemSelection() : { modemMode: "doanduy", modemProtos: [], badModem: false, doanduyModules: "all" };
+  syncModemUrl(modemMode, modemProtos, doanduyModules);
   const anyBad = badIp || badHost || badWifiSsid || badWifiKey || badModem;
   const allowEmpty = isEmptyBuildAllowed(modemMode, doanduyModules);
   const key = JSON.stringify([state.profile, state.ibTag, modemMode, modemProtos, doanduyModules || "all", ...state.selected]);
@@ -616,7 +631,7 @@ async function firmwareMatcher(profile, packages, getRun, modemMode = "doanduy",
   }
   const prefix = `doanduy-custom-${profile}-`;
   return asset => {
-    if (!isCustomAsset(asset) || !/\.(bin|itb|ubi|img\.gz)$/i.test(asset.name)) return false;
+    if (!isCustomAsset(asset) || !/\.(bin|itb|ubi|ubin|img\.gz|img|trx|tar)$/i.test(asset.name)) return false;
     const stem = buildStem(asset.name);
     if (!stem.startsWith(prefix)) return false;
     const run = stem.match(/-run(\d+)$/);
@@ -1171,7 +1186,7 @@ function buildStem(name) {
       break;
     }
   }
-  return s.replace(/-(?:(?:squashfs|ext4|initramfs|ubifs|erofs|f2fs|jffs2(?:-[a-z0-9]+)?|vfat)-)?(?:sysupgrade|combined-efi|combined|factory|initramfs(?:-kernel)?|kernel|recovery)$/i, "");
+  return s.replace(/[-.](?:(?:squashfs|ext4|initramfs|ubifs|erofs|f2fs|jffs2(?:-[a-z0-9]+)?|vfat)-)?(?:sysupgrade|combined-efi|combined|factory|initramfs(?:-kernel)?|kernel|recovery)$/i, "");
 }
 
 function parseSlugPackages(raw) {
@@ -1436,7 +1451,7 @@ async function init() {
   document.getElementById("preset-bar").addEventListener("click", (e) => {
     const btn = e.target.closest(".preset-btn");
     if (!btn) return;
-    if (btn.dataset.preset === "mesh" && typeof window.applyDoanduyPreset === "function") {
+    if ((btn.dataset.preset === "mesh" || btn.dataset.smartId === "clean") && typeof window.applyDoanduyPreset === "function") {
       window.applyDoanduyPreset("mesh", false);
       setPackages([]);
       return;
@@ -1499,6 +1514,16 @@ async function init() {
   const qProfile = (params.get("profile") || "").trim();
   const qTarget = (params.get("target") || "").trim();
   const qIbTag = (params.get("ib_tag") || "").trim();
+  const qModem = (params.get("modem") || "").trim().toLowerCase();
+  const qProtos = (params.get("protos") || "").trim().toLowerCase();
+  const qDdMods = (params.get("ddmods") || "").trim().toLowerCase();
+  if ((qModem || qProtos || qDdMods) && typeof window.applyModemState === "function") {
+    window.applyModemState(
+      qModem || "doanduy",
+      qProtos ? qProtos.split(",").filter(Boolean) : undefined,
+      qDdMods || undefined,
+    );
+  }
 
   renderUciPreview();
 

@@ -46,7 +46,7 @@ function checkSelection(totalKb) {
   const { doanduyModules } = readModemSelection();
   const hasMwan = doanduyModules === "all" || doanduyModules.split(",").includes("mwan");
   if (state.selected.has("luci-app-sqm") || state.selected.has("luci-app-eqos")) {
-    warnings.append(note("SQM / EQoS chạy hàng đợi phần mềm (CAKE/HTB), có thể làm giảm hoặc tắt tăng tốc phần cứng PPE / HNAT+WED / NSS."));
+    warnings.append(note("SQM / EQoS chạy hàng đợi phần mềm (CAKE/HTB), có thể làm giảm hoặc tắt tăng tốc phần cứng PPE / HNAT+WED / NSS / Airoha NPU / MT7987 HNAT / IPQ50xx NSS."));
   }
   if (state.selected.has("luci-app-dawn") || state.selected.has("luci-app-usteer")) {
     warnings.append(note("DoanDuy Auto-Mesh Đa Chip (802.11k/v + L2 Roaming) đã tích hợp sẵn — không nên cài thêm DAWN / uSteer để tránh xung đột chuyển vùng."));
@@ -174,6 +174,49 @@ function applyDoanduyPreset(p, forceDoanduyManager = false) {
 }
 window.applyDoanduyPreset = applyDoanduyPreset;
 
+function applyModemState(modemMode, modemProtos, doanduyModules) {
+  const mm = ui("modem-manager");
+  const validMode = ["doanduy", "proto", "none"].includes(modemMode) ? modemMode : "doanduy";
+  if (mm) mm.value = validMode;
+  const box = ui("modem-protos-box");
+  if (box) box.classList.toggle("hidden", validMode !== "proto");
+  if (Array.isArray(modemProtos) && modemProtos.length) {
+    const pSet = new Set(modemProtos.map(x => String(x).trim().toLowerCase()).filter(Boolean));
+    document.querySelectorAll('#modem-protos-row input[type="checkbox"][data-proto]').forEach(cb => {
+      cb.checked = pSet.has(cb.dataset.proto);
+    });
+  }
+  syncDoanduyModuleLocks();
+  if (doanduyModules !== undefined && doanduyModules !== null && doanduyModules !== "") {
+    const raw = Array.isArray(doanduyModules)
+      ? doanduyModules.map(x => String(x).trim().toLowerCase()).filter(Boolean)
+      : String(doanduyModules).trim().toLowerCase().split(/[,\s]+/).filter(Boolean);
+    const isAll = !raw.length || raw.includes("all");
+    const isMeshOnly = raw.includes("mesh") && raw.every(x => x === "mesh" || x === "none");
+    const want = isAll ? null : isMeshOnly ? new Set() : new Set(raw);
+    document.querySelectorAll('#doanduy-modules-row input[type="checkbox"][data-ddmod]').forEach(cb => {
+      if (cb.disabled || cb.dataset.ddmod === "mesh") return;
+      cb.checked = want === null ? true : want.has(cb.dataset.ddmod);
+      const pill = cb.closest(".chk-pill");
+      if (pill) pill.classList.toggle("checked", cb.checked);
+    });
+  }
+  const { badModem } = readModemSelection();
+  const err = ui("modem-protos-error");
+  if (err) err.classList.toggle("hidden", !badModem);
+  renderSource();
+  if (typeof renderSummary === "function") renderSummary();
+}
+window.applyModemState = applyModemState;
+
+function getOffloadHint(target, ibTag) {
+  const tag = String(ibTag || "");
+  if (target === "airoha/en7523" || /airoha/i.test(tag)) return "Airoha EN7523: NPU offload phần cứng.";
+  if (/MT7987/i.test(tag)) return "MediaTek MT7987: HNAT offload phần cứng.";
+  if (target === "qualcommax/ipq50xx" && /FullNSS/i.test(tag)) return "IPQ50xx Full-NSS: NSS offload phần cứng.";
+  return "";
+}
+
 function initTools() {
   for (const id of ["modem-manager","source-toggle","source-passwall","source-mode"]) {
     ui(id).onchange = () => {
@@ -241,13 +284,26 @@ function initTools() {
       if (!state.profile || !state.ibTag) return result.textContent="Chọn router để bắt đầu";
       try {
         if (action==="save") {
-          if (!state.selected.size || invalidPackages.length) return result.textContent="Hãy chọn gói hợp lệ.";
-          localStorage.setItem(key,JSON.stringify([...state.selected]));
+          const { modemMode, modemProtos, badModem, doanduyModules } = readModemSelection();
+          const allowEmpty = typeof isEmptyBuildAllowed === "function" && isEmptyBuildAllowed(modemMode, doanduyModules);
+          if (badModem || invalidPackages.length || (!state.selected.size && !allowEmpty)) return result.textContent="Hãy chọn gói hợp lệ.";
+          localStorage.setItem(key, JSON.stringify({
+            packages: [...state.selected],
+            modemMode,
+            modemProtos,
+            doanduyModules,
+          }));
           result.textContent="Đã lưu trên trình duyệt này.";
         } else if (action==="load") {
-          const items=JSON.parse(localStorage.getItem(key));
-          if (!Array.isArray(items)) return result.textContent="Chưa có bộ gói cho nhánh này.";
-          setPackages(items);
+          const saved=JSON.parse(localStorage.getItem(key));
+          if (Array.isArray(saved)) {
+            setPackages(saved);
+          } else if (saved && typeof saved === "object" && Array.isArray(saved.packages)) {
+            applyModemState(saved.modemMode, saved.modemProtos, saved.doanduyModules);
+            setPackages(saved.packages);
+          } else {
+            return result.textContent="Chưa có bộ gói cho nhánh này.";
+          }
           result.textContent="Đã khôi phục bộ gói.";
         } else {
           localStorage.removeItem(key);
@@ -310,10 +366,11 @@ function renderSource() {
   const warn = ui("suite-warning");
   warn.classList.toggle("hidden", manager === "doanduy");
   if (manager === "proto") {
-    warn.textContent = "Gỡ bộ DoanDuy Modem/Mesh/Multi-WAN và chỉ cài các giao thức WWAN + kmod đã chọn.";
+    warn.textContent = "v3 Mesh-first: giữ Auto-Mesh + OTA và các kịch bản đã chọn (không gồm dialer); gỡ trình quay số DoanDuy và chỉ cài các giao thức WWAN + kmod đã chọn.";
   } else if (manager === "none") {
-    warn.textContent = "Gỡ sạch 100% trình quay số, luci-proto-* và WWAN kmod chuyên dụng (giữ nguyên driver Ethernet/USB-LAN).";
+    warn.textContent = "v3 Mesh-first: giữ Auto-Mesh + OTA và các kịch bản không dùng WWAN; gỡ sạch 100% trình quay số, luci-proto-*, doanduy-modem-common và WWAN kmod (giữ nguyên driver Ethernet/USB-LAN).";
   }
+  const offloadHint = getOffloadHint(state.target, state.ibTag);
   const targets = {
     "qualcommax/ipq807x":"ipq807x", "qualcommax/ipq60xx":"ipq60xx",
     "qualcommbe/ipq53xx":"ipq53xx", "qualcommbe/ipq95xx":"ipq95xx",
@@ -326,16 +383,19 @@ function renderSource() {
   const master = ["filogic","mt7622","ipq50xx","ipq40xx","mt7621","x86"].includes(target);
   ui("source-pw").classList.toggle("hidden", !master);
   if (!target || !/^[A-Za-z0-9][A-Za-z0-9_.+-]{0,99}$/.test(state.profile)) {
-    ui("source-status").textContent = "Chọn router để bắt đầu";
+    ui("source-status").textContent = offloadHint || "Chọn router để bắt đầu";
     return;
   }
   if (badModem) {
     ui("source-status").textContent = "Hãy chọn ít nhất 1 giao thức WWAN.";
     return;
   }
+  if (offloadHint) ui("source-status").textContent = offloadHint;
+  const extraPkgs = [...state.selected].sort();
   const options = {target, profile:state.profile, manager,
     ...(manager === "proto" ? {protos:modemProtos.join(",")} : {}),
     ...(doanduyModules && doanduyModules !== "all" ? {modules:doanduyModules} : {}),
+    ...(extraPkgs.length ? {packages:extraPkgs.join(",")} : {}),
     passwall:master && ui("source-passwall").checked, mode:ui("source-mode").value};
   ui("source-command").textContent = "gh workflow run modem-source.yml -R Doanduy09/Duydoan-IPQ-MDT --ref master " +
     Object.entries(options).map(([name,value])=>"-f "+name+"="+value).join(" ");

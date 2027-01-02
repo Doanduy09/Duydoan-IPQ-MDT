@@ -111,19 +111,41 @@ async function check(browser, width) {
   assert.equal(await id("modem-manager").inputValue(), "doanduy");
   await id("modem-manager").selectOption("none");
   assert.ok(await build.isVisible());
+  await id("source-toggle").check();
   assert.match(await id("source-command").textContent(), /target=filogic .*manager=none .*mode=defconfig_only/);
   await id("source-passwall").check();
   await id("source-mode").selectOption("build");
   assert.match(await id("source-command").textContent(), /passwall=true -f mode=build/);
-  assert.doesNotMatch(await id("source-command").textContent(), /192\.168|Duy-Test|sqm/);
+  assert.match(await id("source-command").textContent(), /packages=luci-app-sqm/);
+  assert.doesNotMatch(await id("source-command").textContent(), /192\.168|Duy-Test/);
   await page.locator(".portal-language [lang=en]").click();
-  assert.match(await id("suite-warning").innerText(), /Excludes/);
+  assert.match(await id("suite-warning").innerText(), /v3 Mesh-first/);
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
   await page.locator(".portal-language [lang=vi]").click();
+  await id("source-toggle").uncheck();
   await id("modem-manager").selectOption("none");
+  await id("source-toggle").check();
   assert.match(await id("source-command").textContent(), /manager=none/);
+  await id("source-toggle").uncheck();
+  await id("save-kit").click();
+  await id("manual-pkgs").fill("");
+  assert.ok(await build.isEnabled());
+  await id("save-kit").click();
+  assert.match(await id("kit-result").textContent(), /Đã lưu/);
   await id("modem-manager").selectOption("doanduy");
+  await id("ddmod-presets").locator('[data-ddpreset="all"]').click();
+  await id("load-kit").click();
+  assert.equal(await id("modem-manager").inputValue(), "none");
+  assert.ok(await build.isEnabled());
+  await id("modem-manager").selectOption("doanduy");
+  await id("manual-pkgs").fill("luci-app-sqm");
   assert.ok(await build.isVisible());
+  await page.locator('[data-smart-id="clean"]').click();
+  assert.equal(await id("manual-pkgs").inputValue(), "");
+  assert.ok(await build.isEnabled());
+  assert.equal(new URL(page.url()).searchParams.get("ddmods"), "mesh");
+  await page.locator('[data-ddpreset="all"]').click();
+  await id("manual-pkgs").fill("luci-app-sqm");
   await id("save-kit").click();
   await id("manual-pkgs").fill("luci-app-sqm luci-app-sqmm");
   assert.ok(await build.isDisabled());
@@ -148,7 +170,7 @@ async function check(browser, width) {
   assert.match(await id("sent-config").textContent(),/Duy-Test/);
   await page.locator("#live-result a").waitFor();
   assert.deepEqual(posts, [{ profile: stock, target: "mediatek/filogic", ib_tag: master,
-    packages: ["luci-app-sqm"], lan_ip: "192.168.10.1", hostname: "Duy-Test" }]);
+    modem_mode: "doanduy", packages: ["luci-app-sqm"], lan_ip: "192.168.10.1", hostname: "Duy-Test" }]);
   await page.locator(".portal-language [lang=en]").click();
   assert.ok(await build.isDisabled());
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
@@ -156,6 +178,13 @@ async function check(browser, width) {
   assert.match(await id("live-result").innerText(), /Tracking stopped/);
   assert.match(await page.locator("#live-result a").getAttribute("href"), /runs\/123/);
   assert.equal(await pill.count(), 1);
+  await page.goto(base + "?profile=" + stock + "&ib_tag=" + master + "&modem=proto&protos=mbim,qmi&ddmods=mesh,mwan");
+  await ready();
+  assert.equal(await id("modem-manager").inputValue(), "proto");
+  assert.equal(await page.locator('#modem-protos-row input[data-proto="mbim"]').isChecked(), true);
+  assert.equal(await page.locator('#modem-protos-row input[data-proto="ncm"]').isChecked(), false);
+  assert.equal(await page.locator('#doanduy-modules-row input[data-ddmod="mwan"]').isChecked(), true);
+  assert.equal(await page.locator('#doanduy-modules-row input[data-ddmod="adshield"]').isChecked(), false);
   await page.goto(base + "?profile=" + stock + "&ib_tag=" + master);
   await ready();
   assert.equal(await id("ib-select").inputValue(), master);
@@ -180,7 +209,7 @@ async function check(browser, width) {
 }
 
 (async () => {
-  const browser = await chromium.launch({ channel: "chrome" });
+  const browser = await chromium.launch(process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH ? { executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH } : { channel: "chrome" });
   try {
     for (const width of [390, 1440]) await check(browser, width);
   } finally {
