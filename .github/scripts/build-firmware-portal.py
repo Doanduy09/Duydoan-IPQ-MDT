@@ -555,11 +555,23 @@ GROUP_SPECS: dict[str, dict] = {
         "passwall": False,
         "title_base": "[K6.6 · mt_wifi NMBM] Padavanonly Filogic Extra (15 Retail MT7981/86)",
     },
+    "Duydoan-Airoha-EN7523-42X6": {
+        "order": 44,
+        "family": "airoha",
+        "family_label": "Airoha EN7523 (K6.18)",
+        "short_label": "K6.18 · EN7523 GPON",
+        "branch": "master",
+        "kernel": "6.18",
+        "accel": "Airoha EN7523 2.5G GPON + EN7571 BOSA + MT7916 Wi-Fi 6",
+        "passwall": False,
+        "title_base": "[K6.18 · EN7523 GPON] Viettel vGP-42X6V1 (EcoNet 42X6) GPON + Wi-Fi 6 AX3000 · Thuần",
+    },
 }
 
 # Friendly search aliases for popular devices (matched case-insensitively)
 DEVICE_ALIASES: dict[str, list[str]] = {
     "airoha_en7523-ax3000-router": ["EN7523", "Airoha EN7523", "EN7529", "AX3000 EN7523"],
+    "econet_vgp-42x6v1": ["42X6", "42x6", "vGP-42X6V1", "vGP42X6V1", "Viettel 42X6", "EcoNet 42X6", "EN7523 GPON", "EN7529CT", "EN7571"],
     "ruijie_rg-ma2820t": ["RG-MA2820", "RG-MA2820T", "MA2820", "MA2820T", "Ruijie MA2820", "BCM6755", "BCM47622"],
     "nokia_xg-040g-md-ubi": ["XG-040G-MD", "Nokia XG-040G", "AN7581", "XGS-PON", "OpenONU"],
     "gemtek_xg2010g": ["XG2010G", "Gemtek XG2010G", "AN7581", "10G PON", "OpenONU"],
@@ -861,7 +873,7 @@ def classify_file(name: str, img_type: str = "") -> str:
         if "initramfs" in low and t == "kernel":
             return "initramfs"
         return t
-    if "hybrid-kit" in low:
+    if "hybrid-kit" in low or "docs-kit" in low or "test-kit" in low:
         return "kit"
     if "mtd0-rootfs" in low:
         return "ubi"
@@ -1476,6 +1488,13 @@ FLASH_PROFILES: dict[str, dict[str, str]] = {
         "cmd": "rg-ma2820-system-upgrade /tmp/{ssh_target}",
         "access": "LAN: Nhận IP DHCP từ mạng chính (hoặc Link-Local / mDNS · user: root · pass: root — hãy đổi mật khẩu ngay trước khi nối WAN)  |  Wi-Fi cài đặt lần đầu: RG-MA2820-Setup",
     },
+    "econet_vgp_42x6v1_gpon": {
+        "badge": "Airoha EN7523 GPON + Wi-Fi 6 AX3000 · RAM → Slot B (tclinux_slave)",
+        "stock": "Từ U-Boot đã mở khóa (U-Boot 2026.01), khởi động thử trên RAM (KHÔNG chạm NAND, giữ nguyên ROM gốc Viettel ở Slot A mtd2 tclinux): chạy 'tftpboot 0x88000000 {stock_file}; bootm 0x88000000' (hoặc UART YMODEM 'loady 0x88000000'). Sau khi xác nhận LAN (lan1..lan4 = 192.168.1.1) & Wi-Fi 6 MT7916 hoạt động, chép tệp {upg_file} vào /tmp và chạy 'sysupgrade /tmp/{ssh_target}' để cài cố định vào Slot B (mtd3 tclinux_slave, /overlay tự gắn trên mtd7 data).",
+        "upgrade": "Chép tệp {upg_file} (FIT kernel <= 0x3A0000, tổng <= 40 MiB) vào /tmp trên router rồi chạy 'sysupgrade /tmp/{ssh_target}' để ghi đè Slot B (mtd3 tclinux_slave). Phân vùng /overlay (mtd7 data) và ROM gốc Viettel (mtd2 tclinux) được giữ nguyên.",
+        "cmd": "sysupgrade /tmp/{ssh_target}",
+        "access": "LAN: 192.168.1.1 (lan1..lan4 trong br-lan · hostname: Viettel-42X6)  |  LuCI Tiếng Việt + omci-agent + gpon-test (mặc định mode 'listen', tắt TX laser)",
+    },
     "zlt_x28_hybrid": {
         "badge": "5G CPE MT6890 Hybrid · OpenWrt 23.05.5 (QEMU PASS)",
         "stock": "ZLT X28 / X28 PRO (MediaTek MT6890) giữ kernel vendor 4.19.205 & modem 5G gốc: (1) Tải bộ {stock_file} (đã kiểm thử khởi động QEMU + gói x28-* khóa band 5G, SMS). (2) Dùng công cụ mralinp/x28-flasher kết hợp bản sao lưu của chính thiết bị để lắp ráp và nạp an toàn.",
@@ -1752,6 +1771,11 @@ def build_flash_and_warnings(
             stock_hint = pick_hint("kit", fallback="hybrid-kit.tar.gz")
             upg_hint = "rg-ma2820t-*-system.squashfs"
             critical = "Bản Hybrid Broadcom BCM6755 (googlesky/RG-MA2820-OpenWrt-Community): CHỈ dùng stock donor AP_RGOS 11.9(4) đúng của RG-MA2820(T) để repack — TUYỆT ĐỐI KHÔNG dùng firmware RG-MA2820B R5.2.9 (lệch kích thước filestruct). Nên boot thử RAM trước và giữ cáp UART 3.3V khi chuyển đổi lần đầu."
+    elif pid == "econet_vgp-42x6v1":
+        profile = "econet_vgp_42x6v1_gpon"
+        stock_hint = pick_hint("initramfs", fallback="initramfs-kernel.bin")
+        upg_hint = pick_hint("sysupgrade", fallback="squashfs-sysupgrade.bin")
+        critical = "Phần cứng EN7523 + EN7571 là 2.5G GPON (ITU-T G.984) / EPON — KHÔNG phải 10G XG-PON. Mặc định Laser TX ở chế độ 'listen' (tắt phát quang an toàn), tự đọc hiệu chuẩn từ phân vùng bob (0x6f00000) của chính máy. TUYỆT ĐỐI KHÔNG xóa/ghi đè mtd0/mtd1/mtd2 (tclinux gốc)/mtd8/mtd9 và bob; chạy 'gpon-test' để kiểm tra thu quang trước khi cân nhắc bật mode 'on'."
     elif pid == "zlt_x28":
         profile = "zlt_x28_hybrid"
         stock_hint = pick_hint("kit", "factory", "sysupgrade", fallback="hybrid-kit.tar.gz")

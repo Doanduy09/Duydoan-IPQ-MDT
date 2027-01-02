@@ -153,6 +153,9 @@
     if (/ZWRT|ZTE-ZX279/i.test(key) || accel.includes("zte")) {
       return { cls: "truth-ppe", label: "HW: ZTE NPU" };
     }
+    if (/Airoha-EN7523-42X6/i.test(key)) {
+      return { cls: "truth-ppe", label: "PON: EN7523 GPON + AX3000" };
+    }
     if (/Airoha-EN7523/i.test(key) || accel.includes("airoha") || accel.includes("npu")) {
       return { cls: "truth-ppe", label: "HW: Airoha NPU" };
     }

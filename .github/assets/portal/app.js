@@ -50,6 +50,7 @@
   const QUICK_DEVICES = [
     "NR3053",
     "32X6",
+    "42X6",
     "RG-MA2820",
     "AX3000T",
     "TUF-AX6000",
@@ -71,7 +72,7 @@
 
   const WORKFLOWS_CATALOG = [
     {
-      tier: "Tầng 1 · Build ROM Firmware (13 Workflows)",
+      tier: "Tầng 1 · Build ROM Firmware (14 Workflows)",
       items: [
         { name: "[1-Build] 01 - Filogic 25.12 (MT7981 + MT7986 | K6.12 HNAT/WED)", file: "build-filogic-wed-25.12.yml", branch: "filogic-wed-25.12", desc: "MediaTek MT7981/MT7986 dùng mt_wifi + HNAT/WED (Thuần & PassWall2)" },
         { name: "[1-Build] 02 - Qualcomm NSS 25.12 (IPQ60xx + IPQ807x | K6.12 Full-NSS)", file: "build-qualcomm-nss-25.12.yml", branch: "qualcomm-nss-25.12", desc: "Qualcomm IPQ60xx/IPQ807x tăng tốc phần cứng Full-NSS 12.5" },
@@ -86,6 +87,7 @@
         { name: "[1-Build] 11 - Master Extra (BCM4908 + Siflower SF21 + IPQ806x | K6.18)", file: "build-master-extra.yml", branch: "master", desc: "42 bo: ASUS GT-AX6000, Netgear RAXE500/R7800, Banana Pi BPI-RV2, Linksys EA8500..." },
         { name: "[1-Build] 12 - ZLT X28 & X28 PRO 5G CPE (MT6890 | OpenWrt 23.05 + QEMU)", file: "build-zlt-x28-5g.yml", branch: "master", desc: "Gói Hybrid Kit cho 5G CPE ZLT X28 / X28 PRO (khóa band 5G, SMS, đã kiểm thử boot QEMU)" },
         { name: "[1-Build] 13 - Padavanonly Filogic Extra (15 Retail MT7981/86 | K6.6 mt_wifi)", file: "build-padavanonly-mt798x-extra.yml", branch: "master", desc: "15 mẫu bán lẻ chưa có trên filogic-wed (Netcore N30 Pro, Ruijie EW-6000GX Pro, TP-Link WMA301...)" },
+        { name: "[1-Build] 14 - Viettel vGP-42X6V1 GPON + Wi-Fi 6 (Airoha EN7523 + EN7571 | K6.18)", file: "build-airoha-en7523-42x6.yml", branch: "master", desc: "Viettel/EcoNet 42X6: 2.5G GPON + OMCI + MT7916 Wi-Fi 6 AX3000 + LuCI Tiếng Việt (initramfs RAM + Slot B sysupgrade, FIT <= 0x3A0000)" },
       ],
     },
     {

@@ -1,0 +1,476 @@
+# SPDX-License-Identifier: MIT
+name: "[1-Build] 14 - Viettel vGP-42X6V1 GPON + Wi-Fi 6 (Airoha EN7523 + EN7571 | K6.18)"
+run-name: "[1-Build] Viettel vGP-42X6V1 (42X6) · Airoha EN7523 GPON + MT7916 Wi-Fi 6 (K6.18)"
+
+on:
+  workflow_dispatch:
+    inputs:
+      release:
+        description: "Phát hành lên GitHub Releases & cập nhật Portal"
+        required: false
+        default: true
+        type: boolean
+      run_ponsim:
+        description: "Chạy kiểm thử giả lập GPON/EN7571 (tools/ponsim, UML KASAN/UBSAN/lockdep)"
+        required: false
+        default: true
+        type: boolean
+
+concurrency:
+  group: duydoan-wrt-airoha-en7523-42x6
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+  actions: write
+
+env:
+  UPSTREAM_REPO: https://github.com/gianguyen14/econet-42x6-openwrt.git
+  UPSTREAM_BRANCH: research/vgp42x6v1-gpon-preview
+  UPSTREAM_PIN: a031ffb913b2ce672a82e3bfe63a44c130e5ddf7
+  EXPECTED_OWRT_PIN: 9b95be917b2804cf877ca05c078175b37a3a95bf
+  RELEASE_PREFIX: Duydoan-Airoha-EN7523-42X6
+  MTD3_MAX_BYTES: "41943040"
+  MTD4_FIT_LIMIT: "0x3A0000"
+
+jobs:
+  ponsim_gate:
+    name: "GPON/EN7571 UML Lab Simulation (ponsim)"
+    if: inputs.run_ponsim != false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - name: Install simulation dependencies
+        env:
+          DEBIAN_FRONTEND: noninteractive
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends \
+            device-tree-compiler bc flex bison libelf-dev gawk git build-essential ca-certificates
+
+      - name: Fetch pinned 42x6 upstream and OpenWrt core
+        run: |
+          set -euo pipefail
+          BOARD_DIR="$RUNNER_TEMP/econet-42x6-sim"
+          OWRT_DIR="$RUNNER_TEMP/owrt-sim"
+          rm -rf "$BOARD_DIR" "$OWRT_DIR"
+          git clone --filter=blob:none --branch "$UPSTREAM_BRANCH" "$UPSTREAM_REPO" "$BOARD_DIR"
+          git -C "$BOARD_DIR" checkout --detach "$UPSTREAM_PIN"
+          ACTUAL_UP="$(git -C "$BOARD_DIR" rev-parse HEAD)"
+          test "$ACTUAL_UP" = "$UPSTREAM_PIN"
+
+          . "$BOARD_DIR/scripts/pin.env"
+          test "$OPENWRT_COMMIT" = "$EXPECTED_OWRT_PIN"
+          for attempt in 1 2 3; do
+            if git clone --filter=blob:none "$OPENWRT_REPO" "$OWRT_DIR"; then
+              break
+            fi
+            rm -rf "$OWRT_DIR"
+            [ "$attempt" -lt 3 ] || exit 1
+            sleep $((attempt * 20))
+          done
+          git -C "$OWRT_DIR" checkout --detach "$OPENWRT_COMMIT"
+          echo "BOARD_DIR=$BOARD_DIR" >> "$GITHUB_ENV"
+          echo "OWRT_DIR=$OWRT_DIR" >> "$GITHUB_ENV"
+
+      - name: Prepare kernel series with xPON patches and run ponsim
+        run: |
+          set -euo pipefail
+          SIM_DIR="$RUNNER_TEMP/ponsim-out"
+          mkdir -p "$SIM_DIR"
+          BUILD_TARGET=target/linux/prepare \
+            "$BOARD_DIR/scripts/build-firmware.sh" "$OWRT_DIR" \
+              --variant full --with-pon --no-packages --no-feeds -j "$(nproc)"
+          kdir=$(ls -d "$OWRT_DIR"/build_dir/target-*/linux-airoha_en7523/linux-6.*/ | head -n 1)
+          test -d "$kdir"
+          T=600 "$BOARD_DIR/tools/ponsim/run.sh" "$kdir" "$SIM_DIR" | tee "$SIM_DIR/result.txt"
+
+      - name: Upload ponsim logs
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: 42x6-ponsim-logs-r${{ github.run_number }}
+          path: |
+            ${{ runner.temp }}/ponsim-out/result.txt
+            ${{ runner.temp }}/ponsim-out/logs/**
+            ${{ runner.temp }}/ponsim-out/build.log
+          if-no-files-found: ignore
+          retention-days: 14
+
+  build_images:
+    name: "Build 42X6 (${{ matrix.images }})"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 240
+    strategy:
+      fail-fast: false
+      matrix:
+        images: [initramfs, sysupgrade]
+    steps:
+      - name: Free disk space, choose build root and install dependencies
+        env:
+          DEBIAN_FRONTEND: noninteractive
+        run: |
+          set -euo pipefail
+          df -h / | tail -n 1
+          sudo rm -rf \
+            /usr/share/dotnet \
+            /usr/local/lib/android \
+            /usr/local/share/boost \
+            /opt/ghc \
+            /opt/hostedtoolcache/CodeQL \
+            "$AGENT_TOOLSDIRECTORY" || true
+          sudo apt-get clean
+          mnt_avail_kb=$(df -Pk /mnt 2>/dev/null | awk 'NR==2{print $4}' || echo 0)
+          if [ "${mnt_avail_kb:-0}" -ge 36700160 ]; then
+            BUILD_ROOT="/mnt/build_42x6"
+          else
+            BUILD_ROOT="$RUNNER_TEMP/build_42x6"
+          fi
+          sudo mkdir -p "$BUILD_ROOT"
+          sudo chown -R "$(id -u):$(id -g)" "$BUILD_ROOT"
+          echo "BUILD_ROOT=$BUILD_ROOT" >> "$GITHUB_ENV"
+          echo "BOARD_DIR=$BUILD_ROOT/econet-42x6" >> "$GITHUB_ENV"
+          echo "OWRT_DIR=$BUILD_ROOT/owrt-build" >> "$GITHUB_ENV"
+          echo ">> BUILD_ROOT=$BUILD_ROOT ($(df -h "$BUILD_ROOT" | awk 'NR==2{print $4}') free)"
+
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends \
+            build-essential clang flex bison g++ gawk gcc-multilib g++-multilib \
+            gettext git libncurses-dev libssl-dev python3-setuptools rsync swig \
+            unzip zlib1g-dev file wget curl jq bc device-tree-compiler libelf-dev \
+            squashfs-tools cpio xz-utils zstd ca-certificates
+
+      - name: Checkout pinned gianguyen14/econet-42x6-openwrt (preview6)
+        run: |
+          set -euo pipefail
+          rm -rf "$BOARD_DIR"
+          git clone --filter=blob:none --branch "$UPSTREAM_BRANCH" "$UPSTREAM_REPO" "$BOARD_DIR"
+          git -C "$BOARD_DIR" checkout --detach "$UPSTREAM_PIN"
+          ACTUAL_UP="$(git -C "$BOARD_DIR" rev-parse HEAD)"
+          echo ">> Upstream HEAD: $ACTUAL_UP"
+          test "$ACTUAL_UP" = "$UPSTREAM_PIN"
+
+          . "$BOARD_DIR/scripts/pin.env"
+          echo ">> Pinned OpenWrt: $OPENWRT_COMMIT ($OPENWRT_COMMIT_DATE)"
+          test "$OPENWRT_COMMIT" = "$EXPECTED_OWRT_PIN"
+          echo "OPENWRT_REPO=$OPENWRT_REPO" >> "$GITHUB_ENV"
+          echo "OPENWRT_COMMIT=$OPENWRT_COMMIT" >> "$GITHUB_ENV"
+          echo "TARGET_BIN=$TARGET_BIN" >> "$GITHUB_ENV"
+
+      - name: Fetch pinned OpenWrt core
+        run: |
+          set -euo pipefail
+          rm -rf "$OWRT_DIR"
+          for attempt in 1 2 3; do
+            echo ">> git clone OpenWrt attempt $attempt"
+            if git clone --filter=blob:none "$OPENWRT_REPO" "$OWRT_DIR"; then
+              break
+            fi
+            rm -rf "$OWRT_DIR"
+            if [ "$attempt" -eq 3 ]; then
+              echo "::error::Failed to clone OpenWrt after 3 attempts"
+              exit 1
+            fi
+            sleep $((attempt * 30))
+          done
+          git -C "$OWRT_DIR" checkout --detach "$OPENWRT_COMMIT"
+          git -C "$OWRT_DIR" log -1 --format='%H %ad %s' --date=short
+
+      - name: Restore and save OpenWrt dl cache (sysupgrade writer)
+        if: matrix.images == 'sysupgrade'
+        uses: actions/cache@v4
+        with:
+          path: ${{ env.OWRT_DIR }}/dl
+          key: owrt-42x6-dl-9b95be917b28-v1
+          restore-keys: |
+            owrt-42x6-dl-9b95be917b28-
+
+      - name: Restore OpenWrt dl cache (initramfs read-only)
+        if: matrix.images == 'initramfs'
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ env.OWRT_DIR }}/dl
+          key: owrt-42x6-dl-9b95be917b28-v1
+          restore-keys: |
+            owrt-42x6-dl-9b95be917b28-
+
+      - name: Inject Vietnamese LuCI packs and safe Doanduy defaults
+        run: |
+          set -euo pipefail
+          PKG_FILE="$BOARD_DIR/scripts/packages.append"
+          for sym in \
+            "CONFIG_PACKAGE_luci-i18n-base-vi=y" \
+            "CONFIG_PACKAGE_luci-i18n-firewall-vi=y" \
+            "CONFIG_PACKAGE_luci-i18n-package-manager-vi=y"; do
+            if ! grep -qxF "$sym" "$PKG_FILE"; then
+              printf '%s\n' "$sym" >> "$PKG_FILE"
+            fi
+          done
+
+          mkdir -p "$OWRT_DIR/files/etc/uci-defaults"
+          cat <<'EOF' > "$OWRT_DIR/files/etc/uci-defaults/99-doanduy-42x6-defaults"
+          #!/bin/sh
+          cur_hn="$(uci -q get system.@system[0].hostname)"
+          if [ -z "$cur_hn" ] || [ "$cur_hn" = "OpenWrt" ] || [ "$cur_hn" = "42x6" ]; then
+          	uci -q set system.@system[0].hostname='Viettel-42X6'
+          fi
+          uci -q set system.@system[0].zonename='Asia/Ho_Chi_Minh'
+          uci -q set system.@system[0].timezone='ICT-7'
+          uci -q set luci.main.lang='auto'
+          uci -q commit system
+          uci -q commit luci 2>/dev/null || true
+          exit 0
+          EOF
+          chmod 0755 "$OWRT_DIR/files/etc/uci-defaults/99-doanduy-42x6-defaults"
+          sh -n "$OWRT_DIR/files/etc/uci-defaults/99-doanduy-42x6-defaults"
+
+      - name: Build OpenWrt vGP-42X6V1 (${{ matrix.images }})
+        env:
+          IMG_KIND: ${{ matrix.images }}
+        run: |
+          set -euo pipefail
+          args=("$OWRT_DIR" --variant full --with-pon -j "$(nproc)")
+          if [ "$IMG_KIND" = "initramfs" ]; then
+            args+=(--initramfs)
+          else
+            args+=(--no-initramfs)
+          fi
+          echo "+ $BOARD_DIR/scripts/build-firmware.sh ${args[*]}"
+          "$BOARD_DIR/scripts/build-firmware.sh" "${args[@]}"
+
+      - name: Hardware FIT gate, rootfs audit and 0-leak check
+        env:
+          IMG_KIND: ${{ matrix.images }}
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          ROOTFS_DIR=$(find "$OWRT_DIR/build_dir" -maxdepth 2 -type d -name 'root-airoha' | head -n 1)
+          test -n "$ROOTFS_DIR" && test -d "$ROOTFS_DIR"
+          echo ">> Auditing rootfs: $ROOTFS_DIR"
+
+          for req in \
+            lib/upgrade/platform.sh \
+            etc/board.d/02_network \
+            etc/init.d/gpon \
+            etc/config/gpon \
+            usr/sbin/gpon-test \
+            usr/sbin/gpon-report \
+            usr/sbin/omcictl \
+            www/cgi-bin/luci \
+            lib/firmware/mediatek/mt7916_eeprom.bin \
+            etc/uci-defaults/99-doanduy-42x6-defaults; do
+            test -e "$ROOTFS_DIR/$req" || { echo "::error::Missing required file in rootfs: $req"; exit 1; }
+          done
+
+          grep -q "option mode 'listen'" "$ROOTFS_DIR/etc/config/gpon" || {
+            echo "::error::Safety violation: /etc/config/gpon must default to listen-only mode!"
+            exit 1
+          }
+
+          # 0-leak gate: refuse any bundled per-unit BOB calibration blob
+          if find "$ROOTFS_DIR" -iname '*bob*.bin' | grep -q .; then
+            echo "::error::0-leak violation: per-unit BOB blob found in rootfs!"
+            find "$ROOTFS_DIR" -iname '*bob*.bin'
+            exit 1
+          fi
+
+          BIN="$OWRT_DIR/$TARGET_BIN"
+          if [ "$IMG_KIND" = "sysupgrade" ]; then
+            imgs=("$BIN"/*-sysupgrade.bin)
+          else
+            imgs=("$BIN"/*-initramfs-kernel.bin)
+          fi
+          [ "${#imgs[@]}" -gt 0 ] || { echo "::error::No ${IMG_KIND} image found in $BIN"; exit 1; }
+
+          for img in "${imgs[@]}"; do
+            python3 "$BOARD_DIR/tools/verify_build.py" "$img"
+            python3 "$BOARD_DIR/tools/verify_image.py" --limit "$MTD4_FIT_LIMIT" "$img"
+            if [ "$IMG_KIND" = "sysupgrade" ]; then
+              sz=$(stat -c%s "$img")
+              echo ">> sysupgrade size: $sz bytes (window: 5242880..$MTD3_MAX_BYTES)"
+              test "$sz" -ge 5242880 || { echo "::error::sysupgrade image unexpectedly small ($sz B)"; exit 1; }
+              test "$sz" -le "$MTD3_MAX_BYTES" || { echo "::error::sysupgrade image exceeds mtd3 40 MiB ($sz B)"; exit 1; }
+            fi
+          done
+
+      - name: Stage artifact payload
+        env:
+          IMG_KIND: ${{ matrix.images }}
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          BIN="$OWRT_DIR/$TARGET_BIN"
+          OUT="$BUILD_ROOT/out-$IMG_KIND"
+          rm -rf "$OUT"
+          mkdir -p "$OUT"
+          if [ "$IMG_KIND" = "sysupgrade" ]; then
+            cp -v "$BIN"/*-sysupgrade.bin "$OUT/"
+            KIT_DIR="$BUILD_ROOT/kit-stage/vgp-42x6v1-gpon-docs-kit"
+            rm -rf "$BUILD_ROOT/kit-stage"
+            mkdir -p "$KIT_DIR/docs" "$KIT_DIR/tools"
+            for doc in \
+              docs/booting.md \
+              docs/sysupgrade.md \
+              docs/gpon-bringup.md \
+              docs/gpon-silicon-test.md \
+              docs/research/MANIFEST.md; do
+              [ -f "$BOARD_DIR/$doc" ] && cp -f "$BOARD_DIR/$doc" "$KIT_DIR/docs/"
+            done
+            cp -f "$BOARD_DIR/tools/verify_build.py" "$BOARD_DIR/tools/verify_image.py" "$KIT_DIR/tools/"
+            if find "$KIT_DIR" -type l | grep -q .; then
+              echo "::error::Symlink detected in docs kit"
+              exit 1
+            fi
+            tar -C "$BUILD_ROOT/kit-stage" --numeric-owner --owner=0 --group=0 \
+              -czpf "$OUT/gpon-docs-kit.tar.gz" vgp-42x6v1-gpon-docs-kit
+            cp -f "$BOARD_DIR/tools/verify_build.py" "$BOARD_DIR/tools/verify_image.py" "$OUT/"
+          else
+            cp -v "$BIN"/*-initramfs-kernel.bin "$OUT/"
+          fi
+          cp -v "$BIN"/*.manifest "$OUT/" 2>/dev/null || true
+          ls -lh "$OUT"
+
+      - name: Upload build artifact
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: 42x6-out-${{ matrix.images }}-r${{ github.run_number }}
+          path: ${{ env.BUILD_ROOT }}/out-${{ matrix.images }}/*
+          retention-days: 7
+
+  publish_release:
+    name: "Verify Final Images, Publish Release & Refresh Portal"
+    needs: [ponsim_gate, build_images]
+    if: always() && needs.build_images.result == 'success' && (needs.ponsim_gate.result == 'success' || needs.ponsim_gate.result == 'skipped')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Download initramfs and sysupgrade artifacts
+        uses: actions/download-artifact@v4
+        with:
+          pattern: 42x6-out-*-r${{ github.run_number }}
+          path: incoming
+          merge-multiple: true
+
+      - name: Rename assets, re-verify FIT gates and generate profiles.json + sha256sums
+        run: |
+          set -euo pipefail
+          STAGE="$RUNNER_TEMP/release-stage"
+          rm -rf "$STAGE"
+          mkdir -p "$STAGE"
+          IMG_PREFIX="${RELEASE_PREFIX}-airoha-en7523-econet_vgp-42x6v1"
+          SYS_SRC=$(ls incoming/*-squashfs-sysupgrade.bin | head -n 1)
+          INIT_SRC=$(ls incoming/*-initramfs-kernel.bin | head -n 1)
+          KIT_SRC="incoming/gpon-docs-kit.tar.gz"
+          test -f "$SYS_SRC" && test -f "$INIT_SRC" && test -f "$KIT_SRC"
+
+          SYS_DST="$STAGE/${IMG_PREFIX}-squashfs-sysupgrade.bin"
+          INIT_DST="$STAGE/${IMG_PREFIX}-initramfs-kernel.bin"
+          KIT_DST="$STAGE/${IMG_PREFIX}-gpon-docs-kit.tar.gz"
+          cp -f "$SYS_SRC" "$SYS_DST"
+          cp -f "$INIT_SRC" "$INIT_DST"
+          cp -f "$KIT_SRC" "$KIT_DST"
+
+          # Final gate on the exact renamed binaries being published
+          python3 incoming/verify_build.py "$INIT_DST"
+          python3 incoming/verify_image.py --limit "$MTD4_FIT_LIMIT" "$INIT_DST"
+          python3 incoming/verify_build.py "$SYS_DST"
+          python3 incoming/verify_image.py --limit "$MTD4_FIT_LIMIT" "$SYS_DST"
+          sz=$(stat -c%s "$SYS_DST")
+          test "$sz" -ge 5242880 && test "$sz" -le "$MTD3_MAX_BYTES"
+
+          python3 - "$STAGE" "$IMG_PREFIX" "$UPSTREAM_PIN" "$EXPECTED_OWRT_PIN" <<'PYEOF'
+          import datetime, hashlib, json, pathlib, sys
+
+          stage = pathlib.Path(sys.argv[1])
+          img_prefix = sys.argv[2]
+          up_sha = sys.argv[3]
+          owrt_sha = sys.argv[4]
+
+          def sha256_file(p: pathlib.Path) -> str:
+              h = hashlib.sha256()
+              with p.open("rb") as f:
+                  for chunk in iter(lambda: f.read(1048576), b""):
+                      h.update(chunk)
+              return h.hexdigest()
+
+          def img_type(name: str) -> str:
+              low = name.lower()
+              if "squashfs-sysupgrade" in low:
+                  return "sysupgrade"
+              if "initramfs-kernel" in low:
+                  return "initramfs"
+              if "docs-kit" in low:
+                  return "kit"
+              return "other"
+
+          files = sorted(p for p in stage.iterdir() if p.is_file() and p.name not in ("profiles.json", "sha256sums"))
+          images = []
+          sums = []
+          for p in files:
+              digest = sha256_file(p)
+              sums.append(f"{digest} *{p.name}")
+              images.append({"name": p.name, "type": img_type(p.name), "sha256": digest})
+
+          profiles = {
+              "metadata_version": 1,
+              "source_date_epoch": int(datetime.datetime.now(datetime.timezone.utc).timestamp()),
+              "target": "airoha/en7523",
+              "version_code": f"42x6-preview6-{up_sha[:8]}",
+              "version_number": "K6.18.54-GPON",
+              "source_commit": up_sha,
+              "openwrt_commit": owrt_sha,
+              "profiles": {
+                  "econet_vgp-42x6v1": {
+                      "image_prefix": img_prefix,
+                      "supported_devices": ["econet,vgp-42x6v1"],
+                      "titles": [
+                          {
+                              "vendor": "Viettel",
+                              "model": "vGP-42X6V1 (EcoNet 42X6)",
+                              "variant": "GPON + Wi-Fi 6 AX3000",
+                          }
+                      ],
+                      "images": images,
+                  }
+              },
+          }
+          (stage / "sha256sums").write_text("\n".join(sums) + "\n", encoding="utf-8", newline="\n")
+          (stage / "profiles.json").write_text(json.dumps(profiles, ensure_ascii=False, indent=2) + "\n", encoding="utf-8", newline="\n")
+          PYEOF
+          ls -lh "$STAGE"
+          cat "$STAGE/sha256sums"
+
+      - name: Publish GitHub Release & trigger Portal refresh
+        if: inputs.release != false && github.ref == 'refs/heads/master'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          STAGE="$RUNNER_TEMP/release-stage"
+          TS="$(TZ=Asia/Ho_Chi_Minh date +%Y.%m.%d-%H%M)"
+          DAY="$(TZ=Asia/Ho_Chi_Minh date +%Y.%m.%d)"
+          TAG="${RELEASE_PREFIX}-${TS}-r${{ github.run_number }}-a${{ github.run_attempt }}"
+          TITLE="[K6.18 · EN7523 GPON] Viettel vGP-42X6V1 (EcoNet 42X6) GPON + Wi-Fi 6 AX3000 (${DAY})"
+          cat <<EOF > /tmp/42x6_notes.md
+          ## Viettel / EcoNet vGP-42X6V1 (42X6) — Airoha EN7523 + EN7571 2.5G GPON + MT7916 Wi-Fi 6 AX3000
+          - **Nguồn upstream**: [gianguyen14/econet-42x6-openwrt](https://github.com/gianguyen14/econet-42x6-openwrt) @ \`${UPSTREAM_PIN:0:10}\` (\`preview6\`, OpenWrt \`${EXPECTED_OWRT_PIN:0:10}\` Kernel \`6.18.54\`).
+          - **Kiểm định phần cứng tự động**:
+            - Đã tách 2 bản build độc lập: \`initramfs\` (boot RAM) và \`sysupgrade\` (plain kernel, FIT \`load == entry == _text == 0x80208000\`, SquashFS offset \`<= 0x3A0000\`, tổng file \`<= 40 MiB\` \`mtd3\`).
+            - Đã tích hợp sẵn LuCI Tiếng Việt, \`omci-agent\`, \`luci-app-omci\`, \`gpon-test\`, \`gpon-report\`, \`MT7530\` DSA (\`lan1..lan4\`), \`platform.sh\` (chỉ ghi Slot B \`tclinux_slave\`).
+            - **0-Leak**: KHÔNG chứa file hiệu chuẩn \`bob\`, MAC hay GPON Serial cá nhân. Máy tự đọc từ phân vùng gốc của chính thiết bị.
+          - **Hướng dẫn thử nghiệm an toàn**:
+            1. **Boot thử trên RAM (không chạm Flash)**: Từ U-Boot đã mở khóa (\`U-Boot 2026.01\`), chạy \`tftpboot 0x88000000 <initramfs-kernel.bin>; bootm 0x88000000\` (hoặc UART YMODEM \`loady 0x88000000\`).
+            2. **Cài cố định vào Slot B (\`mtd3 tclinux_slave\`, giữ nguyên ROM gốc ở Slot A \`tclinux\`)**: Chép \`*-squashfs-sysupgrade.bin\` vào \`/tmp\` rồi chạy \`sysupgrade /tmp/*-squashfs-sysupgrade.bin\`.
+            3. **Kiểm tra quang an toàn**: Mặc định \`gpon.main.mode='listen'\` (tắt phát laser TX). Chạy \`gpon-test\` để kiểm tra thu quang trước khi cân nhắc bật \`mode 'on'\`.
+          - **Lưu ý**: Phần cứng \`EN7523 + EN7571\` là **2.5G GPON (\`ITU-T G.984\`) / EPON**, không phải 10G XG-PON. Luôn đối chiếu \`sha256sums\` trước khi nạp.
+          EOF
+          if gh release view "$TAG" --repo "$GH_REPO" >/dev/null 2>&1; then
+            gh release upload "$TAG" "$STAGE"/* --repo "$GH_REPO" --clobber
+            gh release edit "$TAG" --repo "$GH_REPO" --title "$TITLE" --notes-file /tmp/42x6_notes.md
+          else
+            gh release create "$TAG" "$STAGE"/* --repo "$GH_REPO" --title "$TITLE" --notes-file /tmp/42x6_notes.md
+          fi
+          rm -f /tmp/42x6_notes.md
+          gh workflow run firmware-finder-pages.yml --repo "$GH_REPO" --ref master -f sync_releases=true || true
