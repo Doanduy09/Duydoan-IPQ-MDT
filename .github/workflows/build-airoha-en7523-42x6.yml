@@ -195,18 +195,13 @@ jobs:
           restore-keys: |
             owrt-42x6-dl-9b95be917b28-
 
-      - name: Inject Vietnamese LuCI packs and safe Doanduy defaults
+      - name: Inject Vietnamese LuCI language pack and safe Doanduy defaults
         run: |
           set -euo pipefail
           PKG_FILE="$BOARD_DIR/scripts/packages.append"
-          for sym in \
-            "CONFIG_PACKAGE_luci-i18n-base-vi=y" \
-            "CONFIG_PACKAGE_luci-i18n-firewall-vi=y" \
-            "CONFIG_PACKAGE_luci-i18n-package-manager-vi=y"; do
-            if ! grep -qxF "$sym" "$PKG_FILE"; then
-              printf '%s\n' "$sym" >> "$PKG_FILE"
-            fi
-          done
+          if ! grep -qxF "CONFIG_LUCI_LANG_vi=y" "$PKG_FILE"; then
+            printf '%s\n' "CONFIG_LUCI_LANG_vi=y" >> "$PKG_FILE"
+          fi
 
           mkdir -p "$OWRT_DIR/files/etc/uci-defaults"
           cat <<'EOF' > "$OWRT_DIR/files/etc/uci-defaults/99-doanduy-42x6-defaults"
