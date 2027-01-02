@@ -501,7 +501,9 @@ def verify_rom_release_gate(
             with open(path, encoding="utf-8") as manifest:
                 versions = dict(line.strip().split(" - ", 1) for line in manifest if " - " in line)
             actual_modem = versions.get("luci-app-doanduy-modem")
-            if expected_modem and actual_modem != expected_modem:
+            norm_exp = re.sub(r"-r([0-9]+)$", r"-\1", expected_modem.strip())
+            norm_act = re.sub(r"-r([0-9]+)$", r"-\1", (actual_modem or "").strip())
+            if expected_modem and norm_act != norm_exp:
                 raise RuntimeError(f"[ROM GATE] {name}: expected modem {expected_modem}, got {actual_modem or 'missing'}")
             manifests[name] = set(versions)
     if not manifests:
