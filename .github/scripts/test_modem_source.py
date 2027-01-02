@@ -152,6 +152,15 @@ class ModemTests(unittest.TestCase):
         for bad in ("uqmi", "umbim", "atinout", "sms-tool", "kmod-wwan", "kmod-usb-net-qmi-wwan", m.DM_COMMON):
             self.assertIn(bad, hban, f"expected {bad} hard-excluded on doanduy mesh-only")
             self.assertNotIn(bad, req)
+        # Non-dialer SMS+ATI (RF) in both doanduy and proto(ncm) modes keep all AT/SMS/modeswitch/serial kmods
+        for mgr, pr in (("doanduy", ""), ("proto", "ncm")):
+            p_nd = choose(manager=mgr, protos=pr, modules="mesh,sms,rf")
+            req_nd, rban_nd, hban_nd = m.overlay(p_nd)
+            self.assertFalse(req_nd & (rban_nd | hban_nd))
+            for must in (m.DM_COMMON, "luci-app-doanduy-sms", "luci-app-doanduy-rf", "atinout", "sms-tool", "usb-modeswitch", "kmod-usb-serial-option", "kmod-usb-serial-wwan", "kmod-usb-acm"):
+                self.assertIn(must, req_nd, f"missing {must} for {mgr}/{pr} mesh,sms,rf")
+            self.assertNotIn("luci-app-doanduy-dialer", req_nd)
+            self.assertIn("luci-app-doanduy-dialer", hban_nd)
         p_pkg = m.plan("filogic", "asus_tuf-ax6000", "none", modules="mesh", packages="luci-app-sqm,luci-app-wolplus")
         req_p, rban_p, hban_p = m.overlay(p_pkg)
         self.assertIn("luci-app-sqm", req_p)

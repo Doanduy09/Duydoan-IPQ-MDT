@@ -153,16 +153,17 @@ function readModemSelection() {
 }
 
 function applyDoanduyPreset(p, forceDoanduyManager = false) {
-  if (forceDoanduyManager) {
-    const mm = ui("modem-manager");
-    if (mm && mm.value !== "doanduy") {
-      mm.value = "doanduy";
-      const box = ui("modem-protos-box");
-      if (box) box.classList.add("hidden");
-      syncDoanduyModuleLocks();
-    }
+  const mm = ui("modem-manager");
+  if (mm && (forceDoanduyManager || (p === "nodialer" && mm.value === "none")) && mm.value !== "doanduy") {
+    mm.value = "doanduy";
+    const box = ui("modem-protos-box");
+    if (box) box.classList.add("hidden");
+    syncDoanduyModuleLocks();
   }
-  const want = p === "all" ? null : p === "mesh" ? new Set() : new Set(["mwan", "adshield"]);
+  const want = p === "all" ? null
+    : p === "mesh" ? new Set()
+    : p === "nodialer" ? new Set(["mwan", "sms", "rf", "adshield", "smarthome", "sentinel"])
+    : new Set(["mwan", "adshield"]);
   document.querySelectorAll('#doanduy-modules-row input[type="checkbox"][data-ddmod]').forEach(cb => {
     if (cb.disabled || cb.dataset.ddmod === "mesh") return;
     cb.checked = want === null ? true : want.has(cb.dataset.ddmod);

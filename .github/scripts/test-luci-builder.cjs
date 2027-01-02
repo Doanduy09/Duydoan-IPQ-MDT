@@ -185,6 +185,27 @@ async function check(browser, width) {
   assert.equal(await page.locator('#modem-protos-row input[data-proto="ncm"]').isChecked(), false);
   assert.equal(await page.locator('#doanduy-modules-row input[data-ddmod="mwan"]').isChecked(), true);
   assert.equal(await page.locator('#doanduy-modules-row input[data-ddmod="adshield"]').isChecked(), false);
+  // Selecting proto from default (all) or from none keeps sms + rf (ATI) unlocked and checked
+  await page.locator('[data-ddpreset="all"]').click();
+  await id("modem-manager").selectOption("proto");
+  assert.equal(await page.locator('#doanduy-modules-row input[data-ddmod="dialer"]').isDisabled(), true);
+  assert.equal(await page.locator('#doanduy-modules-row input[data-ddmod="sms"]').isDisabled(), false);
+  assert.equal(await page.locator('#doanduy-modules-row input[data-ddmod="sms"]').isChecked(), true);
+  assert.equal(await page.locator('#doanduy-modules-row input[data-ddmod="rf"]').isDisabled(), false);
+  assert.equal(await page.locator('#doanduy-modules-row input[data-ddmod="rf"]').isChecked(), true);
+  await id("modem-manager").selectOption("none");
+  assert.equal(await page.locator('#doanduy-modules-row input[data-ddmod="sms"]').isDisabled(), true);
+  await id("modem-manager").selectOption("proto");
+  assert.equal(await page.locator('#doanduy-modules-row input[data-ddmod="sms"]').isChecked(), true);
+  assert.equal(await page.locator('#doanduy-modules-row input[data-ddmod="rf"]').isChecked(), true);
+  // Clicking nodialer preset from none unlocks sms & rf and unchecks dialer
+  await id("modem-manager").selectOption("none");
+  await page.locator('[data-ddpreset="nodialer"]').click();
+  assert.equal(await id("modem-manager").inputValue(), "doanduy");
+  assert.equal(await page.locator('#doanduy-modules-row input[data-ddmod="dialer"]').isChecked(), false);
+  assert.equal(await page.locator('#doanduy-modules-row input[data-ddmod="sms"]').isChecked(), true);
+  assert.equal(await page.locator('#doanduy-modules-row input[data-ddmod="rf"]').isChecked(), true);
+  assert.equal(await page.evaluate(() => readDoanduyModules()), "mesh,mwan,sms,rf,adshield,smarthome,sentinel");
   await page.goto(base + "?profile=" + stock + "&ib_tag=" + master);
   await ready();
   assert.equal(await id("ib-select").inputValue(), master);

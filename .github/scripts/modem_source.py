@@ -11,11 +11,11 @@ import sys
 # Pinned because branch-specific package selections and feed locks change together.
 REVISIONS = {
     "master": "40e5416f0433876e5c4618478838a4ac8d539979",
-    "master-passwall": "c6657691d87b98b2a21400aa2d61c90a9dce9742",
-    "qualcomm-nss-25.12": "1ea7c60aebb413fd74fa81fd23c1f8d8731f5385",
-    "filogic-wed-25.12": "00ceff6045b75c5d246166f0c384cadd03eb6409",
-    "qualcommbe-wifi7": "2f289372ecc376649d072289dcf55203c52b2638",
-    "rockchip": "60e17597abe78b34168b37315bb286e4e0a589c2",
+    "master-passwall": "2e0626252e1307a5e2b07d468d6064c376f47cb8",
+    "qualcomm-nss-25.12": "37a805e77dd558cbf1c8e437d9c1d86856920694",
+    "filogic-wed-25.12": "c63c3531272f20f9e750299558b61d78f577d7d3",
+    "qualcommbe-wifi7": "33f5eab5101a6d3c1de9811b3f129a8191b60f2f",
+    "rockchip": "a04ba7d4e970462cd3795682f55917384d095fbf",
 }
 SEEDS = {
     "ipq807x": ("qualcomm-nss-25.12", "qualcomm_ipq807x_nss", "qualcommax_ipq807x"),
@@ -185,14 +185,22 @@ def packages(p):
                 hard_excluded.update((WWAN_NONE_HARD_EXCLUDE | (all_opt_pkgs - want_mod_pkgs)) - required)
                 rootfs_excluded.update(WWAN_NONE_HARD_EXCLUDE - required)
             else:
-                hard_excluded.update({DM} | (all_opt_pkgs - want_mod_pkgs))
+                if set(want_mods) & {"sms", "rf"}:
+                    required.update({"atinout", "usb-modeswitch", "kmod-usb-serial-option", "kmod-usb-serial-wwan", "kmod-usb-acm"})
+                    if p["target"] in PCIE_WWAN_TARGETS:
+                        required.update({"kmod-wwan", "kmod-mhi-bus", "kmod-mhi-pci-generic", "kmod-mhi-wwan-ctrl", "kmod-mtk-t7xx", "kmod-iosm"})
+                if "sms" in want_mods:
+                    required.add("sms-tool")
+                hard_excluded.update(({DM} | (all_opt_pkgs - want_mod_pkgs)) - required)
         elif p["manager"] == "proto":
             for pr in p["protos"]:
                 required.update(MODEM_PROTO_PACKAGES[pr])
                 if p["target"] in PCIE_WWAN_TARGETS:
                     required.update(PCIE_WWAN_KMODS[pr])
-            if "rf" in want_mods or "sms" in want_mods:
-                required.add("atinout")
+            if set(want_mods) & {"sms", "rf"}:
+                required.update({"atinout", "usb-modeswitch", "kmod-usb-serial-option", "kmod-usb-serial-wwan", "kmod-usb-acm"})
+                if p["target"] in PCIE_WWAN_TARGETS:
+                    required.update({"kmod-wwan", "kmod-mhi-bus", "kmod-mhi-pci-generic", "kmod-mhi-wwan-ctrl", "kmod-mtk-t7xx", "kmod-iosm"})
             if "sms" in want_mods:
                 required.add("sms-tool")
             required.update({DM_MESH} | want_mod_pkgs)

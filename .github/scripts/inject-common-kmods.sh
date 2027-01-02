@@ -125,7 +125,7 @@ if [ "$MODE" = "check" ]; then
         fi
         req="kmod-usb-net kmod-nft-offload kmod-nf-flow"
     elif [ "$ALLOW_ALT_MODEM" = "1" ]; then
-        req="kmod-usb-net kmod-nft-offload kmod-nf-flow"
+        req="kmod-usb-net kmod-usb-serial-option kmod-nft-offload kmod-nf-flow usb-modeswitch atinout sms-tool"
     else
         req="kmod-usb-net kmod-usb-net-qmi-wwan kmod-usb-net-cdc-mbim kmod-usb-net-cdc-ncm kmod-usb-net-huawei-cdc-ncm kmod-usb-serial-option kmod-nft-offload kmod-nf-flow usb-modeswitch uqmi umbim atinout"
     fi
@@ -1107,6 +1107,11 @@ if [ "$STRIP_WWAN" = "1" ]; then
   for _wp in $WWAN_STRIP_LIST; do
     sed -i "/^CONFIG_PACKAGE_${_wp}=/d; /^# CONFIG_PACKAGE_${_wp} is not set$/d" "$CFG"
     echo "# CONFIG_PACKAGE_${_wp} is not set" >> "$CFG"
+  done
+elif [ "$ALLOW_ALT_MODEM" = "1" ]; then
+  # Non-dialer / alternative WWAN proto builds still keep SMS, ATI (AT), usb-modeswitch & AT serial kmods
+  for _ap in atinout sms-tool usb-modeswitch kmod-usb-serial-option kmod-usb-serial-wwan kmod-usb-acm; do
+    grep -qE "^CONFIG_PACKAGE_${_ap}=y$" "$CFG" || echo "CONFIG_PACKAGE_${_ap}=y" >> "$CFG"
   done
 elif [ "$ALLOW_ALT_MODEM" != "1" ]; then
   # Default DoanDuy cellular dialers/frontends + ImageBuilder =m pool (no silent feed skips; lean_16m keeps =m pool too)
