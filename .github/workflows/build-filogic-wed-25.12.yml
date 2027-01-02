@@ -613,9 +613,15 @@ jobs:
           echo ">> [PROFILE GATE] Enforcing $(wc -l < /tmp/final_profiles.txt) profile(s): $REQ_CSV"
           case "${{ matrix.id }}" in
             mediatek-filogic-mt7981)
-              for p in viettel_32x6 viettel_nr3053 sdmc_mt3053 wirelesstag_zx7981pd-stock openfi_6c; do
+              for p in viettel_32x6 viettel_nr3053 sdmc_mt3053 wirelesstag_zx7981pd wirelesstag_zx7981pd-ubootmod openfi_6c; do
                 grep -Fxq "$p" /tmp/final_profiles.txt || { echo "::error::mt7981 WED missing $p" >&2; exit 1; }
               done
+              if [ "${{ matrix.passwall }}" = "true" ]; then
+                grep -Fxq "wirelesstag_zx7981pd-stock" /tmp/fg_excluded.txt || { echo "::error::mt7981 WED PW2 expected wirelesstag_zx7981pd-stock in Flash Guard exclusions" >&2; exit 1; }
+                ! grep -Fxq "wirelesstag_zx7981pd-stock" /tmp/final_profiles.txt || { echo "::error::mt7981 WED PW2 MUST exclude wirelesstag_zx7981pd-stock (50 MiB UBI < 52 MiB)" >&2; exit 1; }
+              else
+                grep -Fxq "wirelesstag_zx7981pd-stock" /tmp/final_profiles.txt || { echo "::error::mt7981 WED NoPW missing wirelesstag_zx7981pd-stock" >&2; exit 1; }
+              fi
               ;;
             mediatek-filogic-mt7986)
               for p in asus_tuf-ax6000 jdcloud_re-cp-03; do
@@ -906,7 +912,7 @@ jobs:
               f"#### 🔍 Tìm Nhanh Thiết Bị Phổ Biến & Tên File Chuẩn (`Ctrl+F`):",
               "- **Viettel / SDMC NR3053 & Viettel 32X6**: U-Boot gốc NR3053 dùng **`sdmc_mt3053`** (bản **NoPassWall** có đủ `-factory.ubi` & `-squashfs-sysupgrade.bin`; bản **PassWall** nạp `-squashfs-sysupgrade.bin`); U-BootMod NR3053 dùng **`viettel_nr3053`** (`.itb`); **Viettel 32X6 (256MB/128MB, 1W+2L)** chỉ dùng **`viettel_32x6`** (`.itb`) — TUYỆT ĐỐI KHÔNG flash chéo ảnh/FIP giữa NR3053 và 32X6.",
               "- **ASUS TUF-AX4200 / AX4200Q / AX6000**: nằm trong bản phát hành **`MT7986-HNAT-WED`** (đã tích hợp sẵn HNAT + WED + TurboACC).",
-              "- **Ngoại lệ Flash Guard (`MT7981 / MT7986 PassWall2`)**: tự động loại 10 máy `MT7981` (`cetron_ct3003`, `elecom_wrc-x3000gs3`, `gatonetworks_gdsp`, `iptime_ax3000m`, `iptime_ax3000q`, `iptime_ax3000se`, `iptime_ax3000sm`, `mercusys_mr80x-v3`, `mercusys_mr85x`, `tplink_fr365-v1`) và 4 máy `MT7986` flash `< 46 MiB` (`buffalo_wsr-6000ax8`, `iptime_ax7800m-6e`, `netgear_wax220`, `tplink_eap683-lr`) — các máy này dùng bản **NoPassWall**.",
+              "- **Ngoại lệ Flash Guard (`MT7981 / MT7986 PassWall2`)**: tự động loại 14 máy `MT7981` (`cetron_ct3003`, `elecom_wrc-x3000gs3`, `gatonetworks_gdsp`, `iptime_ax3000m`, `iptime_ax3000q`, `iptime_ax3000se`, `iptime_ax3000sm`, `mercusys_mr80x-v3`, `mercusys_mr85x`, `tenbay_wr3000k`, `tplink_fr365-v1`, `wirelesstag_zx7981pd-stock`, `wirelesstag_zx7981pg`, `zyxel_nwa50ax-pro` — U-Boot chuẩn `wirelesstag_zx7981pd` & `wirelesstag_zx7981pd-ubootmod` vẫn có đủ bản PassWall2) và 4 máy `MT7986` flash `< 46 MiB` (`buffalo_wsr-6000ax8`, `iptime_ax7800m-6e`, `netgear_wax220`, `tplink_eap683-lr`) — các máy này dùng bản **NoPassWall**.",
               "",
               f"#### 📱 Bảng Chi Tiết {len(profiles)} Thiết Bị (Hãng / Tên Máy / Profile ID / Tên File):",
               "| Thiết bị (Model) | Profile ID | Các định dạng sẵn có |",
