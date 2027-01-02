@@ -1146,7 +1146,7 @@ if os.path.isfile(cfg_path):
     elif has_pw2:
         min_kb, min_ubi_nand_kb, tier = 47104, 53248, "PassWall2-SingBox (>=46MB / UBI-NAND >=52MB)"
     else:
-        min_kb, min_ubi_nand_kb, tier = 16384, 16384, "NoPassWall (>=16MB)"
+        min_kb, min_ubi_nand_kb, tier = 16384, 28672, "NoPassWall (>=16MB / UBI-NAND >=28MB)"
 
     m_part = re.search(r"^CONFIG_TARGET_ROOTFS_PARTSIZE=(\d+)$", cfg_txt, re.M)
     rootfs_part_mb = int(m_part.group(1)) if m_part else 160
