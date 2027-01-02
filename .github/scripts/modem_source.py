@@ -101,7 +101,7 @@ def normalize_protos(manager, protos=""):
     return sorted(set(raw))
 
 
-def plan(target, profile, manager, protos="", driver="auto", passwall="false", mode="defconfig_only", modules="all"):
+def plan(target, profile, manager, protos="", driver="auto", passwall="false", mode="defconfig_only", modules="all", packages=""):
     if target not in SEEDS or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.+-]{0,99}", profile):
         raise ValueError("Invalid target or device profile")
     if manager not in ("doanduy", "proto", "none") or mode not in ("defconfig_only", "build"):
@@ -140,8 +140,17 @@ def plan(target, profile, manager, protos="", driver="auto", passwall="false", m
         branch = "master-passwall"
     if driver not in ("", "auto", "base"):
         raise ValueError("Custom modem driver selection has been removed")
+    if isinstance(packages, (list, tuple, set)):
+        raw_pkgs = [str(x).strip() for x in packages if str(x).strip()]
+    else:
+        raw_pkgs = [x.strip() for x in re.split(r"[\s,]+", str(packages or "")) if x.strip()]
+    bad_p = [x for x in raw_pkgs if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.+-]{0,99}", x)]
+    if bad_p:
+        raise ValueError(f"Invalid extra package name(s): {bad_p}")
+    extra_pkgs = sorted(set(raw_pkgs))
     modem_key = manager if manager != "proto" else "proto-" + "-".join(sel_protos)
-    return dict(target=target, profile=profile, manager=manager, protos=sel_protos, modules=sel_mods, modem_key=modem_key,
+    return dict(target=target, profile=profile, manager=manager, protos=sel_protos, modules=sel_mods,
+                extra_packages=extra_pkgs, modem_key=modem_key,
                 driver="base", mode=mode, branch=branch, revision=REVISIONS[branch], seed=seed, board=board)
 
 
@@ -172,7 +181,11 @@ def packages(p):
             hard_excluded.add(DM_COMMON)
         if p["manager"] == "doanduy":
             required.update({DM_MESH} | want_mod_pkgs)
-            hard_excluded.update({DM} | (all_opt_pkgs - want_mod_pkgs))
+            if not (set(want_mods) & DOANDUY_WWAN_MODULES):
+                hard_excluded.update((WWAN_NONE_HARD_EXCLUDE | (all_opt_pkgs - want_mod_pkgs)) - required)
+                rootfs_excluded.update(WWAN_NONE_HARD_EXCLUDE - required)
+            else:
+                hard_excluded.update({DM} | (all_opt_pkgs - want_mod_pkgs))
         elif p["manager"] == "proto":
             for pr in p["protos"]:
                 required.update(MODEM_PROTO_PACKAGES[pr])
@@ -189,6 +202,12 @@ def packages(p):
             required.update({DM_MESH} | want_mod_pkgs)
             hard_excluded.update(WWAN_NONE_HARD_EXCLUDE | (all_opt_pkgs - want_mod_pkgs))
             rootfs_excluded.update(WWAN_NONE_HARD_EXCLUDE)
+    extra_pkgs = set(p.get("extra_packages") or ())
+    if extra_pkgs:
+        bad_conflict = sorted(extra_pkgs & (hard_excluded | rootfs_excluded))
+        if bad_conflict:
+            raise ValueError(f"Requested extra package(s) conflict with selected modem mode: {bad_conflict}")
+        required.update(extra_pkgs)
     return required, rootfs_excluded, hard_excluded
 
 
@@ -215,7 +234,12 @@ def configure(p):
              "CONFIG_TARGET_PER_DEVICE_ROOTFS=", "CONFIG_TARGET_DEVICE_", "CONFIG_TARGET_"+board+"_DEVICE_"))]
     CFG.write_text("\n".join(lines+[device+"=y"])+"\n")
     guard_flags = ["--skip-flash-guard"]
-    if p["manager"] == "none":
+    strip_wwan_doanduy = (
+        p["manager"] == "doanduy"
+        and p.get("modules", "all") != "all"
+        and not (set(p.get("modules") or ()) & DOANDUY_WWAN_MODULES)
+    )
+    if p["manager"] == "none" or strip_wwan_doanduy:
         guard_flags.append("--strip-wwan")
     elif p["manager"] == "proto":
         guard_flags.append("--allow-alt-modem")

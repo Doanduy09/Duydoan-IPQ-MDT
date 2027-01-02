@@ -146,6 +146,21 @@ class ModemTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             m.verify_configured(p_none, {f"CONFIG_PACKAGE_{pkg}=y" for pkg in req_n | {m.DM_COMMON}}, req_n, rban_n, hban_n)
 
+    def test_extra_packages_and_doanduy_mesh_strips_wwan(self):
+        p_mesh = choose(manager="doanduy", modules="mesh")
+        req, rban, hban = m.overlay(p_mesh)
+        for bad in ("uqmi", "umbim", "atinout", "sms-tool", "kmod-wwan", "kmod-usb-net-qmi-wwan", m.DM_COMMON):
+            self.assertIn(bad, hban, f"expected {bad} hard-excluded on doanduy mesh-only")
+            self.assertNotIn(bad, req)
+        p_pkg = m.plan("filogic", "asus_tuf-ax6000", "none", modules="mesh", packages="luci-app-sqm,luci-app-wolplus")
+        req_p, rban_p, hban_p = m.overlay(p_pkg)
+        self.assertIn("luci-app-sqm", req_p)
+        self.assertIn("luci-app-wolplus", req_p)
+        with self.assertRaises(ValueError):
+            m.overlay(m.plan("filogic", "asus_tuf-ax6000", "none", modules="mesh", packages="uqmi"))
+        with self.assertRaises(ValueError):
+            m.plan("filogic", "asus_tuf-ax6000", "none", modules="mesh", packages="bad;pkg")
+
     def test_invalid(self):
         for args in [dict(profile="../x"), dict(profile="-f"), dict(profile="foo;id"),
                      dict(target="x"), dict(manager="qmodem"), dict(manager="both"),

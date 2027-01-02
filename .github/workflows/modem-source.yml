@@ -28,6 +28,11 @@ on:
         type: string
         default: "all"
         required: false
+      packages:
+        description: "Optional extra LuCI/OpenWrt package names (comma or space separated)"
+        type: string
+        default: ""
+        required: false
       passwall:
         description: "Use master-passwall (master targets only)"
         type: choice
