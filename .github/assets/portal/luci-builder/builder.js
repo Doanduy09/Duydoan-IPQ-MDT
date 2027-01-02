@@ -8,7 +8,6 @@ const ALLOWED_IB_TAGS = {
   "ib-Duydoan-6.12-Filogic-MT7986-HNAT-WED": "mediatek/filogic",
   "ib-Duydoan-6.12-Filogic-MT7987-HNAT": "mediatek/filogic",
   "ib-Duydoan-6.12-FullNSS-IPQ50xx": "qualcommax/ipq50xx",
-  "ib-Duydoan-Master-Airoha-EN7523": "airoha/en7523",
   "ib-Duydoan-6.12-FullNSS-IPQ60xx": "qualcommax/ipq60xx",
   "ib-Duydoan-6.12-FullNSS-IPQ807x": "qualcommax/ipq807x",
   "ib-Duydoan-Master-MediaTek-Filogic-All": "mediatek/filogic",
@@ -19,6 +18,8 @@ const ALLOWED_IB_TAGS = {
   "ib-Duydoan-Master-x86-64": "x86/64",
   "ib-Duydoan-Master-Airoha-EN7523": "airoha/en7523",
   "ib-Duydoan-Master-Rockchip-ARMv8-All": "rockchip/armv8",
+  "ib-Duydoan-ZWRT-ZTE-ZX279133": "zte/zx279133",
+  "ib-Duydoan-ZWRT-ZTE-ZX279132": "zte/zx279132",
   "ib-Duydoan-WiFi7-QualcommBE-IPQ95xx": "qualcommbe/ipq95xx",
   "ib-Duydoan-WiFi7-QualcommBE-IPQ53xx": "qualcommbe/ipq53xx",
 };
@@ -27,7 +28,6 @@ const IB_BATCH1_MAP = {
   "Duydoan-6.12-Filogic-MT7986-HNAT-WED": { prio: 1, target: "mediatek/filogic", ibTag: "ib-Duydoan-6.12-Filogic-MT7986-HNAT-WED" },
   "Duydoan-6.12-Filogic-MT7987-HNAT": { prio: 1, target: "mediatek/filogic", ibTag: "ib-Duydoan-6.12-Filogic-MT7987-HNAT" },
   "Duydoan-6.12-FullNSS-IPQ50xx": { prio: 1, target: "qualcommax/ipq50xx", ibTag: "ib-Duydoan-6.12-FullNSS-IPQ50xx" },
-  "Duydoan-Master-Airoha-EN7523": { prio: 2, target: "airoha/en7523", ibTag: "ib-Duydoan-Master-Airoha-EN7523" },
   "Duydoan-6.12-FullNSS-IPQ60xx": { prio: 1, target: "qualcommax/ipq60xx", ibTag: "ib-Duydoan-6.12-FullNSS-IPQ60xx" },
   "Duydoan-6.12-FullNSS-IPQ807x": { prio: 1, target: "qualcommax/ipq807x", ibTag: "ib-Duydoan-6.12-FullNSS-IPQ807x" },
   "Duydoan-Master-MediaTek-Filogic-All": { prio: 2, target: "mediatek/filogic", ibTag: "ib-Duydoan-Master-MediaTek-Filogic-All" },
@@ -38,6 +38,8 @@ const IB_BATCH1_MAP = {
   "Duydoan-Master-x86-64": { prio: 2, target: "x86/64", ibTag: "ib-Duydoan-Master-x86-64" },
   "Duydoan-Master-Airoha-EN7523": { prio: 2, target: "airoha/en7523", ibTag: "ib-Duydoan-Master-Airoha-EN7523" },
   "Duydoan-Master-Rockchip-ARMv8-All": { prio: 2, target: "rockchip/armv8", ibTag: "ib-Duydoan-Master-Rockchip-ARMv8-All" },
+  "Duydoan-ZWRT-ZTE-ZX279133": { prio: 3, target: "zte/zx279133", ibTag: "ib-Duydoan-ZWRT-ZTE-ZX279133" },
+  "Duydoan-ZWRT-ZTE-ZX279132": { prio: 3, target: "zte/zx279132", ibTag: "ib-Duydoan-ZWRT-ZTE-ZX279132" },
   "Duydoan-WiFi7-QualcommBE-IPQ95xx": { prio: 3, target: "qualcommbe/ipq95xx", ibTag: "ib-Duydoan-WiFi7-QualcommBE-IPQ95xx" },
   "Duydoan-WiFi7-QualcommBE-IPQ53xx": { prio: 3, target: "qualcommbe/ipq53xx", ibTag: "ib-Duydoan-WiFi7-QualcommBE-IPQ53xx" },
 };

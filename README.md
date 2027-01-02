@@ -4,7 +4,7 @@
 
 **[Firmware Finder](https://doanduy09.github.io/Duydoan-IPQ-MDT/)** · **[LuCI Customizer](https://doanduy09.github.io/Duydoan-IPQ-MDT/luci-builder/)** · [Danh mục trực tiếp / Live index](https://doanduy09.github.io/Duydoan-IPQ-MDT/data/devices.json)
 
-Ngày 27/12/2026, Finder tổng hợp **31 nhóm ROM chính thức** trên **6 nhánh nguồn** (kèm **Airoha EN7523**, **Filogic MT7987 HNAT**, **Qualcomm IPQ50xx Full-NSS**). Một model có thể có nhiều cấu hình phân vùng. Xem số liệu cập nhật trực tiếp ngay trên Finder.
+Ngày 02/01/2027, Finder tổng hợp **47 nhóm ROM chính thức** trên **7 nhánh nguồn** (kèm **ZTE ZWRT ZX279133/ZX279132 K7.3**, **Airoha EN7523**, **Filogic MT7987 HNAT**, **Qualcomm IPQ50xx Full-NSS**). Một model có thể có nhiều cấu hình phân vùng. Xem số liệu cập nhật trực tiếp ngay trên Finder.
 
 1. Chọn **VI** hoặc **EN**. Trình duyệt ghi nhớ lựa chọn cho cả hai trang. Tìm model, kiểm tra phiên bản phần cứng, loại bộ nhớ và layout U-Boot trước khi tải.
 2. Mở **Tùy chọn LuCI** từ đúng hồ sơ thiết bị. Chọn nhánh firmware nếu có nhiều lựa chọn. Các liên kết mặc định và nhãn PassWall 2 phụ thuộc vào nhánh đang chọn. Với **Viettel vAP-120WD**, chỉ phát hành bản Thuần (`master`, No-PassWall) để bảo toàn RAM 128 MB tránh OOM.
@@ -14,7 +14,7 @@ Ngày 27/12/2026, Finder tổng hợp **31 nhóm ROM chính thức** trên **6 n
 
 Choose **EN** on either page. Find your exact hardware revision and U-Boot partition layout. Follow the device-specific installation instructions in Finder. The portal indexes **31 official firmware groups** across **6 source branches** (including **Airoha EN7523**, **Filogic MT7987 HNAT**, and **Qualcomm IPQ50xx Full-NSS**).
 
-Open **Customize LuCI** from the matching profile. Choose a firmware branch where available, select packages and review the optional LAN IP and hostname. **Build ROM** uses the relay by default or GitHub Actions directly with a saved token. Package sizes are estimates. History can include several branches. Verify the build details and SHA-256 before flashing. For Viettel vAP-120WD, only the standard build (`master`, No-PassWall) is published to avoid OOM on 128 MB RAM.
+Open **Customize LuCI** from the matching profile. Choose a firmware branch where available, select packages and review the optional LAN IP and hostname. **Build ROM** uses the relay by default or GitHub Actions directly with a saved token. Package sizes are estimates. History can include several branches. Verify the build details and SHA-256 before flashing. For Viettel vAP-120WD, only the standard build (`master`, No-PassWall) is published to avoid OOM on 128 MB RAM. The portal indexes **47 official firmware groups** across **7 source branches** (including **ZTE ZWRT 65 boards** = 54 ZX279133 + 11 ZX279132).
 
 > - Chỉ cần gõ tên thiết bị (VD: `AX3000T`, `NR3053`, `32X6`, `TUF-AX6000`, `BE7000`, `Flint 3`, `AX6600`, `Cudy P5`, `Chateau 5G`, `E8450`, `MX5500`, `WG3526`, `EN7523`, `R4S`, `R619AC`, `x86`) để hiện **tất cả phiên bản Thuần / PassWall 2, Kernel 6.12 / 6.18, toàn bộ tệp `sysupgrade` / `factory` / `initramfs` và mã `SHA-256`**.
 > - Truy cập nhanh trên GitHub: **[📌 Mục Lục 31 Nhóm ROM](https://github.com/Doanduy09/Duydoan-IPQ-MDT/releases/tag/ota-manifest)** · **[📦 Tất Cả Releases](https://github.com/Doanduy09/Duydoan-IPQ-MDT/releases)** · **[⚙️ GitHub Actions (3 Tầng Gọn Gàng)](https://github.com/Doanduy09/Duydoan-IPQ-MDT/actions)**
@@ -35,7 +35,7 @@ gói đã dùng để build.
 
 ---
 
-## 🗂️ Bảng Ánh Xạ 6 Nhánh Chiến Lược ↔ 15 Workflows GitHub Actions (3 Tầng Gọn Gàng)
+## 🗂️ Bảng Ánh Xạ 7 Nhánh Chiến Lược ↔ 23 Workflows GitHub Actions (3 Tầng Gọn Gàng)
 
 > **Kiến trúc Single Orchestrator (chống trùng lịch & vượt trần 20 job):** GitHub Actions [`.github/workflows/nightly-orchestrator.yml`](.github/workflows/nightly-orchestrator.yml) chạy tự động hằng đêm lúc **`23:37 ICT`** (`37 16 * * *` UTC) đóng gói tối đa **18/20 job song song** + **Trial-Before-Push** (chỉ đẩy cập nhật nhánh sau khi biên dịch thử thành công), kèm [`Auto-Clean.yml`](.github/workflows/Auto-Clean.yml) giữ **2 bản mới nhất mỗi nhóm** (1 bản hiện tại + 1 bản `⏪ [Rollback]`) và tự động cập nhật **[Công Cụ Tìm Kiếm Thiết Bị](https://doanduy09.github.io/Duydoan-IPQ-MDT/)**.
 

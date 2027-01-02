@@ -10,21 +10,26 @@ import sys
 
 # Pinned because branch-specific package selections and feed locks change together.
 REVISIONS = {
-    "master": "40e5416f0433876e5c4618478838a4ac8d539979",
-    "master-passwall": "56efc3053d78985da1be4b4eaece1d553196e670",
-    "qualcomm-nss-25.12": "dafa3da9399b446ad4b0823b01064bb6b72f9ce8",
-    "filogic-wed-25.12": "e10a0cf9e548dbfe269afb2222a9e6c6519d14b2",
-    "qualcommbe-wifi7": "cecb071236dc235421028c2106ca0f096d88439e",
-    "rockchip": "a6a7574a709480bb162edb651807de2ee128cd40",
+    "master": "e34c7443effdc6f563072df6468a2e1e082e2b6f",
+    "master-passwall": "b050989f1e76bf4e068fd1940ed8702b5b9b0c89",
+    "qualcomm-nss-25.12": "56703aee901703b9ebf1342a736d5bddf0e67355",
+    "filogic-wed-25.12": "792f68bd626a6d9886fc17e85d80e344c7b429c8",
+    "qualcommbe-wifi7": "8a1824e2f6bb98913d11e6eb4cf2aa0750bd252b",
+    "rockchip": "92d4823ebe67ed8ce5542b5594155fa62eec2c84",
+    "zte-zwrt": "b8331e7500cb5fbf8ca29c529afdf70ec889c0b9",
 }
 SEEDS = {
     "ipq807x": ("qualcomm-nss-25.12", "qualcomm_ipq807x_nss", "qualcommax_ipq807x"),
     "ipq60xx": ("qualcomm-nss-25.12", "qualcomm_ipq60xx_nss", "qualcommax_ipq60xx"),
     "mt7981": ("filogic-wed-25.12", "mediatek_filogic_mt7981_wed", "mediatek_filogic"),
     "mt7986": ("filogic-wed-25.12", "mediatek_filogic_mt7986_wed", "mediatek_filogic"),
+    "mt7987": ("filogic-wed-25.12", "mediatek_filogic_mt7987_hnat", "mediatek_filogic"),
     "ipq53xx": ("qualcommbe-wifi7", "qualcommbe_ipq53xx_all", "qualcommbe_ipq53xx"),
     "ipq95xx": ("qualcommbe-wifi7", "qualcommbe_ipq95xx_all", "qualcommbe_ipq95xx"),
     "armv8": ("rockchip", "rockchip_armv8_all", "rockchip_armv8"),
+    "en7523": ("master", "airoha_en7523", "airoha_en7523"),
+    "zx279133": ("zte-zwrt", "zte_zx279133_all", "zte_zx279133"),
+    "zx279132": ("zte-zwrt", "zte_zx279132_all", "zte_zx279132"),
     "filogic": ("master", "mediatek_filogic_all", "mediatek_filogic"),
     "mt7622": ("master", "mediatek_mt7622", "mediatek_mt7622"),
     "ipq50xx": ("master", "qualcommax_ipq50xx", "qualcommax_ipq50xx"),

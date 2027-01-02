@@ -79,7 +79,7 @@
         { name: "[1-Build] 04 - Master No-PassWall (Filogic + MT7622 + IPQ50xx + MT7621 + IPQ40xx + x86 | K6.18)", file: "build-master.yml", branch: "master", desc: "Bản Thuần Kernel 6.18 cho Filogic, MT7622 (E8450/AX6S), IPQ50xx, MT7621, IPQ40xx, x86-64" },
         { name: "[1-Build] 05 - Master PassWall2 (Filogic + MT7622 + IPQ50xx + MT7621 + IPQ40xx + x86 | K6.18)", file: "build-master-passwall.yml", branch: "master-passwall", desc: "Bản PassWall 2 Sing-Box Kernel 6.18 cho Filogic, MT7622, IPQ50xx, MT7621, IPQ40xx, x86-64" },
         { name: "[1-Build] 06 - Rockchip ARMv8 (71 Boards | K6.18)", file: "build-rockchip.yml", branch: "rockchip", desc: "71 bo mạch NanoPi R2S..R6S/R28S/R76S, Orange Pi 5+, Radxa, HINLINK" },
-        { name: "[1-Build] 07 - ZTE ONT & Router ZWRT (ZX279133 + ZX279132 | K7.3 NPU/PON)", file: "build-zte-zwrt.yml", branch: "zte-zwrt", desc: "68 thiết bị ZTE/Skyworth/Star/CMCC ONT & Router (57 ZX279133 + 11 ZX279132) nền fxfall/ZWRT K7.3" },
+        { name: "[1-Build] 07 - ZTE ONT & Router ZWRT (ZX279133 + ZX279132 | K7.3 NPU/PON)", file: "build-zte-zwrt.yml", branch: "zte-zwrt", desc: "65 thiết bị ZTE/Skyworth/Star/CMCC ONT & Router (54 ZX279133 + 11 ZX279132) nền fxfall/ZWRT K7.3" },
         { name: "[1-Build] 08 - Ruijie RG-MA2820(T) Hybrid OpenWrt (Broadcom BCM6755)", file: "build-bcm6755-rg-ma2820.yml", branch: "master", desc: "Broadcom BCM6755 / BCM947622: Xuất trực tiếp ROM .bin (factory-web.bin & mtd0-rootfs.bin 37MB / 263-LEB) + A/B system.squashfs + CFE Recovery K6.18" },
         { name: "[1-Build] 09 - OpenONU 10G/2.5G PON Gateways (AN7581/83 + RTL9617C + BCM685xx | K7.4)", file: "build-openonu-pon.yml", branch: "master", desc: "28 mẫu quang 10G/2.5G Zero-Blob (Nokia XG-040G, FiberHome, VSOL, Youhua, Tianyi TEWA-1108V)" },
         { name: "[1-Build] 10 - ZTE ZWRT Extra (ZX279131 4 ONTs + ZX279128 Z500 | K7.3)", file: "build-zte-extra.yml", branch: "zte-zwrt", desc: "Ruijie T60G, ZTE F4610U, F7610M0, F7610U (ZX279131) & ZTE ZXHN Z500 (ZX279128 8MiB lean)" },
@@ -102,7 +102,7 @@
       tier: "Tầng 3 · Tiện Ích & Hỗ Trợ (4 Workflows)",
       items: [
         { name: "[3-Utility] 01 - Publish Pending Fallback Releases", file: "publish-pending-fallbacks.yml", branch: "master", desc: "Phát hành bù các artifact release-fallback-* chưa kịp đăng" },
-        { name: "[3-Utility] 02 - Bump Embedded Modem Suite Pin (6 Branches)", file: "bump-modem-pin.yml", branch: "master", desc: "Cập nhật đồng bộ commit luci-app-doanduy-modem trên cả 6 nhánh" },
+        { name: "[3-Utility] 02 - Bump Embedded Modem Suite Pin (7 Branches)", file: "bump-modem-pin.yml", branch: "master", desc: "Cập nhật đồng bộ commit luci-app-doanduy-modem trên cả 7 nhánh" },
         { name: "[3-Utility] 03 - Auto-Triage Issue & Flash Safety Hint", file: "issue-triage.yml", branch: "master", desc: "Tự động phân loại chip và nhắc cảnh báo nạp firmware an toàn trên Issues" },
         { name: "[3-Utility] Build Recovery Bootloaders (MT798x DHCPD + ZTE ZWRT U-Boot)", file: "build-recovery-bootloaders.yml", branch: "master", desc: "Biên dịch tách biệt bộ U-Boot cứu hộ (Yuzhii0718/bl-mt798x-dhcpd + 11 ZTE fxfall/zwrt-uboot)" },
       ],

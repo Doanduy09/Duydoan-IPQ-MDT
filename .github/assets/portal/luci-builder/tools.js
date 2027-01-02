@@ -377,9 +377,10 @@ function renderSource() {
     "qualcommbe/ipq53xx":"ipq53xx", "qualcommbe/ipq95xx":"ipq95xx",
     "rockchip/armv8":"armv8", "mediatek/mt7622":"mt7622", "qualcommax/ipq50xx":"ipq50xx",
     "ipq40xx/generic":"ipq40xx", "ramips/mt7621":"mt7621", "x86/64":"x86",
+    "airoha/en7523":"en7523", "zte/zx279133":"zx279133", "zte/zx279132":"zx279132",
   };
   const target = state.target === "mediatek/filogic" ?
-    (state.ibTag.includes("MT7981") ? "mt7981" : state.ibTag.includes("MT7986") ? "mt7986" : "filogic") :
+    (state.ibTag.includes("MT7981") ? "mt7981" : state.ibTag.includes("MT7986") ? "mt7986" : state.ibTag.includes("MT7987") ? "mt7987" : "filogic") :
     targets[state.target];
   const master = ["filogic","mt7622","ipq50xx","ipq40xx","mt7621","x86"].includes(target);
   ui("source-pw").classList.toggle("hidden", !master);

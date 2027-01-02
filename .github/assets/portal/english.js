@@ -142,7 +142,7 @@ const labels = new Map([
   ["Đặt lại bộ lọc","Reset filters"],
   ["Hiển thị thêm thiết bị","Show more devices"],
   ["Mục lục các nhóm firmware chính thức:","Official firmware groups"],
-  ["Toàn bộ 26 nhóm ROM được gom gọn theo 7 dòng chip, tách rõ","The 26 firmware groups span 7 chipset families. Each lists the"],
+  ["Toàn bộ 47 nhóm ROM được gom gọn theo 7 dòng chip, tách rõ","The 47 firmware groups span 7 chipset families. Each lists the"],
   ["Bản Mới Nhất","Latest release"],
   ["và","and"],
   ["⏪ Bản Rollback","⏪ Rollback release"],
